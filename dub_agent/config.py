@@ -88,7 +88,8 @@ DEFAULTS: dict = {
         "max_queue_days": 2,          # don't make new videos if publish slots are already booked this far ahead
     },
     "news": {                         # python -m dub_agent make  (news & entertainment videos)
-        "focus": "gaming",            # gaming (recommended until the channel has an audience) | entertainment | auto
+        "focus": "auto",              # auto = mostly gaming/esports + the biggest entertainment news | gaming | entertainment
+        "shorts_per_run": 4,          # python -m dub_agent shorts
         "shorts_per_day": 4,
         "long_enabled": False,        # long videos off until you pass --long (a too-short "long" video hurts the channel)
         "long_min_seconds": 360,      # a long video under 6 min is not made
@@ -118,7 +119,17 @@ DEFAULTS: dict = {
         "headline_max_age_hours": 48,
         "extra_hashtags": ["#gamingnews", "#hindi", "#shorts"],
     },
+    "anthropic": {
+        "write_model": "claude-sonnet-5-5",   # topic choice + scripts (quality matters)
+        "fast_model": "claude-haiku-5-5",     # research summaries + footage scans (cheap)
+        "research_task": "fast",               # "write" = research with Sonnet too (better, ~3x cost)
+        "max_searches_topics": 4,              # web searches when choosing topics
+        "max_searches_research": 4,            # web searches per video's fact check
+        "frames_per_sheet": 9,
+        "max_sheets": 6,
+    },
     "brain": {
+        "provider": "auto",           # auto = Claude if ANTHROPIC_API_KEY is in .env, else Gemini | anthropic | gemini
         "model": "auto",              # auto = newest Flash model your key can use
         "fallback_models": [],
         "planner_model": "auto",      # auto = newest Pro model your key can use (falls back to Flash)

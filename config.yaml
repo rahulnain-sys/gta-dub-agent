@@ -95,3 +95,17 @@ captions:
   words_per_chunk: 3
   position_from_bottom: 560
   show_credit: true
+
+# ---------------- CLAUDE (Anthropic API) - used automatically when ANTHROPIC_API_KEY is in .env ----------------
+anthropic:
+  write_model: claude-sonnet-5-5     # topic choice + scripts
+  fast_model: claude-haiku-5-5       # research + footage scans (cheap)
+  research_task: fast                # write = research with Sonnet (better facts, ~3x cost)
+  max_searches_topics: 4
+  max_searches_research: 4
+
+# ---------------- NEWS VIDEOS ----------------
+news:
+  focus: auto                        # auto = gaming/esports + biggest entertainment | gaming | entertainment
+  shorts_per_run: 4                  # python -m dub_agent shorts
+  long_minutes: 10                   # python -m dub_agent long

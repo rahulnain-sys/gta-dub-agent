@@ -96,35 +96,58 @@ def make_one(topic: dict, fmt: str, tdir: Path, cfg: dict, headlines: list[dict]
     return produce_news(tdir, cfg, engine)
 
 
-def run(cfg: dict, n_shorts: int = 3, n_long: int = 1, minutes: float = 10, focus: str = "auto",
-        topic: str | None = None, footage_urls: list[str] | None = None, engine: str | None = None) -> list[Path]:
+def run(cfg: dict, n_shorts: int = 4, n_long: int = 0, minutes: float = 10, focus: str = "auto",
+        topic: str | None = None, footage_urls: list[str] | None = None, engine: str | None = None,
+        label: str = "daily") -> list[Path]:
+    """Research -> pick topics -> make n_long long video(s) + n_shorts Shorts. topic = the user's own subject (ask)."""
+    from .. import llm
     stamp = dt.datetime.now().strftime("%Y%m%d_%H%M")
-    batch = ensure_dir(Path(cfg["output_dir"]) / f"{stamp}_daily")
-    headlines = gather_headlines(cfg)
+    batch = ensure_dir(Path(cfg["output_dir"]) / f"{stamp}_{label}")
+    log(f"Brain: {'Claude (Anthropic API)' if llm.provider(cfg) == 'anthropic' else 'Gemini'}"
+        + (f"  |  your subject: {topic}" if topic else ""))
+    headlines = gather_headlines(cfg) if not topic else []
+    if topic:
+        log("Ask mode: researching your subject (today's feeds skipped)")
     write_json(batch / "headlines.json", headlines)
-    log("Choosing today's topics...")
+    log("Choosing topics...")
     plan = pick_topics(headlines, cfg, n_shorts, n_long, focus, topic)
     write_json(batch / "plan.json", plan)
     for t in plan["long"]:
-        log(f"   LONG : {t.get('title')}  - {t.get('why_now', '')[:90]}")
-    for t in plan["shorts"]:
-        log(f"   SHORT: {t.get('title')}  - {t.get('why_now', '')[:90]}")
+        log(f"   LONG : {t.get('title')}  - {str(t.get('why_now', ''))[:90]}")
+    for k, t in enumerate(plan["shorts"]):
+        log(f"   {'SHORT' if k < n_shorts else 'spare'}: {t.get('title')}  - {str(t.get('why_now', ''))[:80]}")
     results = []
-    jobs = [("long", t, batch / f"long_{i + 1:02d}") for i, t in enumerate(plan["long"])] + \
-           [("short", t, batch / f"short_{i + 1:02d}") for i, t in enumerate(plan["shorts"])]
-    for fmt, t, d in jobs:
+
+    def attempt(fmt, t, d):
         ensure_dir(d)
         try:
-            results.append(make_one(t, fmt, d, cfg, headlines, minutes, engine, footage_urls if fmt == "long" else None))
+            r = make_one(t, fmt, d, cfg, headlines, minutes, engine, footage_urls if fmt == "long" else None)
             (d / "FAILED.txt").unlink(missing_ok=True)
+            results.append(r)
+            return True
         except Exception as e:  # noqa: BLE001
             (d / "FAILED.txt").write_text(f"Not finished: {e}\nRetry this one:  python -m dub_agent rerender \"{d}\"\n",
                                           encoding="utf-8")
             warn(f"{d.name} FAILED: {str(e)[:200]}")
+            return False
+
+    for i, t in enumerate(plan["long"]):
+        attempt("long", t, batch / f"long_{i + 1:02d}")
+    made, k = 0, 0
+    for t in plan["shorts"]:                    # keep going through the spares until we have n_shorts
+        if made >= n_shorts:
+            break
+        k += 1
+        if k > n_shorts:
+            log(f"   using a spare topic to reach {n_shorts} Shorts")
+        made += attempt("short", t, batch / f"short_{k:02d}")
     log(f"\nDone. {len(results)} video(s) in {batch}")
     for r in results:
         log(f"   OK      {r.parent.name}/{r.name}")
     for f in sorted(batch.glob("*/FAILED.txt")):
         log(f"   FAILED  {f.parent.name}  (see FAILED.txt)")
+    rep = llm.usage_report()
+    if rep:
+        log(rep)
     log("Watch them, then upload by hand using each folder's upload.txt (title, description, tags, IG caption).")
     return results

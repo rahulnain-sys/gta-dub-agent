@@ -51,6 +51,33 @@ def cmd_make(a, cfg):
         focus=a.focus or n.get("focus", "auto"), topic=a.topic, footage_urls=a.footage, engine=a.engine)
 
 
+def cmd_shorts(a, cfg):
+    from .news.make import run
+    n = cfg["news"]
+    run(cfg, n_shorts=max(1, a.count or int(n.get("shorts_per_run", 4))), n_long=0,
+        focus=a.focus or n.get("focus", "auto"), engine=a.engine, label="shorts")
+
+
+def cmd_long(a, cfg):
+    from .news.make import run
+    n = cfg["news"]
+    run(cfg, n_shorts=0, n_long=1, minutes=a.minutes or float(n["long_minutes"]),
+        focus=a.focus or n.get("focus", "auto"), footage_urls=a.footage, engine=a.engine, label="long")
+
+
+def cmd_ask(a, cfg):
+    from .news.make import run
+    n = cfg["news"]
+    q = " ".join(a.subject).strip()
+    if not q:
+        raise SystemExit('Give your topic or question, e.g.  python -m dub_agent ask "BGMI Masters Series 2026 final"')
+    want_long = a.format in ("long", "both")
+    want_shorts = a.format in ("shorts", "both")
+    run(cfg, n_shorts=(a.count or int(n.get("shorts_per_run", 4))) if want_shorts else 0, n_long=1 if want_long else 0,
+        minutes=a.minutes or float(n["long_minutes"]), focus="auto", topic=q, footage_urls=a.footage,
+        engine=a.engine, label="ask")
+
+
 def cmd_rerender(a, cfg):
     from .pipeline import produce
 
@@ -309,15 +336,24 @@ def cmd_check(a, cfg):
         except SystemExit:
             log(f"{b}: MISSING")
             ok = False
-    for mod in ("yt_dlp", "google.genai", "yaml", "numpy", "requests", "PIL", "googleapiclient", "google_auth_oauthlib"):
+    for mod in ("yt_dlp", "google.genai", "yaml", "numpy", "requests", "PIL", "googleapiclient", "google_auth_oauthlib", "anthropic"):
         try:
             __import__(mod)
             log(f"python {mod}: OK")
         except ImportError:
             log(f"python {mod}: MISSING (pip install -r requirements.txt)")
             ok = False
-    for k in ("GEMINI_API_KEY", "SARVAM_API_KEY", "ELEVENLABS_API_KEY"):
+    for k in ("ANTHROPIC_API_KEY", "GEMINI_API_KEY", "SARVAM_API_KEY", "ELEVENLABS_API_KEY"):
         log(f"{k}: {'set' if env(k) else 'not set'}")
+    from . import llm
+    log(f"Brain for news videos: {'Claude' if llm.provider(cfg) == 'anthropic' else 'Gemini'}")
+    if env("ANTHROPIC_API_KEY"):
+        try:
+            data, _ = llm.ask_json(cfg, 'Return {"ok": true}', task="fast", key="ok", max_tokens=50)
+            log(f"Claude: connected ({llm._acfg(cfg)['fast_model']} answered)")
+        except BaseException as e:  # noqa: BLE001
+            log(f"Claude: could not connect ({str(e)[:160]})")
+            ok = False
     if env("GEMINI_API_KEY"):
         try:
             from . import brain
@@ -367,6 +403,29 @@ def main(argv=None):
     mk.add_argument("--footage", nargs="*", help="extra footage URLs for the long video (YouTube/Kick VODs)")
     mk.add_argument("--engine", choices=["gemini", "sarvam", "elevenlabs", "edge", "dummy"])
     mk.set_defaults(func=cmd_make)
+
+    engines = ["gemini", "sarvam", "elevenlabs", "edge", "dummy"]
+    so = sub.add_parser("shorts", help="research today's gaming/esports/entertainment news -> 3-4 Shorts")
+    so.add_argument("--count", type=int, help="how many Shorts (default 4)")
+    so.add_argument("--focus", choices=["auto", "gaming", "entertainment"])
+    so.add_argument("--engine", choices=engines, help="voice engine (default: gemini, falls back to edge)")
+    so.set_defaults(func=cmd_shorts)
+
+    lo = sub.add_parser("long", help="research today's trends -> 1 long video (deep dive or weekly roundup)")
+    lo.add_argument("--minutes", type=float, help="length (default 10)")
+    lo.add_argument("--focus", choices=["auto", "gaming", "entertainment"])
+    lo.add_argument("--footage", nargs="*", help="extra footage URLs to use")
+    lo.add_argument("--engine", choices=engines)
+    lo.set_defaults(func=cmd_long)
+
+    ak = sub.add_parser("ask", help='your topic/question -> research online -> Shorts and/or long video')
+    ak.add_argument("subject", nargs="+", help='e.g. "Why did GodLike lose BGIS 2026?"')
+    ak.add_argument("--format", choices=["shorts", "long", "both"], default="shorts")
+    ak.add_argument("--count", type=int, help="how many Shorts (default 4)")
+    ak.add_argument("--minutes", type=float, help="long video length (default 10)")
+    ak.add_argument("--footage", nargs="*", help="footage URLs you want used")
+    ak.add_argument("--engine", choices=engines)
+    ak.set_defaults(func=cmd_ask)
 
     rr = sub.add_parser("rerender", help="re-make a short after editing its script.json")
     rr.add_argument("short_dir")

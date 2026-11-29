@@ -26,15 +26,28 @@ DEFAULT_FEEDS = {
                       "https://www.pcgamer.com/rss/", "https://www.dexerto.com/feed/",
                       "https://www.eurogamer.net/feed", "https://kotaku.com/rss"],
     "gaming_india": ["https://www.talkesport.com/feed/", "https://sportsdigest.in/feed/",
-                     "https://www.insidesport.in/feed/", "https://afkgaming.com/rss"],
+                     "https://www.insidesport.in/feed/", "https://afkgaming.com/rss",
+                     "https://www.sportskeeda.com/feed/esports", "https://www.revsportz.in/feed/"],
+    "esports_global": ["https://esportsinsider.com/feed", "https://www.dotesports.com/feed",
+                       "https://www.hltv.org/rss/news", "https://www.vlr.gg/rss"],
     "entertainment_global": ["https://variety.com/feed/", "https://www.hollywoodreporter.com/feed/",
                              "https://deadline.com/feed/"],
     "entertainment_india": ["https://www.koimoi.com/feed/", "https://www.bollywoodhungama.com/rss/news.xml",
                             "https://www.filmibeat.com/rss/feeds/bollywood-fb.xml"],
 }
-DEFAULT_GNEWS = ["GTA 6", "BGMI esports", "Indian gaming YouTuber", "IShowSpeed", "Kai Cenat", "new game release",
-                 "Bollywood box office", "upcoming movie trailer", "Netflix India series", "Hollywood trailer"]
-DEFAULT_REDDIT = ["GTA6", "gaming", "IndianGaming", "BGMI", "LivestreamFail", "bollywood", "movies", "television"]
+DEFAULT_GNEWS = [
+    # Indian esports + mobile gaming
+    "BGMI tournament", "BGIS BGMS BMPS BGMI esports", "PUBG Mobile PMGC PMWC", "S8UL GodLike Soul Team XSpark esports",
+    "Indian esports team wins", "Free Fire India esports", "Valorant India team", "Krafton India update",
+    # global esports + games
+    "esports world cup", "Valorant Champions Tour", "CS2 major", "League of Legends Worlds", "new game trailer",
+    "game release date announced", "GTA 6", "PlayStation Xbox Nintendo news", "Indian gaming YouTuber streamer",
+    "IShowSpeed Kai Cenat stream",
+    # entertainment
+    "Bollywood box office", "upcoming Bollywood movie trailer", "Netflix Prime Video India release",
+    "Hollywood trailer", "South Indian movie box office", "celebrity viral video India"]
+DEFAULT_REDDIT = ["gaming", "Games", "IndianGaming", "BGMI", "PUBGMobile", "esports", "ValorantCompetitive",
+                  "LivestreamFail", "GTA6", "bollywood", "BollyBlindsNGossip", "movies", "television"]
 
 
 def _ts(text: str | None) -> float | None:
@@ -153,77 +166,100 @@ def gather_headlines(cfg: dict) -> list[dict]:
 # ------------------------------------------------------------------ Gemini picks the topics
 
 STYLE = """
-CHANNEL STYLE (copy this format - it is proven):
-- SHORTS (35-55 s): retell ONE viral moment / discovery / reveal as a mini story. Typical subjects: a famous streamer's
-  wild moment in the hottest game (IShowSpeed, Kai Cenat, xQc, Indian streamers), a secret/easter egg players just
-  found, a shocking update, a trailer reveal, a star's viral moment. Title = curiosity gap, e.g.
-  "IShowSpeed Said No GTA 6 Marathon. 17 Hours Later... 🎮", "Players Already Found Bigfoot in GTA 6 🎮",
-  "Kai Cenat Escaped an Arrest GTA 6 Never Planned 🎮". End gaming titles with 🎮, entertainment titles with 🎬.
-- LONG VIDEO (8-12 min): a documentary-style deep dive on a personality, controversy or big story, with a
-  fact-check framing. Title formats: "<Name>: The Truth (<3-4 keywords>)",
-  "<A> vs <B>: The Full Timeline (What's Confirmed, What's Only Claimed)", "The Real Story Behind <X>".
-  Indian angle preferred for long videos (Indian gaming community, Bollywood, Indian creators), global for Shorts.
-- Neutral and factual on controversies: separate confirmed facts from claims. Never invent facts.
+CHANNEL: Khabar Yaha Waha Ki - Hindi/Hinglish gaming + entertainment NEWS with regular updates (like the big Indian
+gaming-news channels). Cover the WHOLE scene, not one game:
+- Indian esports: BGMI / PUBG Mobile tournaments (BGIS, BMPS, BGMS, PMGC, PMWC, EWC), Free Fire, Valorant India,
+  orgs (S8UL, GodLike, Soul, Team XSpark, Orangutan, Revenant, Global Esports, Gods Reign...), roster moves,
+  transfers, wins, prize money, player achievements, controversies, bans.
+- Global esports: Esports World Cup, Valorant Champions/Masters, CS2 Majors, LoL Worlds, Dota TI, foreign orgs
+  (Sentinels, Fnatic, T1, Team Liquid, Falcons...), Indian players abroad.
+- Creators/streamers: Indian (CarryMinati, Techno Gamerz, Scout, Mortal, Jonathan, Mythpat, Payal...) and global
+  (IShowSpeed, Kai Cenat, MrBeast, xQc...) viral moments, milestones, drama.
+- Games: big launches and updates (GTA 6 is ONE of many), trailers, release dates, India pricing, bans/unbans,
+  BGMI/PUBG updates and events, upcoming games.
+- Entertainment: Bollywood/South/Hollywood box office, trailers, OTT releases, actors/artists' viral news.
+Never let one game take more than 1 of every 3 Shorts unless the user asked for that game.
+
+SHORTS (40-60 s): ONE story told as a mini story with a face or a visual you can SHOW. Curiosity-gap titles:
+  "IShowSpeed Said No GTA 6 Marathon. 17 Hours Later... 🎮", "Scout Begged Bigg Boss for 15 Minutes of GTA 6 🎮",
+  "BMIC 2026: 4th Stays Home, 12th Goes to PMGC 🎮", "GodLike Owner Claims Jonathan Wanted Rs 25 Lakh a Month 🎮".
+  End gaming titles with 🎮, entertainment titles with 🎬.
+LONG VIDEO (8-12 min): either a deep dive ("<Name>: The Truth (<keywords>)", "<A> vs <B>: The Full Timeline
+  (What's Confirmed, What's Only Claimed)", "The Real Story Behind <X>") or a news ROUNDUP of the week's 4-6 biggest
+  stories ("Indian Esports This Week: <3 hooks>", "Gaming News Roundup: <3 hooks>") - pick whichever has the most
+  interest today. Indian angle preferred.
+Neutral and factual on controversies: separate confirmed facts from claims. Never invent facts.
 
 WHAT ACTUALLY GETS VIEWS (measured on a comparable channel, 42 Shorts):
-- 1.29M / 428K / 204K / 201K / 138K / 129K views: a NAMED CREATOR doing something surprising on stream
-  (IShowSpeed, Kai Cenat, MrBeast, Scout, Mythpat, Techno Gamerz, CarryMinati...), a FUNNY/WEIRD VISUAL players
-  found in the game (Jason as fat as possible, Bigfoot), or esports DRAMA with named players/teams.
-- 32 / 49 / 193 / 939 views: dry SPECS and stats (file size, FPS, pre-order records, viewer counts, review scores,
-  map size, price). NEVER pick these as Shorts.
-- So: every Short needs a face or a visual you can SHOW (the creator's own stream, the in-game moment).
-  If you can't picture the 1-second opening shot, don't pick the topic.
+- 1.29M / 428K / 204K / 201K / 138K views: a NAMED CREATOR doing something surprising, a FUNNY/WEIRD visual players
+  found, esports DRAMA or RESULTS with named players/teams (BMIC qualification 204K, Scout -> Bigg Boss 201K).
+- 32 / 49 / 193 views: dry SPECS and stats (file size, FPS, pre-orders, review scores). NEVER as Shorts.
+- If you can't picture the 1-second opening shot (a face, a trophy lift, a clutch play, a trailer moment), skip it.
 """
 
 
 def pick_topics(headlines: list[dict], cfg: dict, n_shorts: int, n_long: int, focus: str = "auto",
                 manual_topic: str | None = None) -> dict:
-    from .. import brain
+    """Choose today's topics. manual_topic = the user's own question/topic (ask mode): everything is built on it."""
+    from .. import llm
 
-    client = brain._client()
     lines = []
     for i, h in enumerate(sorted(headlines, key=lambda h: -(h.get("score") or 0) - (h.get("published") or 0) / 1e9)[:220]):
         age = f"{(time.time() - h['published']) / 3600:.0f}h ago" if h.get("published") else ""
         pop = f" ({h['score']} upvotes)" if h.get("score") else ""
         lines.append(f"[{i}] {h['source']} {age}{pop}: {h['title']}")
-    focus_rule = {"gaming": "ONLY gaming topics.", "entertainment": "ONLY entertainment topics (movies, series, actors, "
-                  "music artists, celebrities).", "auto": "Mix: mostly gaming, plus the biggest entertainment stories."}
-    manual = f"\nThe user asked for this topic for the long video: {manual_topic}\n" if manual_topic else ""
+    focus_rule = {"gaming": "ONLY gaming topics (games, esports, streamers, creators).",
+                  "entertainment": "ONLY entertainment topics (movies, series, OTT, actors, music artists, celebrities).",
+                  "auto": "Mostly gaming and esports, plus the 1-2 biggest entertainment stories."}
+    if manual_topic:
+        manual = (f"\nTHE USER CHOSE THE SUBJECT: \"{manual_topic}\"\nEvery topic must be about this subject. Research it, "
+                  f"then split it into {n_shorts + 2} DIFFERENT Shorts angles (different moments/facts/people inside "
+                  f"it) and {n_long} long video covering it fully. Headlines are only background.\n")
+    else:
+        manual = ""
+    web = llm.provider(cfg) == "anthropic"
+    web_rule = ("\nFIRST search the web (Google-News style queries, today's date) to see what is trending RIGHT NOW in "
+                "Indian + global gaming, esports and entertainment - results, announcements, viral moments of the last "
+                "48 hours that the headlines may miss. Then decide.\n" if web and not manual_topic else
+                "\nFIRST search the web for the latest on the user's subject.\n" if web else "")
     prompt = f"""
+Today is {time.strftime('%A %d %B %Y')}.
 You run content strategy for a fast-growing Hindi/Hinglish YouTube channel about gaming + entertainment news.
-From today's headlines, pick the topics with the HIGHEST viewer interest right now (trending, controversial,
-surprising, big names). Pick {n_long} long-video topic(s) and {n_shorts + 3} Shorts candidates, all different,
-best first.
-Focus: {focus_rule.get(focus, focus_rule['auto'])}{manual}
+Pick the topics with the HIGHEST viewer interest right now (trending, results, controversy, surprising, big names).
+Pick {n_long} long-video topic(s) and {n_shorts + 3} Shorts candidates, all different, best first.
+Focus: {focus_rule.get(focus, focus_rule['auto'])}{manual}{web_rule}
 {STYLE}
 For each topic give:
 - category: "gaming" or "entertainment" (a gaming video must stay 100% gaming - no movie/celebrity footage in it)
 - title: in the channel style (English or Hinglish, as in the examples)
 - angle: one line on the story we tell
 - hook: the first spoken line (Hinglish), must stop the scroll
-- subject: "creator" (a named streamer/YouTuber's moment), "visual" (weird/funny in-game discovery),
-  "drama" (esports/creator controversy), "reveal" (trailer/update you can show) or "spec" (stats/numbers only)
-- creator: the streamer/YouTuber whose OWN stream or video is the footage (exact channel name), or ""
-- opening_shot: the exact visual for the first second (e.g. "Speed's facecam, LIVE timer at 17 hours")
-- score: 1-10 predicted views (creator/visual moments with huge names = 8-10, specs = 1-2)
-- names: key people/games/movies (used to search footage)
-- footage_queries: 3-5 YouTube search queries that will find REAL footage of this exact moment/story.
-  For a creator story the FIRST query must find their own stream/VOD or clip of it
-  (e.g. "IShowSpeed GTA 6 live stream", "Kai Cenat GTA 6 stream arrest clip"). Specific: names + event + game.
+- subject: "creator", "visual", "drama", "result" (match/tournament outcome), "reveal" (trailer/update) or "spec"
+- creator: the streamer/YouTuber/org whose OWN stream or video is the best footage (exact channel name), or ""
+- opening_shot: the exact visual for the first second
+- score: 1-10 predicted views (big names, drama, results and visual moments high; specs 1-2)
+- names: key people/teams/games/movies (used to search footage)
+- footage_queries: 3-5 YouTube searches that find REAL footage of this exact story (the creator's stream/VOD,
+  the tournament broadcast/highlights, the official trailer, interviews). Specific: names + event + game/movie.
 - research_query: what to search on the web to verify facts
-- why_now: why this is hot today (cite headline numbers like [12])
+- stories: (long ROUNDUP only) list of 4-6 {{"headline": "...", "footage_queries": ["..."]}}
+- why_now: why this is hot today
 Return JSON only: {{"long": [{{...}}], "shorts": [{{...}}]}}
 
 TODAY'S HEADLINES:
-{chr(10).join(lines) if lines else "(none fetched - use what you know is trending, and say so in why_now)"}
+{chr(10).join(lines) if lines else "(none fetched - use the web/what you know is trending, and say so in why_now)"}
 """
-    data = brain.as_obj(brain._generate(client, cfg, [prompt], want="pro", thinking=cfg["brain"].get("creative_thinking", "medium")), "shorts")
+    data, _src = llm.ask_json(cfg, prompt, task="write", web=web,
+                              max_searches=int(llm._acfg(cfg).get("max_searches_topics", 4)), key="shorts",
+                              max_tokens=12000)
     data.setdefault("long", [])
     data.setdefault("shorts", [])
     for t in data["long"] + data["shorts"]:
         t["category"] = "entertainment" if str(t.get("category", "")).lower().startswith("ent") else "gaming"
         t.setdefault("footage_queries", [t.get("title", "")])
         t.setdefault("names", [])
+        for st in t.get("stories") or []:      # roundup: footage for every story
+            t["footage_queries"] += [q for q in (st.get("footage_queries") or [])[:2] if q not in t["footage_queries"]]
     data["long"] = data["long"][:n_long]
     shorts = [t for t in data["shorts"] if str(t.get("subject", "")).lower() != "spec"] or data["shorts"]
     shorts.sort(key=lambda t: -float(t.get("score") or 5))
@@ -231,7 +267,7 @@ TODAY'S HEADLINES:
         cr = str(t.get("creator") or "").strip()
         if cr and cr not in t["names"]:
             t["names"].insert(0, cr)
-    data["shorts"] = shorts[:n_shorts]
+    data["shorts"] = shorts                     # caller takes n_shorts; the rest are reserves if one fails
     return data
 
 

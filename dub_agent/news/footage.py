@@ -124,7 +124,7 @@ def local_scenes(proxy, media, item: dict, dur: float) -> list[dict]:
 
 def prepare_and_scan(item: dict, cfg: dict, work: Path, topic: dict) -> dict:
     """Small preview download -> scene log (Gemini). Long streams: only the hottest windows are scanned."""
-    from .. import brain
+    from .. import brain, llm
     from ..analysis import excitement
     from ..download import chunk_proxy, cut_segment, fetch_proxy, make_proxy
 
@@ -157,7 +157,7 @@ def prepare_and_scan(item: dict, cfg: dict, work: Path, topic: dict) -> dict:
     elif dur <= max_full:
         for path, off, length in chunk_proxy(proxy, media, 20 * 60):
             try:
-                scenes += brain.scan_chunk(path, off, length, cfg, [], note)
+                scenes += llm.scan_video(path, off, length, cfg, note)
             except Exception as e:  # noqa: BLE001
                 _note_ai_error(e)
                 warn(f"   scan failed: {str(e)[:120]}")
@@ -176,7 +176,7 @@ def prepare_and_scan(item: dict, cfg: dict, work: Path, topic: dict) -> dict:
             clip = media / f"{item['id']}_win{k}.mp4"
             cut_segment(proxy, clip, s0, min(dur, s0 + 120), proxy_height=None)
             try:
-                scenes += brain.scan_chunk(clip, s0, min(120, dur - s0), cfg, [], note)
+                scenes += llm.scan_video(clip, s0, min(120, dur - s0), cfg, note)
             except Exception as e:  # noqa: BLE001
                 _note_ai_error(e)
                 warn(f"   window scan failed: {str(e)[:120]}")

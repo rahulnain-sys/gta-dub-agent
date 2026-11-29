@@ -12,7 +12,8 @@ def research(topic: dict, cfg: dict, headlines: list[dict] | None = None) -> dic
     from .. import brain
     from .. import models as M
 
-    client = brain._client()
+    from .. import llm as _llm
+    client = brain._client() if _llm.provider(cfg) != "anthropic" else None
     related = ""
     if headlines:
         words = [w.lower() for w in (topic.get("names") or []) if len(w) > 2]
@@ -33,6 +34,28 @@ Return JSON only (no markdown):
   "people": ["name - who they are"], "open_questions": ["..."],
   "sources": [{{"title": "...", "url": "https://..."}}]}}
 """
+    from .. import llm
+    if llm.provider(cfg) == "anthropic":
+        try:
+            n = int(llm._acfg(cfg).get("max_searches_research", 4))
+            data, srcs = llm.ask_json(cfg, prompt + f"\nToday is {time.strftime('%d %B %Y')}. Use up to {n} searches; "
+                                      "prefer official sources, esports org/tournament pages, and major outlets.",
+                                      task=cfg.get("anthropic", {}).get("research_task", "fast"), web=True,
+                                      max_searches=n, key="confirmed", max_tokens=6000)
+            seen, uniq = set(), []
+            for s_ in list(data.get("sources") or []) + srcs:
+                u = (s_ or {}).get("url")
+                if u and u not in seen:
+                    seen.add(u)
+                    uniq.append(s_)
+            data["sources"] = uniq[:10]
+            log(f"   research: {len(data.get('confirmed', []))} confirmed, {len(data.get('claimed', []))} claims, "
+                f"{len(data['sources'])} sources")
+            return data
+        except Exception as e:  # noqa: BLE001
+            warn(f"Web research failed ({str(e)[:120]}) - script will use today's headlines only.")
+            return {"summary": topic.get("angle", ""), "confirmed": [], "claimed": [], "timeline": [], "numbers": [],
+                    "people": [], "open_questions": [], "sources": [], "note": "no web research - headlines only"}
     last = None
     for mdl in M.candidates(client, "text", [cfg["brain"].get("model", "auto")]):
         for attempt in range(3):

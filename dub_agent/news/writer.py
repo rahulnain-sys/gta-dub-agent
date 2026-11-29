@@ -25,7 +25,6 @@ def write_script(topic: dict, facts: dict, footage: list[dict], fmt: str, cfg: d
     from .. import brain
 
     n = cfg.get("news", {})
-    client = brain._client()
     if fmt == "short":
         secs = float(n.get("short_seconds", 50))
         length = (f"A YouTube SHORT of {secs - 8:.0f}-{secs + 8:.0f} seconds = {int((secs - 8) * WPS)}-{int((secs + 8) * WPS)} "
@@ -44,6 +43,10 @@ def write_script(topic: dict, facts: dict, footage: list[dict], fmt: str, cfg: d
                   "promises the payoff ('...par asli kahani isse kahin badi hai'). Then the story in order "
                   "(background -> what happened -> reactions -> what's confirmed vs only claimed -> what next). "
                   "End with a question for comments and a subscribe line.")
+        if topic.get("stories"):
+            length += ("\nThis is a NEWS ROUNDUP: one chapter per story below (biggest first), each 60-120 s with its own "
+                       "mini hook, what happened, and why it matters; quick cold open teasing the top 3:\n" +
+                       "\n".join(f"  - {st.get('headline', '')}" for st in topic["stories"]))
     gaming_rule = ("This is a GAMING video: every visual must be gaming footage (streams, gameplay, esports, official "
                    "game trailers). No movie/celebrity footage." if topic.get("category") == "gaming" else
                    "This is an ENTERTAINMENT video (movies/series/stars/music).")
@@ -92,7 +95,8 @@ Return JSON only:
   "hashtags": ["3-5 hashtags"], "beats": [{{"chapter": "Chapter name (long only)", "narration": "...", "speak": "देवनागरी में वही लाइन",
   "scene": "v1#3", "raw": false, "raw_seconds": 0, "card": null}}]}}
 """
-    data = brain.as_obj(brain._generate(client, cfg, [prompt], thinking=cfg["brain"].get("creative_thinking", "medium")), "beats")
+    from .. import llm
+    data, _ = llm.ask_json(cfg, prompt, task="write", key="beats", max_tokens=16000)
     beats = []
     for b in data.get("beats") or []:
         narr = str(b.get("narration") or "").strip()

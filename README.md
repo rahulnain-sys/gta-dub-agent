@@ -186,3 +186,18 @@ to the narration and writes `upload.txt` for manual upload.  Output: `output/<da
 Options: `--topic "..."`, `--shorts 2`, `--no-long`, `--minutes 8`, `--focus gaming|entertainment`, `--footage URL ...`, `--engine edge`.
 Fix a script: edit `script.json` in the folder, then `python -m dub_agent rerender <folder>`.
 New footage channels are added to creators.yaml as `pending`; mark `status: approved` and those videos become uploadable.
+
+
+## v7 - Claude brain + three commands (Khabar Yaha Waha Ki)
+
+Put your Claude key in `.env`:  `ANTHROPIC_API_KEY=sk-ant-...`  (Gemini key stays for the free natural voice).
+
+| Command | What it makes |
+|---|---|
+| `python -m dub_agent shorts` | Researches today's gaming, esports (BGMI, PUBG, Valorant, EWC, PMGC...), creator and entertainment news, makes **4 Shorts** (`--count 3` for 3). If one fails, a spare topic is used so you still get the number you asked for. |
+| `python -m dub_agent long` | **1 long video** (about 10 min): a deep dive or a weekly roundup, whichever is hottest. `--minutes 8`, `--focus gaming` |
+| `python -m dub_agent ask "your topic or question"` | Researches YOUR subject on the web, finds footage, makes Shorts (default) - `--format long` or `--format both` |
+
+Every run ends with an estimate of what it cost on your Claude credits.
+Claude: topics + scripts (Sonnet), research + footage frame scans (Haiku), live web search for facts.
+Change models/limits in `config.yaml` under `anthropic:`. Without a Claude key the agent falls back to Gemini.

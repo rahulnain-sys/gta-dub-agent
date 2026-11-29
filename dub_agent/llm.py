@@ -1,0 +1,284 @@
+"""One brain for the news agent: Claude (Anthropic API) when ANTHROPIC_API_KEY is set, Gemini otherwise.
+
+    ask_json(cfg, prompt, task)        -> (dict, sources)     text/JSON answers, optional live web search
+    scan_video(path, start, length,..) -> [scene, ...]        footage scene log (Claude looks at frame sheets)
+    usage_report()                     -> one line with tokens, searches and estimated cost of this run
+
+Tasks pick the model:  "write" = scripts + topic choice (Sonnet), "fast" = research summaries, scans (Haiku).
+"""
+from __future__ import annotations
+
+import base64
+import io
+import os
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+from .utils import log, warn
+
+_LOCK = threading.Lock()
+USAGE = {"in": 0, "out": 0, "searches": 0, "calls": 0, "cost": 0.0}
+_BAD_MODELS: set[str] = set()
+
+
+# --------------------------------------------------------------------------- provider / models
+def provider(cfg: dict) -> str:
+    p = str(cfg.get("brain", {}).get("provider", "auto")).lower()
+    if p in ("anthropic", "claude"):
+        return "anthropic"
+    if p == "gemini":
+        return "gemini"
+    return "anthropic" if os.environ.get("ANTHROPIC_API_KEY", "").strip() else "gemini"
+
+
+def _acfg(cfg: dict) -> dict:
+    d = {"write_model": "claude-sonnet-5-5", "fast_model": "claude-haiku-5-5", "max_searches_topics": 4,
+         "max_searches_research": 4, "frames_per_sheet": 9, "max_sheets": 6,
+         # approximate USD per million tokens / per search - edit if your Console shows different prices
+         "price": {"sonnet": [3.0, 15.0], "haiku": [1.0, 5.0], "opus": [5.0, 25.0], "search": 0.01}}
+    d.update(cfg.get("anthropic") or {})
+    return d
+
+
+_CLIENT = None
+
+
+def _client():
+    global _CLIENT
+    if _CLIENT is None:
+        import anthropic
+        _CLIENT = anthropic.Anthropic(max_retries=4, timeout=300)
+    return _CLIENT
+
+
+def _model_for(cfg: dict, task: str) -> list[str]:
+    a = _acfg(cfg)
+    want = a["write_model"] if task == "write" else a["fast_model"]
+    family = "sonnet" if task == "write" else "haiku"
+    out = [m for m in [want] if m not in _BAD_MODELS]
+    try:  # newest model of the same family that this key can use, as a fallback
+        ids = [m.id for m in _client().models.list(limit=50)]
+        out += [m for m in ids if family in m and m not in out and m not in _BAD_MODELS][:2]
+    except Exception:  # noqa: BLE001
+        pass
+    return out or [want]
+
+
+def _add_usage(cfg: dict, model: str, usage) -> None:
+    p = _acfg(cfg)["price"]
+    fam = "haiku" if "haiku" in model else "opus" if "opus" in model else "sonnet"
+    i = getattr(usage, "input_tokens", 0) or 0
+    i += (getattr(usage, "cache_read_input_tokens", 0) or 0) + (getattr(usage, "cache_creation_input_tokens", 0) or 0)
+    o = getattr(usage, "output_tokens", 0) or 0
+    stu = getattr(usage, "server_tool_use", None)
+    s = (getattr(stu, "web_search_requests", 0) or 0) if stu else 0
+    with _LOCK:
+        USAGE["in"] += i
+        USAGE["out"] += o
+        USAGE["searches"] += s
+        USAGE["calls"] += 1
+        USAGE["cost"] += i / 1e6 * p[fam][0] + o / 1e6 * p[fam][1] + s * p["search"]
+
+
+def usage_report() -> str:
+    if not USAGE["calls"]:
+        return ""
+    return (f"Claude usage this run: {USAGE['calls']} calls, {USAGE['in'] / 1000:.0f}K in / {USAGE['out'] / 1000:.0f}K out "
+            f"tokens, {USAGE['searches']} web searches = about ${USAGE['cost']:.2f} (estimate)")
+
+
+# --------------------------------------------------------------------------- JSON answers
+def _json_from(text: str):
+    from .brain import _extract_json
+    return _extract_json(text or "")
+
+
+def _anthropic_call(cfg: dict, content, task: str, web: bool, max_searches: int, max_tokens: int, system: str):
+    import anthropic
+    tools = [{"type": "web_search_20250305", "name": "web_search", "max_uses": int(max_searches)}] if web else []
+    last = None
+    for model in _model_for(cfg, task):
+        messages = [{"role": "user", "content": content}]
+        for attempt in range(4):
+            try:
+                kw = {"model": model, "max_tokens": max_tokens, "messages": messages}
+                if system:
+                    kw["system"] = system
+                if tools:
+                    kw["tools"] = tools
+                blocks = []
+                for _turn in range(4):          # server tools can pause a long turn - continue it
+                    resp = _client().messages.create(**kw)
+                    _add_usage(cfg, model, resp.usage)
+                    blocks += list(resp.content)
+                    if resp.stop_reason != "pause_turn":
+                        break
+                    kw["messages"] = messages + [{"role": "assistant", "content": resp.content}]
+                return model, blocks
+            except anthropic.NotFoundError as e:
+                warn(f"Claude model {model} not available to your key - trying another")
+                _BAD_MODELS.add(model)
+                last = e
+                break
+            except (anthropic.RateLimitError, anthropic.APIConnectionError, anthropic.InternalServerError) as e:
+                last = e
+                wait = 20 * (attempt + 1)
+                warn(f"Claude busy/limited ({type(e).__name__}) - waiting {wait}s")
+                time.sleep(wait)
+            except anthropic.APIStatusError as e:
+                last = e
+                if getattr(e, "status_code", 0) == 529:
+                    time.sleep(20 * (attempt + 1))
+                    continue
+                if "credit" in str(e).lower() or "billing" in str(e).lower():
+                    raise RuntimeError("Anthropic credit balance is too low - add credits in console.anthropic.com "
+                                       "(Plans & Billing)") from e
+                raise
+    raise RuntimeError(f"Claude request failed: {last}")
+
+
+def _sources_from(blocks) -> list[dict]:
+    seen, out = set(), []
+    for b in blocks:
+        t = getattr(b, "type", "")
+        items = []
+        if t == "web_search_tool_result" and isinstance(getattr(b, "content", None), list):
+            items = [(getattr(r, "title", ""), getattr(r, "url", "")) for r in b.content]
+        elif t == "text":
+            for c in getattr(b, "citations", None) or []:
+                items.append((getattr(c, "title", ""), getattr(c, "url", "")))
+        for title, url in items:
+            if url and url not in seen:
+                seen.add(url)
+                out.append({"title": title or url, "url": url})
+    return out
+
+
+def ask_json(cfg: dict, prompt: str, task: str = "write", web: bool = False, max_searches: int = 4,
+             max_tokens: int = 12000, system: str = "", key: str = "items", images: list[bytes] | None = None):
+    """Ask for JSON. Returns (dict, sources). With web=True the model searches the live web first."""
+    from .brain import as_obj
+    if provider(cfg) == "anthropic":
+        content = []
+        for img in images or []:
+            content.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                                        "data": base64.b64encode(img).decode()}})
+        content.append({"type": "text", "text": prompt + "\n\nReply with the JSON only (no markdown, no commentary)."})
+        model, blocks = _anthropic_call(cfg, content, task, web, max_searches, max_tokens, system)
+        text = "".join(getattr(b, "text", "") for b in blocks if getattr(b, "type", "") == "text")
+        # the JSON is in the last text after the searches
+        tail = text[text.find("{") if "{" in text else 0:]
+        try:
+            data = _json_from(tail)
+        except Exception:  # noqa: BLE001
+            data = _json_from(text)
+        return as_obj(data, key), (_sources_from(blocks) if web else [])
+    return _gemini_json(cfg, prompt, task, web, key, images)
+
+
+def _gemini_json(cfg: dict, prompt: str, task: str, web: bool, key: str, images):
+    from . import brain
+    client = brain._client()
+    if web:
+        from google.genai import types
+        from . import models as M
+        last = None
+        for mdl in M.candidates(client, "text", [cfg["brain"].get("model", "auto")]):
+            try:
+                resp = client.models.generate_content(
+                    model=mdl, contents=prompt,
+                    config=types.GenerateContentConfig(tools=[types.Tool(google_search=types.GoogleSearch())],
+                                                       temperature=0.4))
+                srcs = []
+                try:
+                    for ch in (resp.candidates[0].grounding_metadata.grounding_chunks or []):
+                        if getattr(ch, "web", None) and ch.web.uri:
+                            srcs.append({"title": ch.web.title or ch.web.uri, "url": ch.web.uri})
+                except Exception:  # noqa: BLE001
+                    pass
+                return brain.as_obj(brain._extract_json(resp.text or ""), key), srcs
+            except Exception as e:  # noqa: BLE001
+                last = e
+                if M.is_gone_error(str(e)):
+                    M.mark_bad(mdl)
+        raise RuntimeError(f"Gemini web request failed: {last}")
+    want = "pro" if task == "write" else "text"
+    thinking = cfg["brain"].get("creative_thinking", "medium") if task == "write" else "low"
+    return brain.as_obj(brain._generate(client, cfg, [prompt], want=want, thinking=thinking), key), []
+
+
+# --------------------------------------------------------------------------- footage scanning
+def _frame(path: Path, t: float, w: int = 426, h: int = 240):
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{max(0.0, t):.2f}", "-i", str(path), "-frames:v", "1",
+                          "-vf", f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2",
+                          "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "5", "-"],
+                         capture_output=True, timeout=60).stdout
+    return raw or None
+
+
+def _sheet(frames: list[tuple[float, bytes]], cols: int = 3) -> bytes:
+    from PIL import Image, ImageDraw
+    w, h = 426, 240
+    rows = (len(frames) + cols - 1) // cols
+    sheet = Image.new("RGB", (cols * w, rows * h), (0, 0, 0))
+    d = ImageDraw.Draw(sheet)
+    try:
+        from PIL import ImageFont
+        font = ImageFont.load_default(size=26)
+    except Exception:  # noqa: BLE001  (old Pillow)
+        font = None
+    for i, (t, jpg) in enumerate(frames):
+        im = Image.open(io.BytesIO(jpg)).convert("RGB")
+        x, y = (i % cols) * w, (i // cols) * h
+        sheet.paste(im, (x, y))
+        lab = f"{int(t // 60)}:{t % 60:04.1f}"
+        d.rectangle((x, y, x + 96, y + 34), fill=(0, 0, 0))
+        d.text((x + 6, y + 3), lab, fill=(255, 255, 0), font=font)
+    buf = io.BytesIO()
+    sheet.save(buf, "JPEG", quality=80)
+    return buf.getvalue()
+
+
+def scan_video(path, start: float, length: float, cfg: dict, note: str = "") -> list[dict]:
+    """Scene log for [start, start+length] of a video. Claude reads timestamped frame sheets; Gemini watches video."""
+    if provider(cfg) != "anthropic":
+        from . import brain
+        return brain.scan_chunk(Path(path), start, length, cfg, [], note)
+    a = _acfg(cfg)
+    per = int(a["frames_per_sheet"])
+    n_frames = int(min(per * int(a["max_sheets"]), max(per * 2, length / 4)))   # ~1 frame / 4 s, 18-54 frames
+    step = max(2.0, length / n_frames)
+    times = [start + step * (k + 0.5) for k in range(int(length / step))][:n_frames]
+    # the file given starts at `start` (chunk files begin at 0); labels show the real time in the source video
+    frames = [(t, f) for t in times if (f := _frame(Path(path), t - start))]
+    if not frames:
+        return []
+    sheets = [_sheet(frames[i:i + per]) for i in range(0, len(frames), per)]
+    prompt = f"""These {len(sheets)} image(s) are contact sheets of frames from one video, {step:.1f} s apart.
+The yellow label on each frame is its time in the video (minutes:seconds).
+{note}
+Log the usable SCENES for a news video: group neighbouring frames that show the same moment into one scene.
+For each scene give start/end in SECONDS (from the labels; end = last frame time + {step:.0f}), what is on screen,
+how strong it is as a visual (score 1-10: faces/reactions, action, recognisable game/movie moments score high;
+menus, black screens, logos, static text score 1-3), where the main subject is horizontally (focus_x 0-1),
+and if a streamer webcam/facecam overlay is visible, its box as fractions [x, y, w, h], else null.
+JSON: {{"scenes": [{{"start": 0, "end": 0, "score": 0, "category": "reaction|action|gameplay|trailer|interview|text|other",
+"what": "...", "focus_x": 0.5, "facecam": null}}]}}"""
+    try:
+        data, _ = ask_json(cfg, prompt, task="fast", key="scenes", images=sheets, max_tokens=4000)
+    except Exception as e:  # noqa: BLE001
+        warn(f"   frame scan failed: {str(e)[:120]}")
+        return []
+    out = []
+    for s in data.get("scenes") or []:
+        try:
+            s0, s1 = float(s.get("start", 0)), float(s.get("end", 0))
+        except (TypeError, ValueError):
+            continue
+        if s1 - s0 < 1.5:
+            s1 = s0 + step
+        out.append({**s, "start": round(s0, 2), "end": round(s1, 2), "score": float(s.get("score") or 5)})
+    log(f"     Claude logged {len(out)} scene(s) from {len(frames)} frames")
+    return out
