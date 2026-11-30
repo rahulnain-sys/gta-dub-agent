@@ -32,18 +32,18 @@ def _profile(cfg: dict, fmt: str) -> dict:
         c["video"].update({"width": 1920, "height": 1080})
         c["captions"].update({"size": int(n.get("long_caption_size", 58)), "position_from_bottom": 70,
                               "words_per_chunk": 5, "title_size": 70, "title_margin": 120, "credit_margin": 30,
-                              "enabled": bool(n.get("long_captions", True)), "show_credit": True})
+                              "enabled": bool(n.get("long_captions", True)), "show_credit": False})
     else:
         c["video"].update({"width": 1080, "height": 1920})
         c["captions"].update({"size": int(n.get("short_caption_size", 96)), "position_from_bottom": 620,
                               "words_per_chunk": 2, "title_size": 64, "title_margin": 210, "credit_margin": 120,
-                              "enabled": True, "show_credit": True})
+                              "enabled": True, "show_credit": False})
     return c
 
 
 def _squeeze_pauses(src: Path, out: Path, cfg: dict) -> None:
     """Shorten every pause longer than ~0.35 s to 0.15 s and apply the narration speed."""
-    speed = float(cfg.get("news", {}).get("speech_speed", 1.06))
+    speed = float(cfg.get("news", {}).get("speech_speed", 1.0))
     flt = ("silenceremove=start_periods=1:start_threshold=-45dB:stop_periods=-1:stop_duration=0.35:"
            "stop_threshold=-45dB:stop_silence=0.15")
     if abs(speed - 1.0) > 0.01:
@@ -52,6 +52,31 @@ def _squeeze_pauses(src: Path, out: Path, cfg: dict) -> None:
         run(["ffmpeg", "-y", "-v", "error", "-i", str(src), "-af", flt, "-ar", str(SAMPLE_RATE), "-ac", "1", str(out)])
     except Exception:  # noqa: BLE001
         run(["ffmpeg", "-y", "-v", "error", "-i", str(src), "-ar", str(SAMPLE_RATE), "-ac", "1", str(out)])
+
+
+def _pauses(wav: Path) -> list[float]:
+    """Middle of every short pause (sentence gap) in a voice take, in seconds."""
+    import subprocess
+    try:
+        err = subprocess.run(["ffmpeg", "-v", "info", "-i", str(wav), "-af", "silencedetect=n=-38dB:d=0.09",
+                              "-f", "null", "-"], capture_output=True, text=True, timeout=120).stderr
+    except Exception:  # noqa: BLE001
+        return []
+    out, start = [], None
+    for line in err.splitlines():
+        if "silence_start:" in line:
+            try:
+                start = float(line.split("silence_start:")[1].split()[0])
+            except ValueError:
+                start = None
+        elif "silence_end:" in line and start is not None:
+            try:
+                end = float(line.split("silence_end:")[1].split("|")[0])
+                out.append((start + end) / 2)
+            except ValueError:
+                pass
+            start = None
+    return out
 
 
 def _even(v: float) -> int:
@@ -181,7 +206,7 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
     n = cfg.get("news", {})
     lines = [{"speaker": "narrator", "start": 0, "end": 0,
               "text": " ".join((beats[j].get("speak") or beats[j]["narration"]) for j in p["beats"]),
-              "style": n.get("narrator_style", "energetic Hindi YouTube storyteller, fast continuous pace, "
+              "style": n.get("narrator_style", "energetic Hindi YouTube storyteller, steady natural pace, "
                                                "excited and clear, no long pauses")}
              for p in pieces if p["kind"] == "narr"]
     vcfg = dict(cfg)
@@ -216,13 +241,20 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
             _squeeze_pauses(Path(ln["audio"]), sq, cfg)
             dur = media_duration(sq)
             narr_audio.append((sq, t))
-            words = [max(1, len(beats[j]["narration"].split())) for j in p["beats"]]
-            tot = sum(words)
-            acc = t
-            for j, w in zip(p["beats"], words):
-                d = dur * w / tot
-                timeline.append((j, acc, acc + d))
-                acc += d
+            # share of the take = share of what is actually SPOKEN (Devanagari, numbers written out),
+            # then every beat boundary is snapped to the real pause between sentences in the audio
+            weights = [max(1, len((beats[j].get("speak") or beats[j]["narration"]).replace(" ", "")))
+                       for j in p["beats"]]
+            tot = sum(weights)
+            pauses = _pauses(sq)
+            bounds, acc = [0.0], 0.0
+            for w in weights[:-1]:
+                acc += dur * w / tot
+                near = [m for m in pauses if abs(m - acc) <= 1.6 and m > bounds[-1] + 0.6]
+                bounds.append(min(near, key=lambda m: abs(m - acc)) if near else acc)
+            bounds.append(dur)
+            for k, j in enumerate(p["beats"]):
+                timeline.append((j, t + bounds[k], t + bounds[k + 1]))
             t += dur + 0.12
         else:
             j = p["beats"][0]

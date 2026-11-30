@@ -63,7 +63,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             continue
         t0, t1 = float(ln["t0"]), float(ln["t1"])
         hard_end = float(lines[li + 1]["t0"]) - 0.02 if li + 1 < len(lines) else total
-        weights = [len(w) + 1.5 for w in words]
+        # numbers take much longer to say than to write ("149" = "ek sau unchaas")
+        weights = [(4.5 * sum(ch.isdigit() for ch in w) + 2) if any(ch.isdigit() for ch in w) else len(w) + 1.5
+                   for w in words]
         tot = sum(weights)
         starts, acc = [], t0
         for wgt in weights:

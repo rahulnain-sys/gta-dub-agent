@@ -110,8 +110,8 @@ DEFAULTS: dict = {
         "voice_engine": "",           # empty = voice.engine (gemini); fallback chain still applies
         "narrator_voices": {"gemini": "Sadachbia", "edge": "en-IN-PrabhatNeural|+0Hz", "edge_hindi": "hi-IN-MadhurNeural|+0Hz", "sarvam": "shubh"},
         "narrator_gender": "male",
-        "narrator_style": "energetic Hindi YouTube storyteller, fast continuous pace, excited and clear, no long pauses",
-        "speech_speed": 1.06,         # >1 = slightly faster narration; long pauses are squeezed out automatically
+        "narrator_style": "energetic Hindi YouTube storyteller, steady natural pace, excited and clear, no long pauses",
+        "speech_speed": 1.0,          # 1.0 = as recorded, 1.05 = 5% faster; long pauses are squeezed out automatically
         "tts_chunk_chars": 900,
         "max_shot_seconds": 5.0,      # new shot at least this often (keeps retention high)
         "short_layout": "crop",       # crop = fill 9:16 around the action | blurfill = whole frame on blurred bg
