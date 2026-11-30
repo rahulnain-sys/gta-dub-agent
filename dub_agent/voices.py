@@ -140,6 +140,10 @@ class BaseEngine:
         raise NotImplementedError
 
 
+class BadTake(Exception):
+    """The voice model returned audio that doesn't match the text (spoke extra words, or cut off)."""
+
+
 class GeminiEngine(BaseEngine):
     """Gemini TTS: takes natural-language acting directions -> expressive, non-robotic delivery."""
     name = "gemini"
@@ -155,18 +159,28 @@ class GeminiEngine(BaseEngine):
         from . import models as M
         self.models = M.candidates(self.client, "tts", list(self.vcfg["gemini"].get("models") or ["auto"]))
 
+    def _direction(self, text: str, style: str, persona: str, plain: bool) -> str:
+        """Prompt for the TTS model. Directions sit in clearly marked notes that are NOT part of the transcript -
+        a run-on instruction paragraph gets read aloud by the voice model now and then."""
+        if plain:                       # retry: nothing but the words, so nothing extra can be spoken
+            return text
+        who = persona or "a Hindi YouTube narrator"
+        return (f"### DIRECTOR'S NOTES (do not read these aloud)\n"
+                f"Voice: {who}. Accent: {self.vcfg['accent_hint']}. Style: {style or 'natural, clear'}.\n\n"
+                f"### TRANSCRIPT (read ONLY this, word for word)\n{text}")
+
+    @staticmethod
+    def _expected_seconds(text: str) -> float:
+        # measured on real Gemini Hindi takes: ~2.9-3 words/s (Devanagari, numbers spelled out)
+        return max(1.5, len(text.split()) / 3.0)
+
     def synth(self, text, voice, style, persona, out):
         from google.genai import types
 
-        direction = (
-            f"You are a voice actor in a funny Indian comedy dub. Character: {persona or 'a desi guy'}. "
-            f"Speak in {self.vcfg['accent_hint']}. Acting direction: {style}. "
-            f"Sound like a real person with natural pauses, emotion and timing - never robotic or announcer-like. "
-            f"Say exactly this line and nothing else:\n{text}"
-        )
         last = None
         for model in list(self.models):
             for attempt in range(3):
+                direction = self._direction(text, style, persona, plain=attempt >= 1 and isinstance(last, BadTake))
                 try:
                     resp = self.client.models.generate_content(
                         model=model,
@@ -191,11 +205,20 @@ class GeminiEngine(BaseEngine):
                             rate = int(mime.split("rate=")[1].split(";")[0])
                         except ValueError:
                             pass
+                    got = len(data) / 2 / rate
+                    exp = self._expected_seconds(text)
+                    if got > exp * 1.25 + 4 or got < exp * 0.5:
+                        # far too long = it also spoke the notes/added its own words; far too short = cut off
+                        raise BadTake(f"voice take is {got:.0f}s but the text needs ~{exp:.0f}s")
                     save_pcm16_as_wav(out, data, sr=rate)
                     if model != self.models[0]:
                         self.models.remove(model)
                         self.models.insert(0, model)  # stick with the model that works
                     return
+                except BadTake as e:
+                    last = e
+                    warn(f"Gemini voice said something other than the script ({e}) - retrying with the words only")
+                    continue
                 except Exception as e:  # noqa: BLE001
                     last = e
                     msg = str(e)
@@ -422,7 +445,7 @@ def _synth_all(script: dict, engine_name: str, cfg: dict, cache_dir: Path, casti
     jobs, queued = [], set()
     for i, ln in enumerate(script["lines"], 1):
         voice = casting.get(ln["speaker"], "default")
-        key = text_hash(engine.name, voice, ln["text"], ln.get("style", ""))
+        key = text_hash(engine.name + "/v2", voice, ln["text"], ln.get("style", ""))
         out = cache / f"{engine.name}_{key}.wav"
         ln["_wav"], ln["voice"] = str(out), voice
         if not out.exists() and str(out) not in queued:   # identical lines are voiced once and reused
