@@ -78,6 +78,13 @@ def cmd_ask(a, cfg):
         engine=a.engine, label="ask")
 
 
+def cmd_learn(a, cfg):
+    from .news.scout import learning_brief, discover_trending
+    if a.scout:
+        discover_trending(cfg, a.focus or "auto")
+    print(learning_brief(cfg) or "Nothing to learn yet - upload a few videos first (the agent reads their views).")
+
+
 def cmd_rerender(a, cfg):
     from .pipeline import produce
 
@@ -417,6 +424,11 @@ def main(argv=None):
     lo.add_argument("--footage", nargs="*", help="extra footage URLs to use")
     lo.add_argument("--engine", choices=engines)
     lo.set_defaults(func=cmd_long)
+
+    le = sub.add_parser("learn", help="show what the agent learned: our winners/flops, benchmark titles, covered topics")
+    le.add_argument("--scout", action="store_true", help="also run the trend scout now (finds + remembers new channels)")
+    le.add_argument("--focus", choices=["auto", "gaming", "entertainment"])
+    le.set_defaults(func=cmd_learn)
 
     ak = sub.add_parser("ask", help='your topic/question -> research online -> Shorts and/or long video')
     ak.add_argument("subject", nargs="+", help='e.g. "Why did GodLike lose BGIS 2026?"')

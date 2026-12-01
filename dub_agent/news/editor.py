@@ -48,6 +48,10 @@ def _squeeze_pauses(src: Path, out: Path, cfg: dict) -> None:
            "stop_threshold=-45dB:stop_silence=0.15")
     if abs(speed - 1.0) > 0.01:
         flt += f",atempo={speed:.3f}"
+    if cfg.get("news", {}).get("voice_polish", True):
+        # broadcast-style clarity: cut rumble, gentle compression, a little presence, no harsh 's'
+        flt += (",highpass=f=75,acompressor=threshold=-20dB:ratio=3:attack=5:release=90:makeup=2,"
+                "equalizer=f=3200:t=q:w=1.2:g=2.5,equalizer=f=7500:t=q:w=2:g=-2")
     try:
         run(["ffmpeg", "-y", "-v", "error", "-i", str(src), "-af", flt, "-ar", str(SAMPLE_RATE), "-ac", "1", str(out)])
     except Exception:  # noqa: BLE001

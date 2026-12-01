@@ -76,6 +76,9 @@ def make_one(topic: dict, fmt: str, tdir: Path, cfg: dict, headlines: list[dict]
         if secs < min_s:
             raise RuntimeError(f"script too short ({secs:.0f}s, need {min_s:.0f}s) - not making a thin video. "
                                f"Try again later (Gemini quota) or pick a bigger topic with --topic.")
+        if fmt == "short":
+            from .writer import review_packaging
+            script = review_packaging(script, topic, cfg)
         write_json(tdir / "script.json", script)
     # 4) HD only for the scenes the script uses
     from .editor import _scene_lookup
@@ -95,7 +98,13 @@ def make_one(topic: dict, fmt: str, tdir: Path, cfg: dict, headlines: list[dict]
     write_json(tdir / "meta.json", {"mode": "news", "format": fmt, "creators": _creators(items),
                                     "made": dt.datetime.now().isoformat(timespec="seconds")})
     # 5) narration + edit + render
-    return produce_news(tdir, cfg, engine)
+    out = produce_news(tdir, cfg, engine)
+    try:
+        from .scout import record_made
+        record_made(cfg, topic, fmt, out, read_json(tdir / "script.json") if (tdir / "script.json").exists() else None)
+    except Exception:  # noqa: BLE001
+        pass
+    return out
 
 
 def run(cfg: dict, n_shorts: int = 4, n_long: int = 0, minutes: float = 10, focus: str = "auto",
@@ -112,12 +121,20 @@ def run(cfg: dict, n_shorts: int = 4, n_long: int = 0, minutes: float = 10, focu
         log("Ask mode: researching your subject (today's feeds skipped)")
     write_json(batch / "headlines.json", headlines)
     from .topics import scan_hype, trend_digest
-    hype = scan_hype(cfg, focus) if not topic else []
+    from .scout import discover_trending, learning_brief
+    if not topic:
+        hype = scan_hype(cfg, focus) + discover_trending(cfg, focus)
+        seen = set()
+        hype = [x for x in sorted(hype, key=lambda x: -x["hype"]) if not (x["url"] in seen or seen.add(x["url"]))][:40]
+    else:
+        hype = discover_trending(cfg, "auto", [topic])[:15]
     digest = trend_digest(cfg, focus, topic, headlines, hype)
+    brief = learning_brief(cfg)
+    write_json(batch / "brief.txt.json", {"brief": brief})
     write_json(batch / "hype.json", hype)
     write_json(batch / "digest.json", digest)
     log("Choosing topics...")
-    plan = pick_topics(headlines, cfg, n_shorts, n_long, focus, topic, hype=hype, digest=digest)
+    plan = pick_topics(headlines, cfg, n_shorts, n_long, focus, topic, hype=hype, digest=digest, brief=brief)
     write_json(batch / "plan.json", plan)
     for t in plan["long"]:
         log(f"   LONG : {t.get('title')}  - {str(t.get('why_now', ''))[:90]}")

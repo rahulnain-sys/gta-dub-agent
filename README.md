@@ -220,3 +220,18 @@ Change models/limits in `config.yaml` under `anthropic:`. Without a Claude key t
   a SUBSCRIBE KARO reminder halfway, an end card (logo, channel name, SUBSCRIBE -> SUBSCRIBED), a spoken
   subscribe line at the end, 1080p footage, and a ready-to-pin comment in upload.txt.
   Logo: assets/brand/logo.png
+
+
+## v9 - the agent finds, decides and learns by itself
+
+- **Trend scout (free):** every run searches YouTube for what is blowing up today (BGMI, esports, streamers,
+  vlogs, GTA 6, trailers, Bigg Boss, Roadies, Splitsvilla, Shark Tank, Bollywood...) from ANY channel. Channels that
+  keep showing up with 100K+ views join the watch list automatically (up to 40, forgotten after 30 days quiet).
+- **Strict editor:** every candidate is scored on hype, freshness, visual, India relevance, novelty and clarity;
+  only strong ones are made, rejected ideas are printed with the reason.
+- **Memory:** the agent remembers what it made (14 days) and won't repeat a story without a new development.
+- **Learns from real views:** reads your channel's public view counts + benchmark channels (Flagrant) each run,
+  and the topic picker does more of what worked and less of what flopped. See it any time: `python -m dub_agent learn`
+- **Packaging review:** a second pass scores title / cover / hook and rewrites anything under 8/10 before voicing.
+- **Clearer voice:** rumble cut, gentle compression and presence boost on the narration (`voice_polish`).
+- Memory lives in work/memory/ on your laptop (not uploaded).

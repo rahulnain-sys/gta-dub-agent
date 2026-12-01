@@ -96,6 +96,14 @@ DEFAULTS: dict = {
         "cover_seconds": 1.6,         # animated cover at the start of every Short
         "endcard_seconds": 2.8,       # animated SUBSCRIBE end card
         "watch_channels": {},         # {} = built-in list (creators, esports orgs, reality shows); see README
+        "channel_handle": "@KhabarYahaWahaKi",        # our channel: its real views teach the topic picker
+        "benchmark_channels": ["@FlagrantGamingHindi"],  # channels whose winning titles we learn from
+        "discovery_queries": {},      # {} = built-in YouTube searches; the scout also learns new channels by itself
+        "discovery_min_views": 20000,
+        "learn_min_views": 100000,    # a channel with a video this big in trending joins the watch list
+        "learned_watch_max": 40,
+        "packaging_review": True,     # second look at title / cover / hook before voicing (~0.5 cent)
+        "voice_polish": True,         # clarity EQ + compression on the narration
         "shorts_per_day": 4,
         "long_enabled": False,        # long videos off until you pass --long (a too-short "long" video hurts the channel)
         "long_min_seconds": 360,      # a long video under 6 min is not made

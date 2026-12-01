@@ -132,3 +132,50 @@ FOOTAGE SCENES you can show (pick the scene that matches what the narration says
     data["tags"] = [str(t).strip().lstrip("#") for t in (data.get("tags") or []) if str(t).strip()][:15]
     data["category"] = topic.get("category", "gaming")
     return data
+
+
+CRITIC = """You are the toughest packaging editor of a viral Hindi gaming/entertainment Shorts channel.
+Judge this Short's packaging. A viewer decides in 1 second from the COVER and the first spoken line, and in search
+from the TITLE. Score 1-10 each: title, cover_text, hook. Rules: real name or number in the first 3 words, curiosity
+gap, max 70 characters for the title, max 7 words for the cover (key words in *stars*), hook max 8 spoken words
+that make you NEED the next sentence, no lies beyond the facts, gaming titles end with 🎮, entertainment with 🎬.
+If any score is below 8, rewrite that part (keep facts identical). The hook rewrite must come with "hook_speak":
+the same words in Devanagari as spoken (numbers as words).
+Return JSON only: {"scores": {"title": 0, "cover_text": 0, "hook": 0}, "title": "...", "cover_text": "...",
+"cover_tag": "...", "hook": "...", "hook_speak": "...", "why": "one line"}"""
+
+
+def review_packaging(script: dict, topic: dict, cfg: dict) -> dict:
+    """One small call: sharpen title / cover / hook before the voice is recorded."""
+    from .. import llm
+    if not cfg.get("news", {}).get("packaging_review", True) or not script.get("beats"):
+        return script
+    first = script["beats"][0]
+    prompt = (f"FACTS ANGLE: {topic.get('angle', '')}\nTITLE: {script.get('title', '')}\nCOVER: {script.get('cover_text', '')}"
+              f"\nCOVER TAG: {script.get('cover_tag', '')}\nHOOK (first spoken line): {first.get('narration', '')}\n"
+              f"SECOND LINE: {script['beats'][1]['narration'] if len(script['beats']) > 1 else ''}\nCATEGORY: {topic.get('category')}")
+    try:
+        r, _ = llm.ask_json(cfg, prompt, task="write", key="scores", max_tokens=700, system=CRITIC)
+    except Exception as e:  # noqa: BLE001
+        from ..utils import warn
+        warn(f"   packaging review skipped ({str(e)[:80]})")
+        return script
+    sc = r.get("scores") or {}
+    from ..utils import log
+    log(f"   packaging review: title {sc.get('title')}/10, cover {sc.get('cover_text')}/10, hook {sc.get('hook')}/10"
+        + (f" - {str(r.get('why', ''))[:80]}" if r.get("why") else ""))
+    def low(k):
+        try:
+            return float(sc.get(k, 10)) < 8
+        except (TypeError, ValueError):
+            return False
+    if low("title") and r.get("title"):
+        script["title"] = str(r["title"]).strip()
+    if low("cover_text") and r.get("cover_text"):
+        script["cover_text"] = str(r["cover_text"]).strip()
+        script["cover_tag"] = str(r.get("cover_tag") or script.get("cover_tag", "")).strip()
+    if low("hook") and r.get("hook") and r.get("hook_speak"):
+        first["narration"] = str(r["hook"]).strip()
+        first["speak"] = str(r["hook_speak"]).strip()
+    script["packaging_scores"] = sc
+    return script

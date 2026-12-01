@@ -1,0 +1,228 @@
+"""Scout + memory: finds what is blowing up on YouTube (any channel), grows its own watch list, remembers what we
+already made, and learns from how our uploads (and benchmark channels) actually perform.  All free - no AI calls.
+
+  discover_trending(cfg, focus, terms) -> hype items from YouTube searches sorted by views (today / this week)
+  learned_handles(cfg, focus)          -> channels the scout found itself (merged into the hype scan)
+  record_made(cfg, topic, fmt, path)   -> history of videos we made
+  learning_brief(cfg)                  -> text for the topic picker: what worked, what flopped, what's covered
+"""
+from __future__ import annotations
+
+import difflib
+import re
+import time
+import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from ..config import ROOT
+from ..utils import log, read_json, warn, write_json
+
+MEM = ROOT / "work" / "memory"
+LEARNED = MEM / "learned_channels.json"
+HISTORY = MEM / "history.json"
+PERF = MEM / "performance.json"
+
+# broad discovery searches; the scout also adds the hottest names from today's news/digest
+DISCOVERY = {
+    "gaming": ["BGMI tournament", "BGMI live", "PUBG Mobile esports", "Free Fire India", "Valorant India",
+               "esports India", "Indian gamer live", "GTA 6", "new game trailer", "streamer funny moments india",
+               "gaming vlog india"],
+    "entertainment": ["Bigg Boss", "Roadies", "Splitsvilla", "Shark Tank India", "Khatron Ke Khiladi",
+                      "Bollywood trailer", "box office collection", "celebrity viral video india"],
+}
+SP_TODAY_BY_VIEWS = "CAMSBAgCEAE%3D"   # upload date: today, type: video, sort: view count
+SP_WEEK_BY_VIEWS = "CAMSBAgDEAE%3D"    # upload date: this week, type: video, sort: view count
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"[^a-z0-9 ]+", " ", (s or "").lower()).strip()
+
+
+# --------------------------------------------------------------------------- trending discovery
+def discover_trending(cfg: dict, focus: str = "auto", terms: list[str] | None = None) -> list[dict]:
+    from ..discover import _flat
+    n = cfg.get("news", {})
+    groups = ["gaming"] if focus == "gaming" else ["entertainment"] if focus == "entertainment" else ["gaming", "entertainment"]
+    qs = [(g, q) for g in groups for q in (n.get("discovery_queries", {}) or {}).get(g, DISCOVERY[g])]
+    qs += [("auto", t) for t in (terms or [])[:10]]
+    per = int(n.get("discovery_results", 12))
+    log(f"Trend scout: {len(qs)} YouTube searches (today + this week, sorted by views)...")
+
+    def one(gq):
+        g, q = gq
+        out = []
+        for sp, hours in ((SP_TODAY_BY_VIEWS, 12.0), (SP_WEEK_BY_VIEWS, 72.0)):
+            url = "https://www.youtube.com/results?search_query=" + urllib.parse.quote_plus(q) + "&sp=" + sp
+            found = _flat(url, per)
+            if sp == SP_TODAY_BY_VIEWS and len(found) >= 3:
+                pass                                  # enough fresh results - skip the weekly search
+            for e in found:
+                v = int(e.get("view_count") or 0)
+                if v < int(n.get("discovery_min_views", 20000)):
+                    continue
+                out.append({"title": e.get("title") or "", "source": f"YouTube search '{q}'", "group": g,
+                            "url": f"https://www.youtube.com/watch?v={e['id']}", "views": v, "hours": hours,
+                            "channel": e.get("channel") or e.get("uploader") or "", "channel_id": e.get("channel_id") or "",
+                            "is_short": "/shorts/" in str(e.get("url") or ""), "hype": v / hours ** 0.8,
+                            "duration": e.get("duration")})
+            if sp == SP_TODAY_BY_VIEWS and len(found) >= 3:
+                break                                 # one request per query when today has enough
+        return out
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        items = [x for lst in ex.map(one, qs) for x in lst]
+    seen, uniq = set(), []
+    for x in sorted(items, key=lambda x: -x["hype"]):
+        k = x["url"]
+        if k not in seen:
+            seen.add(k)
+            uniq.append(x)
+    _learn_channels(uniq, cfg)
+    if uniq:
+        log(f"   {len(uniq)} trending videos; top: " + "; ".join(f"{x['title'][:38]} ({x['views'] // 1000}K)" for x in uniq[:3]))
+    else:
+        warn("   trend scout found nothing (YouTube blocked the searches? check cookies)")
+    return uniq[:40]
+
+
+def _learn_channels(items: list[dict], cfg: dict) -> None:
+    """Channels that keep showing up with big numbers join the watch list automatically."""
+    try:
+        data = read_json(LEARNED) if LEARNED.exists() else {}
+    except Exception:  # noqa: BLE001
+        data = {}
+    now = time.time()
+    for x in items[:60]:
+        cid = x.get("channel_id")
+        if not cid or x["views"] < int(cfg.get("news", {}).get("learn_min_views", 100000)):
+            continue
+        c = data.setdefault(cid, {"name": x.get("channel", ""), "hits": 0, "group": x.get("group"), "first": now})
+        c["hits"] += 1
+        c["last"] = now
+        c["best_views"] = max(int(c.get("best_views", 0)), x["views"])
+    # forget channels not seen for 30 days
+    data = {k: v for k, v in data.items() if now - float(v.get("last", now)) < 30 * 86400}
+    MEM.mkdir(parents=True, exist_ok=True)
+    write_json(LEARNED, data)
+
+
+def learned_handles(cfg: dict, focus: str = "auto") -> list[tuple[str, str]]:
+    """(group, channel_id) of the channels the scout found itself - best first."""
+    if not LEARNED.exists():
+        return []
+    try:
+        data = read_json(LEARNED)
+    except Exception:  # noqa: BLE001
+        return []
+    lim = int(cfg.get("news", {}).get("learned_watch_max", 40))
+    rows = sorted(data.items(), key=lambda kv: (-int(kv[1].get("hits", 0)), -int(kv[1].get("best_views", 0))))
+    out = []
+    for cid, v in rows:
+        g = v.get("group") if v.get("group") in ("gaming", "entertainment") else "gaming"
+        if focus in ("gaming", "entertainment") and g != focus:
+            continue
+        out.append((g, cid))
+    return out[:lim]
+
+
+# --------------------------------------------------------------------------- memory of what we made
+def record_made(cfg: dict, topic: dict, fmt: str, path: Path, script: dict | None = None) -> None:
+    try:
+        hist = read_json(HISTORY) if HISTORY.exists() else []
+    except Exception:  # noqa: BLE001
+        hist = []
+    hist.append({"title": (script or {}).get("title") or topic.get("title", ""), "topic": topic.get("title", ""),
+                 "names": topic.get("names", [])[:6], "category": topic.get("category", ""), "subject": topic.get("subject", ""),
+                 "fmt": fmt, "made": time.time(), "folder": str(path.parent)})
+    MEM.mkdir(parents=True, exist_ok=True)
+    write_json(HISTORY, hist[-400:])
+
+
+def recent_titles(days: float = 14) -> list[str]:
+    if not HISTORY.exists():
+        return []
+    try:
+        hist = read_json(HISTORY)
+    except Exception:  # noqa: BLE001
+        return []
+    cut = time.time() - days * 86400
+    return [h["title"] for h in hist if h.get("made", 0) >= cut]
+
+
+# --------------------------------------------------------------------------- learning from real views
+def _channel_feed(handle: str) -> list[dict]:
+    from ..discover import _channel_id, _rss
+    try:
+        cid = handle if re.fullmatch(r"UC[0-9A-Za-z_-]{22}", handle) else _channel_id({"handle": handle})
+        return (_rss(cid) or []) if cid else []
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def update_performance(cfg: dict) -> dict:
+    """Read our channel's public feed (views per upload) + benchmark channels. Free, a few seconds."""
+    n = cfg.get("news", {})
+    own = str(n.get("channel_handle") or "@KhabarYahaWahaKi")
+    bench = list(n.get("benchmark_channels") or ["@FlagrantGamingHindi"])
+    now = time.time()
+
+    def rows(feed):
+        out = []
+        for e in feed:
+            if not e.get("timestamp"):
+                continue
+            h = max(1.0, (now - e["timestamp"]) / 3600)
+            out.append({"title": e["title"], "views": int(e.get("views", 0)), "hours": round(h, 1),
+                        "vph": round(int(e.get("views", 0)) / h, 1), "short": bool(e.get("is_short"))})
+        return out
+    perf = {"updated": now, "own": rows(_channel_feed(own)), "bench": []}
+    for b in bench:
+        perf["bench"] += [dict(r, channel=b) for r in rows(_channel_feed(b))]
+    # attach what we know about our own videos (subject, category) from history
+    try:
+        hist = read_json(HISTORY) if HISTORY.exists() else []
+    except Exception:  # noqa: BLE001
+        hist = []
+    titles = [_norm(h.get("title", "")) for h in hist]
+    for r in perf["own"]:
+        m = difflib.get_close_matches(_norm(r["title"]), titles, n=1, cutoff=0.6)
+        if m:
+            h = hist[titles.index(m[0])]
+            r.update({"subject": h.get("subject", ""), "category": h.get("category", "")})
+    MEM.mkdir(parents=True, exist_ok=True)
+    write_json(PERF, perf)
+    if perf["own"]:
+        best = max(perf["own"], key=lambda r: r["views"])
+        log(f"Learning: {len(perf['own'])} of our uploads read (best: {best['title'][:40]} - {best['views']:,} views), "
+            f"{len(perf['bench'])} benchmark uploads")
+    return perf
+
+
+def learning_brief(cfg: dict) -> str:
+    """What the topic picker should learn from. Plain text, short."""
+    try:
+        perf = update_performance(cfg)
+    except Exception as e:  # noqa: BLE001
+        warn(f"Learning step skipped ({str(e)[:80]})")
+        perf = {"own": [], "bench": []}
+    lines = []
+    own = [r for r in perf["own"] if r["hours"] >= 12]          # give a video 12 h before judging it
+    if len(own) >= 3:
+        own.sort(key=lambda r: -r["vph"])
+        lines.append("OUR CHANNEL - what WORKED (views per hour):")
+        lines += [f"  + {r['title']} - {r['views']:,} views in {r['hours']:.0f}h" + (f" [{r.get('subject')}]" if r.get("subject") else "")
+                  for r in own[:5]]
+        lines.append("OUR CHANNEL - what FLOPPED (avoid these kinds of topics/titles):")
+        lines += [f"  - {r['title']} - {r['views']:,} views in {r['hours']:.0f}h" for r in own[-4:]]
+    bench = sorted([r for r in perf["bench"] if r["hours"] <= 24 * 10], key=lambda r: -r["vph"])
+    if bench:
+        lines.append("BENCHMARK CHANNEL(S) - their best recent titles (copy the STYLE, never the topic list blindly):")
+        lines += [f"  * {r['title']} - {r['views']:,} views in {r['hours']:.0f}h" for r in bench[:6]]
+        if len(bench) >= 8:
+            lines.append("  Their worst recent titles:")
+            lines += [f"  x {r['title']} - {r['views']:,} views" for r in bench[-3:]]
+    rec = recent_titles(14)
+    if rec:
+        lines.append("ALREADY MADE in the last 14 days (do NOT repeat unless there is a big NEW development):")
+        lines += [f"  = {t}" for t in rec[-30:]]
+    return "\n".join(lines)

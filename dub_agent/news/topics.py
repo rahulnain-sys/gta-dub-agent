@@ -182,14 +182,19 @@ def scan_hype(cfg: dict, focus: str = "auto") -> list[dict]:
     w = cfg.get("news", {}).get("watch_channels") or DEFAULT_WATCH
     groups = ["gaming"] if focus == "gaming" else ["entertainment"] if focus == "entertainment" else list(w)
     handles = [(g, h) for g in groups for h in (w.get(g) or [])]
+    from .scout import learned_handles
+    known = set(h for _, h in handles)
+    learned = [(g, c) for g, c in learned_handles(cfg, focus) if c not in known]
+    handles += learned
     if not handles:
         return []
-    log(f"Hype scan: newest videos/streams of {len(handles)} channels (creators, orgs, reality shows)...")
+    log(f"Hype scan: newest videos/streams of {len(handles)} channels "
+        f"({len(handles) - len(learned)} watch list + {len(learned)} found by the scout)...")
 
     def one(gh):
         g, h = gh
         try:
-            cid = _channel_id({"handle": h})
+            cid = h if re.fullmatch(r"UC[0-9A-Za-z_-]{22}", h) else _channel_id({"handle": h})
             feed = _rss(cid) if cid else None
         except Exception:  # noqa: BLE001
             feed = None
@@ -279,8 +284,25 @@ WHAT ACTUALLY GETS VIEWS (measured on a comparable channel, 42 Shorts):
 """
 
 
+EDITOR_RULES = """
+EDITORIAL DECISION RULES - be strict, a weak pick wastes a day of uploads:
+Score every candidate 0-10 on each:
+  HYPE   - proof people care RIGHT NOW (views per hour, several outlets, a trending video, comments)
+  FRESH  - last 24 h = 10, 48 h = 6, older = 0 unless there is a new development today
+  VISUAL - can we show a face / a moment / a trophy / a trailer shot in the first second? (hype videos = yes)
+  INDIA  - does an Indian Hindi-speaking audience care? (Indian creators, teams, shows, India release/price)
+  NOVEL  - not in ALREADY MADE, not a story everyone covered days ago, a new angle
+  CLEAR  - can it be told in 45 s with a payoff (a number, a twist, a reveal)?
+Only pick a topic if TOTAL >= 40 and FRESH, VISUAL and NOVEL are all >= 5. Prefer one strong story over two weak ones.
+Use OUR CHANNEL results: do more of what WORKED, avoid what FLOPPED. Learn title style from the benchmark.
+TITLE + HOOK CHECK before you output: a real name or number in the first 3 words, a curiosity gap (what happened /
+how much / who), max 70 characters, no clickbait lie, ends with 🎮 (gaming) or 🎬 (entertainment).
+"""
+
+
 def pick_topics(headlines: list[dict], cfg: dict, n_shorts: int, n_long: int, focus: str = "auto",
-                manual_topic: str | None = None, hype: list[dict] | None = None, digest: dict | None = None) -> dict:
+                manual_topic: str | None = None, hype: list[dict] | None = None, digest: dict | None = None,
+                brief: str = "") -> dict:
     """Choose today's topics. manual_topic = the user's own question/topic (ask mode): everything is built on it."""
     from .. import llm
 
@@ -313,6 +335,8 @@ Pick the topics with the HIGHEST viewer interest right now (trending, results, c
 Pick {n_long} long-video topic(s) and {n_shorts + 3} Shorts candidates, all different, best first.
 Focus: {focus_rule.get(focus, focus_rule['auto'])}{manual}{web_rule}
 {STYLE}
+{EDITOR_RULES}
+{("WHAT WE LEARNED FROM REAL VIEWS:" + chr(10) + brief) if brief else ""}
 For each topic give:
 - category: "gaming" or "entertainment" (a gaming video must stay 100% gaming - no movie/celebrity footage in it)
 - title: in the channel style (English or Hinglish, as in the examples)
@@ -329,7 +353,8 @@ For each topic give:
 - based_on: the ids it comes from, e.g. ["D3", "Y5", "12"] (D = research digest, Y = YouTube hype list, number = headline)
 - stories: (long ROUNDUP only) list of 4-6 {{"headline": "...", "footage_queries": ["..."]}}
 - why_now: why this is hot today
-Return JSON only: {{"long": [{{...}}], "shorts": [{{...}}]}}
+- scorecard: {{"hype": 0, "fresh": 0, "visual": 0, "india": 0, "novel": 0, "clear": 0, "total": 0}}
+Return JSON only: {{"long": [{{...}}], "shorts": [{{...}}], "rejected": [{{"title": "...", "reason": "why not"}}]}}
 
 RESEARCH DIGEST (fresh web research, facts checked):
 {dig_txt or "(none)"}
@@ -357,8 +382,24 @@ TODAY'S HEADLINES:
         t["footage_urls"] = [hype[int(x[1:])]["url"] for x in ids
                              if x.startswith("Y") and x[1:].isdigit() and int(x[1:]) < len(hype)]
     data["long"] = data["long"][:n_long]
-    shorts = [t for t in data["shorts"] if str(t.get("subject", "")).lower() != "spec"] or data["shorts"]
-    shorts.sort(key=lambda t: -float(t.get("score") or 5))
+    def total(t):
+        sc = t.get("scorecard") or {}
+        try:
+            return float(sc.get("total") or sum(float(sc.get(k) or 0) for k in ("hype", "fresh", "visual", "india", "novel", "clear")))
+        except (TypeError, ValueError):
+            return float(t.get("score") or 5) * 6
+    def passes(t):
+        sc = t.get("scorecard") or {}
+        try:
+            return total(t) >= 40 and all(float(sc.get(k, 5)) >= 5 for k in ("fresh", "visual", "novel"))
+        except (TypeError, ValueError):
+            return True
+    cands = [t for t in data["shorts"] if str(t.get("subject", "")).lower() != "spec"] or data["shorts"]
+    strong = [t for t in cands if passes(t)]
+    shorts = strong + [t for t in cands if t not in strong]      # weak ones only as last-resort spares
+    shorts.sort(key=lambda t: (t not in strong, -total(t)))
+    for r in (data.get("rejected") or [])[:6]:
+        log(f"   rejected: {str(r.get('title', ''))[:60]} - {str(r.get('reason', ''))[:70]}")
     for t in shorts:
         cr = str(t.get("creator") or "").strip()
         if cr and cr not in t["names"]:
