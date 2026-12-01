@@ -36,8 +36,9 @@ def provider(cfg: dict) -> str:
 def _acfg(cfg: dict) -> dict:
     d = {"write_model": "claude-sonnet-5-5", "fast_model": "claude-haiku-5-5", "max_searches_topics": 4,
          "max_searches_research": 4, "frames_per_sheet": 9, "max_sheets": 6,
-         # approximate USD per million tokens / per search - edit if your Console shows different prices
-         "price": {"sonnet": [3.0, 15.0], "haiku": [1.0, 5.0], "opus": [5.0, 25.0], "search": 0.01}}
+         # USD per 1M tokens: input, output, cache read, cache write (same table as the edu agent)
+         "price": {"sonnet": [2.0, 10.0, 0.10, 2.5], "haiku": [0.10, 0.50, 0.01, 0.125],
+                   "opus": [4.0, 20.0, 0.20, 5.0], "search": 0.01}}
     d.update(cfg.get("anthropic") or {})
     return d
 
@@ -70,16 +71,20 @@ def _add_usage(cfg: dict, model: str, usage) -> None:
     p = _acfg(cfg)["price"]
     fam = "haiku" if "haiku" in model else "opus" if "opus" in model else "sonnet"
     i = getattr(usage, "input_tokens", 0) or 0
-    i += (getattr(usage, "cache_read_input_tokens", 0) or 0) + (getattr(usage, "cache_creation_input_tokens", 0) or 0)
+    cr = getattr(usage, "cache_read_input_tokens", 0) or 0
+    cw = getattr(usage, "cache_creation_input_tokens", 0) or 0
     o = getattr(usage, "output_tokens", 0) or 0
     stu = getattr(usage, "server_tool_use", None)
     s = (getattr(stu, "web_search_requests", 0) or 0) if stu else 0
+    pi, po, pr, pw = (list(p[fam]) + [0, 0])[:4]
+    if fam == "haiku" and i + cr + cw > 100_000:      # Haiku 5.5 costs 5x on very long prompts
+        pi, po, pr, pw = pi * 5, po * 5, pr * 5, pw * 5
     with _LOCK:
-        USAGE["in"] += i
+        USAGE["in"] += i + cr + cw
         USAGE["out"] += o
         USAGE["searches"] += s
         USAGE["calls"] += 1
-        USAGE["cost"] += i / 1e6 * p[fam][0] + o / 1e6 * p[fam][1] + s * p["search"]
+        USAGE["cost"] += (i * pi + o * po + cr * pr + cw * pw) / 1e6 + s * p["search"]
 
 
 def usage_report() -> str:
@@ -104,8 +109,9 @@ def _anthropic_call(cfg: dict, content, task: str, web: bool, max_searches: int,
         for attempt in range(4):
             try:
                 kw = {"model": model, "max_tokens": max_tokens, "messages": messages}
-                if system:
-                    kw["system"] = system
+                if system:   # long fixed instructions are cached: re-reads cost 1/20th
+                    kw["system"] = ([{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
+                                    if len(system) > 4000 else system)
                 if tools:
                     kw["tools"] = tools
                 blocks = []

@@ -37,13 +37,23 @@ Return JSON only (no markdown):
     from .. import llm
     if llm.provider(cfg) == "anthropic":
         try:
-            n = int(llm._acfg(cfg).get("max_searches_research", 4))
-            data, srcs = llm.ask_json(cfg, prompt + f"\nToday is {time.strftime('%d %B %Y')}. Use up to {n} searches; "
+            a = llm._acfg(cfg)
+            short = topic.get("_fmt") == "short"
+            n = int(a.get("max_searches_short", 1) if short else a.get("max_searches_research", 3))
+            known = ""
+            for st in topic.get("digest") or []:
+                known += (f"\nALREADY VERIFIED (from today's research): {st.get('headline', '')}: "
+                          + "; ".join(st.get("facts") or []) + " | sources: "
+                          + ", ".join(x.get("url", "") for x in (st.get("sources") or [])[:3]))
+            if known:
+                known += "\nOnly search for what is still missing; reuse the facts above.\n"
+            data, srcs = llm.ask_json(cfg, prompt + known + f"\nToday is {time.strftime('%d %B %Y')}. Use up to {n} search(es); "
                                       "prefer official sources, esports org/tournament pages, and major outlets.",
                                       task=cfg.get("anthropic", {}).get("research_task", "fast"), web=True,
                                       max_searches=n, key="confirmed", max_tokens=6000)
             seen, uniq = set(), []
-            for s_ in list(data.get("sources") or []) + srcs:
+            dsrc = [x for st in topic.get("digest") or [] for x in (st.get("sources") or [])]
+            for s_ in list(data.get("sources") or []) + srcs + dsrc:
                 u = (s_ or {}).get("url")
                 if u and u not in seen:
                     seen.add(u)

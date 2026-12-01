@@ -201,3 +201,22 @@ Put your Claude key in `.env`:  `ANTHROPIC_API_KEY=sk-ant-...`  (Gemini key stay
 Every run ends with an estimate of what it cost on your Claude credits.
 Claude: topics + scripts (Sonnet), research + footage frame scans (Haiku), live web search for facts.
 Change models/limits in `config.yaml` under `anthropic:`. Without a Claude key the agent falls back to Gemini.
+
+
+## v8 - cheaper, hype scan, animated covers, subscribe reminders
+
+- **Cost:** one research pass per run (Haiku + 3 web searches) is shared by every video; Sonnet only writes,
+  with its instructions cached; 1 extra fact-check search per Short. About 6-8 cents per Short.
+  Cheapest: `short_script_task: fast` under `anthropic:` in config.yaml.
+- **Hype scan (free):** newest videos + streams of Indian creators, esports orgs and reality-show channels,
+  ranked by views per hour. A hyped video is used as that Short's footage. Edit the list in config.yaml:
+  ```
+  news:
+    watch_channels:
+      gaming: ["@S8ULGG", "@GodLikeEsportss", "@officialscoutop"]
+      entertainment: ["@jiohotstarreality", "@MTVIndiaa"]
+  ```
+- **Every Short:** animated cover (badge + big headline with yellow key words + logo) in the first 1.6 s,
+  a SUBSCRIBE KARO reminder halfway, an end card (logo, channel name, SUBSCRIBE -> SUBSCRIBED), a spoken
+  subscribe line at the end, 1080p footage, and a ready-to-pin comment in upload.txt.
+  Logo: assets/brand/logo.png

@@ -44,10 +44,21 @@ DEFAULT_GNEWS = [
     "game release date announced", "GTA 6", "PlayStation Xbox Nintendo news", "Indian gaming YouTuber streamer",
     "IShowSpeed Kai Cenat stream",
     # entertainment
+    "Bigg Boss latest episode", "Roadies", "Splitsvilla", "Khatron Ke Khiladi", "Shark Tank India",
+    "Indian Idol", "reality show contestant viral",
     "Bollywood box office", "upcoming Bollywood movie trailer", "Netflix Prime Video India release",
     "Hollywood trailer", "South Indian movie box office", "celebrity viral video India"]
 DEFAULT_REDDIT = ["gaming", "Games", "IndianGaming", "BGMI", "PUBGMobile", "esports", "ValorantCompetitive",
-                  "LivestreamFail", "GTA6", "bollywood", "BollyBlindsNGossip", "movies", "television"]
+                  "LivestreamFail", "GTA6", "bollywood", "BollyBlindsNGossip", "BiggBoss", "movies", "television"]
+
+# Channels whose newest videos/streams are checked for hype every run (free: YouTube RSS, no AI).
+# Edit in config.yaml -> news: watch_channels.  Handles checked on YouTube, Dec 2026.
+DEFAULT_WATCH = {
+    "gaming": ["@S8ULGG", "@GodLikeEsportss", "@Team.ApexGaming", "@TotalGaming093", "@TechnoGamerzOfficial",
+               "@CarryisLive", "@Mythpat", "@PAYALGAMING", "@JONATHANGAMINGYT", "@officialscoutop", "@MortaLyt",
+               "@8bitthug", "@DynamoGaming", "@GyanGaming", "@SnaxGaming"],
+    "entertainment": ["@jiohotstarreality", "@colorstv", "@MTVIndiaa", "@SharkTankIndia"],
+}
 
 
 def _ts(text: str | None) -> float | None:
@@ -163,7 +174,77 @@ def gather_headlines(cfg: dict) -> list[dict]:
     return items
 
 
-# ------------------------------------------------------------------ Gemini picks the topics
+# ------------------------------------------------------------------ hype scan (free)
+
+def scan_hype(cfg: dict, focus: str = "auto") -> list[dict]:
+    """Newest uploads + streams of the watch channels, ranked by views per hour (what is blowing up right now)."""
+    from ..discover import _channel_id, _rss
+    w = cfg.get("news", {}).get("watch_channels") or DEFAULT_WATCH
+    groups = ["gaming"] if focus == "gaming" else ["entertainment"] if focus == "entertainment" else list(w)
+    handles = [(g, h) for g in groups for h in (w.get(g) or [])]
+    if not handles:
+        return []
+    log(f"Hype scan: newest videos/streams of {len(handles)} channels (creators, orgs, reality shows)...")
+
+    def one(gh):
+        g, h = gh
+        try:
+            cid = _channel_id({"handle": h})
+            feed = _rss(cid) if cid else None
+        except Exception:  # noqa: BLE001
+            feed = None
+        out = []
+        for e in feed or []:
+            if not e.get("timestamp"):
+                continue
+            hours = max(1.0, (time.time() - e["timestamp"]) / 3600)
+            if hours > 96:
+                continue
+            out.append({"title": e["title"], "source": f"YouTube {h}", "group": g, "url": f"https://www.youtube.com/watch?v={e['id']}",
+                        "views": e.get("views", 0), "hours": hours, "is_short": e.get("is_short"),
+                        "hype": e.get("views", 0) / hours ** 0.8, "published": e["timestamp"]})
+        return out
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        items = [x for lst in ex.map(one, handles) for x in lst]
+    items.sort(key=lambda x: -x["hype"])
+    log(f"   {len(items)} recent uploads; hottest: " + "; ".join(f"{x['title'][:40]} ({x['views'] // 1000}K in {x['hours']:.0f}h)"
+                                                          for x in items[:3]))
+    return items[:30]
+
+
+def trend_digest(cfg: dict, focus: str, subject: str | None, headlines: list[dict], hype: list[dict]) -> dict:
+    """ONE cheap research pass (Haiku + up to 3 web searches) for the whole run.
+    Returns a compact digest the topic picker and every Short reuse - instead of 4 searches per Short."""
+    from .. import llm
+    if llm.provider(cfg) != "anthropic":
+        return {"stories": []}
+    a = llm._acfg(cfg)
+    n = int(a.get("max_searches_digest", 3))
+    what = (f"the user's subject: \"{subject}\"" if subject else
+            {"gaming": "Indian + global gaming, esports (BGMI, PUBG, Free Fire, Valorant, EWC), Indian creators/streamers",
+             "entertainment": "Indian entertainment: Bollywood, OTT, reality shows (Bigg Boss, Roadies, Splitsvilla, Shark Tank)",
+             }.get(focus, "Indian + global gaming/esports/creators AND Indian entertainment (Bollywood, OTT, reality shows like Bigg Boss/Roadies)"))
+    top = "\n".join(f"- {h['title']} ({h['source']})" for h in headlines[:40])
+    hot = "\n".join(f"- {x['title']} ({x['source']}, {x['views'] // 1000}K views in {x['hours']:.0f}h)" for x in hype[:15])
+    prompt = f"""Today is {time.strftime('%d %B %Y')}. Use up to {n} web searches to find what is HOT in the last 48 hours in
+{what}. Prefer results, announcements, controversies, viral moments, milestones - things with a face or a visual.
+Headlines we already have (don't search for these again unless one needs a fact check):
+{top or '(none)'}
+Blowing up on YouTube right now:
+{hot or '(none)'}
+Return JSON: {{"stories": [{{"headline": "...", "category": "gaming|entertainment", "facts": ["short fact with number/date", "..."],
+"claims": ["unconfirmed claim"], "people": ["names"], "sources": [{{"title": "...", "url": "..."}}]}}]}}
+Give 12-20 stories, most interesting first. Facts must come from what you found; mark rumours as claims."""
+    try:
+        data, srcs = llm.ask_json(cfg, prompt, task="fast", web=True, max_searches=n, key="stories", max_tokens=6000)
+        log(f"   research digest: {len(data.get('stories') or [])} stories, {len(srcs)} sources")
+        return data
+    except Exception as e:  # noqa: BLE001
+        warn(f"Research digest failed ({str(e)[:120]}) - picking from headlines only")
+        return {"stories": []}
+
+
+# ------------------------------------------------------------------ topic picker
 
 STYLE = """
 CHANNEL: Khabar Yaha Waha Ki - Hindi/Hinglish gaming + entertainment NEWS with regular updates (like the big Indian
@@ -199,12 +280,12 @@ WHAT ACTUALLY GETS VIEWS (measured on a comparable channel, 42 Shorts):
 
 
 def pick_topics(headlines: list[dict], cfg: dict, n_shorts: int, n_long: int, focus: str = "auto",
-                manual_topic: str | None = None) -> dict:
+                manual_topic: str | None = None, hype: list[dict] | None = None, digest: dict | None = None) -> dict:
     """Choose today's topics. manual_topic = the user's own question/topic (ask mode): everything is built on it."""
     from .. import llm
 
     lines = []
-    for i, h in enumerate(sorted(headlines, key=lambda h: -(h.get("score") or 0) - (h.get("published") or 0) / 1e9)[:220]):
+    for i, h in enumerate(sorted(headlines, key=lambda h: -(h.get("score") or 0) - (h.get("published") or 0) / 1e9)[:120]):
         age = f"{(time.time() - h['published']) / 3600:.0f}h ago" if h.get("published") else ""
         pop = f" ({h['score']} upvotes)" if h.get("score") else ""
         lines.append(f"[{i}] {h['source']} {age}{pop}: {h['title']}")
@@ -217,11 +298,14 @@ def pick_topics(headlines: list[dict], cfg: dict, n_shorts: int, n_long: int, fo
                   f"it) and {n_long} long video covering it fully. Headlines are only background.\n")
     else:
         manual = ""
-    web = llm.provider(cfg) == "anthropic"
-    web_rule = ("\nFIRST search the web (Google-News style queries, today's date) to see what is trending RIGHT NOW in "
-                "Indian + global gaming, esports and entertainment - results, announcements, viral moments of the last "
-                "48 hours that the headlines may miss. Then decide.\n" if web and not manual_topic else
-                "\nFIRST search the web for the latest on the user's subject.\n" if web else "")
+    hype = hype or []
+    digest = digest or {}
+    web_rule = ""
+    hype_txt = "\n".join(f"[Y{i}] {x['source']}: \"{x['title']}\" - {x['views']:,} views in {x['hours']:.0f}h"
+                         f"{' (Short)' if x.get('is_short') else ''}" for i, x in enumerate(hype))
+    dig_txt = "\n".join(f"[D{i}] ({st.get('category', '')}) {st.get('headline', '')} | facts: {'; '.join((st.get('facts') or [])[:4])}"
+                        f"{' | claims: ' + '; '.join((st.get('claims') or [])[:2]) if st.get('claims') else ''}"
+                        for i, st in enumerate(digest.get("stories") or []))
     prompt = f"""
 Today is {time.strftime('%A %d %B %Y')}.
 You run content strategy for a fast-growing Hindi/Hinglish YouTube channel about gaming + entertainment news.
@@ -242,16 +326,22 @@ For each topic give:
 - footage_queries: 3-5 YouTube searches that find REAL footage of this exact story (the creator's stream/VOD,
   the tournament broadcast/highlights, the official trailer, interviews). Specific: names + event + game/movie.
 - research_query: what to search on the web to verify facts
+- based_on: the ids it comes from, e.g. ["D3", "Y5", "12"] (D = research digest, Y = YouTube hype list, number = headline)
 - stories: (long ROUNDUP only) list of 4-6 {{"headline": "...", "footage_queries": ["..."]}}
 - why_now: why this is hot today
 Return JSON only: {{"long": [{{...}}], "shorts": [{{...}}]}}
 
+RESEARCH DIGEST (fresh web research, facts checked):
+{dig_txt or "(none)"}
+
+BLOWING UP ON YOUTUBE RIGHT NOW (creators, esports orgs, reality shows - views per hour = hype):
+{hype_txt or "(none)"}
+A hyped video here is often the best Short: tell its story and use that video as the footage.
+
 TODAY'S HEADLINES:
-{chr(10).join(lines) if lines else "(none fetched - use the web/what you know is trending, and say so in why_now)"}
+{chr(10).join(lines) if lines else "(none fetched)"}
 """
-    data, _src = llm.ask_json(cfg, prompt, task="write", web=web,
-                              max_searches=int(llm._acfg(cfg).get("max_searches_topics", 4)), key="shorts",
-                              max_tokens=12000)
+    data, _src = llm.ask_json(cfg, prompt, task="write", web=False, key="shorts", max_tokens=9000)
     data.setdefault("long", [])
     data.setdefault("shorts", [])
     for t in data["long"] + data["shorts"]:
@@ -260,6 +350,12 @@ TODAY'S HEADLINES:
         t.setdefault("names", [])
         for st in t.get("stories") or []:      # roundup: footage for every story
             t["footage_queries"] += [q for q in (st.get("footage_queries") or [])[:2] if q not in t["footage_queries"]]
+    stories = digest.get("stories") or []
+    for t in data["long"] + data["shorts"]:     # carry the digest facts + hyped source video into each topic
+        ids = [str(x).strip().upper() for x in (t.get("based_on") or [])]
+        t["digest"] = [stories[int(x[1:])] for x in ids if x.startswith("D") and x[1:].isdigit() and int(x[1:]) < len(stories)]
+        t["footage_urls"] = [hype[int(x[1:])]["url"] for x in ids
+                             if x.startswith("Y") and x[1:].isdigit() and int(x[1:]) < len(hype)]
     data["long"] = data["long"][:n_long]
     shorts = [t for t in data["shorts"] if str(t.get("subject", "")).lower() != "spec"] or data["shorts"]
     shorts.sort(key=lambda t: -float(t.get("score") or 5))

@@ -20,58 +20,9 @@ def scene_catalog(footage: list[dict], max_per_video: int = 40) -> str:
     return "\n".join(rows) or "(no footage scenes available - use cards)"
 
 
-def write_script(topic: dict, facts: dict, footage: list[dict], fmt: str, cfg: dict, minutes: float = 10,
-                 extra: str = "") -> dict:
-    from .. import brain
-
-    n = cfg.get("news", {})
-    if fmt == "short":
-        secs = float(n.get("short_seconds", 50))
-        length = (f"A YouTube SHORT of {secs - 8:.0f}-{secs + 8:.0f} seconds = {int((secs - 8) * WPS)}-{int((secs + 8) * WPS)} "
-                  "spoken words in total (NOT less - a 25-second Short is too thin). Story arc in 5-8 beats:\n"
-                  "  1) HOOK (max 2 s, max 8 words) naming the person/thing + the shock\n"
-                  "  2) SETUP: what was expected / what they said before\n"
-                  "  3) PROOF: what actually happened, with the number/time/quote (show it on screen)\n"
-                  "  4) TWIST: the detail nobody expected\n"
-                  "  5) QUESTION to the viewer for comments.\n"
-                  "Beat 1's scene must be the strongest visual (the creator's face/stream or the in-game moment), "
-                  "never a logo, a dark frame or a generic trailer shot. Use \"card\" for time jumps and numbers "
-                  "the viewer should see (e.g. \"17 HOURS LATER\", \"₹25 LAKH/MONTH?\").")
-    else:
-        length = (f"A LONG video of about {minutes:.0f} minutes = about {int(minutes * 60 * WPS)} spoken words in total, "
-                  "in 4-7 chapters. The first 30-50 seconds are a COLD OPEN that teases the most shocking part and "
-                  "promises the payoff ('...par asli kahani isse kahin badi hai'). Then the story in order "
-                  "(background -> what happened -> reactions -> what's confirmed vs only claimed -> what next). "
-                  "End with a question for comments and a subscribe line.")
-        if topic.get("stories"):
-            length += ("\nThis is a NEWS ROUNDUP: one chapter per story below (biggest first), each 60-120 s with its own "
-                       "mini hook, what happened, and why it matters; quick cold open teasing the top 3:\n" +
-                       "\n".join(f"  - {st.get('headline', '')}" for st in topic["stories"]))
-    gaming_rule = ("This is a GAMING video: every visual must be gaming footage (streams, gameplay, esports, official "
-                   "game trailers). No movie/celebrity footage." if topic.get("category") == "gaming" else
-                   "This is an ENTERTAINMENT video (movies/series/stars/music).")
-    facts_txt = "\n".join([f"SUMMARY: {facts.get('summary', '')}",
-                           "CONFIRMED: " + "; ".join(facts.get("confirmed", [])[:15]),
-                           "CLAIMED (not confirmed): " + "; ".join(facts.get("claimed", [])[:10]),
-                           "TIMELINE: " + "; ".join(f"{t.get('when', '')}: {t.get('what', '')}"
-                                                     for t in facts.get("timeline", [])[:15]),
-                           "NUMBERS: " + "; ".join(facts.get("numbers", [])[:8]),
-                           "PEOPLE: " + "; ".join(facts.get("people", [])[:10])])
-    prompt = (extra + "\n" if extra else "") + f"""
+WRITER_RULES = """
 You are the head writer + video editor of a top Hindi/Hinglish YouTube channel (gaming + entertainment news).
 Write the narration for ONE video and choose the footage for every beat.
-{STYLE}
-TOPIC: {topic.get('title')}
-ANGLE: {topic.get('angle', '')}
-HOOK IDEA: {topic.get('hook', '')}
-{length}
-{gaming_rule}
-
-VERIFIED RESEARCH (use only these facts; label claims as claims - "dawa kiya gaya", "abhi confirm nahi hai"):
-{facts_txt}
-
-FOOTAGE SCENES you can show (pick the scene that matches what the narration says at that moment):
-{scene_catalog(footage)}
 
 WRITING RULES:
 - Voice: one energetic storyteller, natural spoken Hinglish (Roman script, no Devanagari), like a friend telling a
@@ -86,17 +37,77 @@ WRITING RULES:
   point. Give "raw_seconds" (3-10).
 - "card": optional on-screen text for the beat (a number, a name, "CONFIRMED", "SIRF DAWA", a date) - max 5 words.
 - If no scene fits, set "scene": null and give a "card" text.
+- Never say the names of the YouTube channels the clips come from (unless that person IS the story).
+- The LAST beat ends with the comment question AND the subscribe line, e.g.
+  "...comment mein batao, aur aisi khabron ke liye Khabar Yaha Waha Ki ko subscribe karo!"
 - Facts only from the research. No slurs, no insults, neutral on controversies.
 
+COVER (the first 1.5 seconds of a Short work as its thumbnail - this decides the swipe):
+- "cover_text": 3-7 words in caps-style Hinglish/English, the most shocking fact, with the 1-2 key words wrapped in
+  *stars* for yellow highlight, e.g. "SPEED NE BOLA NO... *17 GHANTE* BAAD", "*₹25 LAKH* MAHINA?", "BIGG BOSS MEIN *SCOUT*?!"
+- "cover_tag": 1-2 words badge: BREAKING / VIRAL / EXPOSED / RESULT / CONFIRMED / LEAK / DRAMA
+
 Return JSON only:
-{{"title": "...", "thumbnail_text": "2-4 words",
+{"title": "...", "thumbnail_text": "2-4 words", "cover_text": "...", "cover_tag": "VIRAL",
   "description": "the FULL story retold in 3-5 short English paragraphs with the real names, numbers, times and quotes (this is what search reads), then one question line for comments",
-  "tags": ["12-15 specific search phrases people type, e.g. 'IShowSpeed GTA 6', 'Speed name in GTA 6', 'GTA 6 marathon stream' - names + game + event, no generic words"],
-  "hashtags": ["3-5 hashtags"], "beats": [{{"chapter": "Chapter name (long only)", "narration": "...", "speak": "देवनागरी में वही लाइन",
-  "scene": "v1#3", "raw": false, "raw_seconds": 0, "card": null}}]}}
+  "tags": ["12-15 specific search phrases people type - names + game/show + event, no generic words"],
+  "hashtags": ["3-5 hashtags"], "beats": [{"chapter": "Chapter name (long only)", "narration": "...", "speak": "देवनागरी में वही लाइन",
+  "scene": "v1#3", "raw": false, "raw_seconds": 0, "card": null}]}
+"""
+
+
+def write_script(topic: dict, facts: dict, footage: list[dict], fmt: str, cfg: dict, minutes: float = 10,
+                 extra: str = "") -> dict:
+    n = cfg.get("news", {})
+    if fmt == "short":
+        secs = float(n.get("short_seconds", 50))
+        length = (f"A YouTube SHORT of {secs - 8:.0f}-{secs + 8:.0f} seconds = {int((secs - 8) * WPS)}-{int((secs + 8) * WPS)} "
+                  "spoken words in total (NOT less - a 25-second Short is too thin). Story arc in 5-8 beats:\n"
+                  "  1) HOOK (max 2 s, max 8 words) naming the person/thing + the shock\n"
+                  "  2) SETUP: what was expected / what they said before\n"
+                  "  3) PROOF: what actually happened, with the number/time/quote (show it on screen)\n"
+                  "  4) TWIST: the detail nobody expected\n"
+                  "  5) QUESTION to the viewer + subscribe line.\n"
+                  "Beat 1's scene must be the strongest visual (the creator's face/stream or the in-game moment), "
+                  "never a logo, a dark frame or a generic trailer shot. Use \"card\" for time jumps and numbers "
+                  "the viewer should see (e.g. \"17 HOURS LATER\", \"₹25 LAKH/MONTH?\").")
+    else:
+        length = (f"A LONG video of about {minutes:.0f} minutes = about {int(minutes * 60 * WPS)} spoken words in total, "
+                  "in 4-7 chapters. The first 30-50 seconds are a COLD OPEN that teases the most shocking part and "
+                  "promises the payoff ('...par asli kahani isse kahin badi hai'). Then the story in order "
+                  "(background -> what happened -> reactions -> what's confirmed vs only claimed -> what next). "
+                  "Remind viewers to subscribe once in the middle and at the end.")
+        if topic.get("stories"):
+            length += ("\nThis is a NEWS ROUNDUP: one chapter per story below (biggest first), each 60-120 s with its own "
+                       "mini hook, what happened, and why it matters; quick cold open teasing the top 3:\n" +
+                       "\n".join(f"  - {st.get('headline', '')}" for st in topic["stories"]))
+    gaming_rule = ("This is a GAMING video: every visual must be gaming footage (streams, gameplay, esports, official "
+                   "game trailers, creator vlogs). No movie/celebrity footage." if topic.get("category") == "gaming" else
+                   "This is an ENTERTAINMENT video (movies/series/reality shows/stars/music).")
+    facts_txt = "\n".join([f"SUMMARY: {facts.get('summary', '')}",
+                           "CONFIRMED: " + "; ".join(facts.get("confirmed", [])[:12]),
+                           "CLAIMED (not confirmed): " + "; ".join(facts.get("claimed", [])[:8]),
+                           "TIMELINE: " + "; ".join(f"{t.get('when', '')}: {t.get('what', '')}"
+                                                     for t in facts.get("timeline", [])[:12]),
+                           "NUMBERS: " + "; ".join(facts.get("numbers", [])[:8]),
+                           "PEOPLE: " + "; ".join(facts.get("people", [])[:10])])
+    prompt = (extra + "\n" if extra else "") + f"""TOPIC: {topic.get('title')}
+ANGLE: {topic.get('angle', '')}
+HOOK IDEA: {topic.get('hook', '')}
+COVER IDEA: {topic.get('opening_shot', '')}
+{length}
+{gaming_rule}
+
+VERIFIED RESEARCH (use only these facts; label claims as claims - "dawa kiya gaya", "abhi confirm nahi hai"):
+{facts_txt}
+
+FOOTAGE SCENES you can show (pick the scene that matches what the narration says at that moment):
+{scene_catalog(footage, 14 if fmt == "short" else 40)}
 """
     from .. import llm
-    data, _ = llm.ask_json(cfg, prompt, task="write", key="beats", max_tokens=16000)
+    task = str(cfg.get("anthropic", {}).get("short_script_task", "write")) if fmt == "short" else "write"
+    data, _ = llm.ask_json(cfg, prompt, task=task, key="beats", max_tokens=6000 if fmt == "short" else 16000,
+                           system=WRITER_RULES + "\n" + STYLE)
     beats = []
     for b in data.get("beats") or []:
         narr = str(b.get("narration") or "").strip()
@@ -107,9 +118,15 @@ Return JSON only:
                       "speak": str(b.get("speak") or "").strip(), "scene": b.get("scene"),
                       "raw": raw, "raw_seconds": min(10.0, max(2.0, float(b.get("raw_seconds") or 6))) if raw else 0,
                       "card": b.get("card")})
+    cta = n.get("cta", {})
+    if beats and "subscribe" not in " ".join(b["narration"].lower() for b in beats[-2:]):
+        beats.append({"chapter": beats[-1]["chapter"], "narration": cta.get("roman", ""), "speak": cta.get("speak", ""),
+                      "scene": beats[-1]["scene"], "raw": False, "raw_seconds": 0, "card": None})
     data["beats"] = beats
     data.setdefault("title", topic.get("title", ""))
     data.setdefault("thumbnail_text", "")
+    data.setdefault("cover_text", data.get("thumbnail_text") or topic.get("title", ""))
+    data.setdefault("cover_tag", "VIRAL")
     data.setdefault("description", topic.get("angle", ""))
     data.setdefault("hashtags", [])
     data["tags"] = [str(t).strip().lstrip("#") for t in (data.get("tags") or []) if str(t).strip()][:15]

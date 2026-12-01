@@ -90,6 +90,12 @@ DEFAULTS: dict = {
     "news": {                         # python -m dub_agent make  (news & entertainment videos)
         "focus": "auto",              # auto = mostly gaming/esports + the biggest entertainment news | gaming | entertainment
         "shorts_per_run": 4,          # python -m dub_agent shorts
+        "cta": {"roman": "Aisi hi khabron ke liye Khabar Yaha Waha Ki ko subscribe karo!",
+                "speak": "ऐसी ही ख़बरों के लिए ख़बर यहाँ वहाँ की को सब्सक्राइब करो!"},
+        "channel_name": "Khabar Yaha Waha Ki",
+        "cover_seconds": 1.6,         # animated cover at the start of every Short
+        "endcard_seconds": 2.8,       # animated SUBSCRIBE end card
+        "watch_channels": {},         # {} = built-in list (creators, esports orgs, reality shows); see README
         "shorts_per_day": 4,
         "long_enabled": False,        # long videos off until you pass --long (a too-short "long" video hurts the channel)
         "long_min_seconds": 360,      # a long video under 6 min is not made
@@ -100,7 +106,7 @@ DEFAULTS: dict = {
         "short_seconds": 50,
         "videos_per_long": 3,         # footage videos searched per long video
         "videos_per_short": 2,
-        "footage_height": 720,
+        "footage_height": 1080,       # sharper Shorts (a 9:16 crop of 720p looks blurry)
         "footage_search_depth": 12,
         "footage_min_seconds": 20,
         "footage_max_hours": 6,
@@ -123,8 +129,10 @@ DEFAULTS: dict = {
         "write_model": "claude-sonnet-5-5",   # topic choice + scripts (quality matters)
         "fast_model": "claude-haiku-5-5",     # research summaries + footage scans (cheap)
         "research_task": "fast",               # "write" = research with Sonnet too (better, ~3x cost)
-        "max_searches_topics": 4,              # web searches when choosing topics
-        "max_searches_research": 4,            # web searches per video's fact check
+        "short_script_task": "write",          # "fast" = write Short scripts with Haiku (~3 cents less per Short)
+        "max_searches_digest": 3,              # web searches ONCE per run (Haiku research digest)
+        "max_searches_short": 1,               # extra fact-check searches per Short (digest facts are reused)
+        "max_searches_research": 3,            # fact-check searches for a long video
         "frames_per_sheet": 9,
         "max_sheets": 6,
     },

@@ -54,6 +54,92 @@ def _squeeze_pauses(src: Path, out: Path, cfg: dict) -> None:
         run(["ffmpeg", "-y", "-v", "error", "-i", str(src), "-ar", str(SAMPLE_RATE), "-ac", "1", str(out)])
 
 
+def _rrect(x: float, y: float, w: float, h: float, r: float) -> str:
+    """ASS drawing path of a rounded rectangle."""
+    x2, y2 = x + w, y + h
+    return (f"m {x + r:.0f} {y:.0f} l {x2 - r:.0f} {y:.0f} b {x2:.0f} {y:.0f} {x2:.0f} {y:.0f} {x2:.0f} {y + r:.0f} "
+            f"l {x2:.0f} {y2 - r:.0f} b {x2:.0f} {y2:.0f} {x2:.0f} {y2:.0f} {x2 - r:.0f} {y2:.0f} "
+            f"l {x + r:.0f} {y2:.0f} b {x:.0f} {y2:.0f} {x:.0f} {y2:.0f} {x:.0f} {y2 - r:.0f} "
+            f"l {x:.0f} {y + r:.0f} b {x:.0f} {y:.0f} {x:.0f} {y:.0f} {x + r:.0f} {y:.0f}")
+
+
+def _hl(text: str) -> str:
+    """*word* -> yellow highlight; the rest white."""
+    out = _esc(text)
+    return re.sub(r"\*([^*]+)\*", lambda m: "{\\c&H0000E6FF&}" + m.group(1) + "{\\c&H00FFFFFF&}", out)
+
+
+def _fx(fmt: str, W: int, H: int, total: float, script: dict, cfg: dict, font: str):
+    """Animated cover (Shorts), subscribe reminders and the end card. Returns (styles, events, logo_slots)."""
+    n = cfg.get("news", {})
+    name = str(n.get("channel_name") or "Khabar Yaha Waha Ki")
+    u = W / 1080 if fmt == "short" else H / 1080        # scale unit
+    styles = [f"Style: Fx,{font},60,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1",
+              f"Style: Cover,{font},{int(112 * u)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,-1,0,0,0,100,100,1,0,1,"
+              f"{int(9 * u)},{int(4 * u)},5,{int(70 * u)},{int(70 * u)},0,1",
+              f"Style: Btn,{font},{int(64 * u)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,1,0,1,0,0,5,0,0,0,1"]
+    ev, logos = [], []
+    box = lambda t0, t1, a, fade=(0, 0): (f"Dialogue: 5,{_ts(t0)},{_ts(t1)},Fx,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\1c&H000000&"
+                                          f"\\1a&H{a}&\\fad({fade[0]},{fade[1]})}}m 0 0 l {W} 0 {W} {H} 0 {H}{{\\p0}}")
+    # 1) COVER - the first frame decides the swipe (and is the Short's thumbnail)
+    if fmt == "short":
+        cs = float(n.get("cover_seconds", 1.6))
+        cover = str(script.get("cover_text") or script.get("thumbnail_text") or script.get("title", ""))
+        cover = "".join(ch for ch in cover if ord(ch) < 0x2000).strip()
+        tag = "".join(ch for ch in str(script.get("cover_tag") or "VIRAL") if ord(ch) < 0x2000).strip().upper()[:14]
+        ev.append(box(0, cs, "70", (0, 220)))
+        tw = 46 * len(tag) * u + 80 * u
+        ev.append(f"Dialogue: 6,{_ts(0.05)},{_ts(cs)},Fx,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\1c&H1A1AE6&\\bord0\\fad(0,200)"
+                  f"\\t(0,150,\\fscx104\\fscy104)\\t(150,260,\\fscx100\\fscy100)}}{_rrect((W - tw) / 2, 560 * u, tw, 96 * u, 20 * u)}{{\\p0}}")
+        ev.append(f"Dialogue: 7,{_ts(0.05)},{_ts(cs)},Btn,,0,0,0,,{{\\pos({W / 2:.0f},{608 * u:.0f})\\fs{int(58 * u)}\\fad(0,200)}}{_esc(tag)}")
+        ev.append(f"Dialogue: 7,{_ts(0.12)},{_ts(cs)},Cover,,0,0,0,,{{\\pos({W / 2:.0f},{900 * u:.0f})\\fscx60\\fscy60"
+                  f"\\t(0,170,\\fscx112\\fscy112)\\t(170,300,\\fscx100\\fscy100)\\fad(0,220)}}{_hl(cover.upper())}")
+        logos.append({"t0": 0.0, "t1": cs, "size": int(150 * u), "x": int(W / 2 - 75 * u), "y": int(330 * u)})
+    # 2) SUBSCRIBE reminder pill (middle of a Short; at 30% and 65% of a long video)
+    marks = [0.45] if fmt == "short" else [0.30, 0.65]
+    for m in marks:
+        t0 = total * m
+        if fmt == "short" and t0 < float(n.get("cover_seconds", 1.6)) + 3:
+            continue
+        pw, ph = 560 * u, 110 * u
+        px, py = (W - pw) / 2, (H * 0.74 if fmt == "short" else H - 210 * u)
+        ev.append(f"Dialogue: 6,{_ts(t0)},{_ts(t0 + 2.4)},Fx,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\1c&H0000CC&\\bord0\\fad(150,200)"
+                  f"\\t(0,160,\\fscx103\\fscy103)\\t(160,320,\\fscx100\\fscy100)\\t(900,1050,\\fscx103\\fscy103)"
+                  f"\\t(1050,1200,\\fscx100\\fscy100)}}{_rrect(px, py, pw, ph, ph / 2)}{{\\p0}}")
+        ev.append(f"Dialogue: 7,{_ts(t0)},{_ts(t0 + 2.4)},Btn,,0,0,0,,{{\\pos({W / 2:.0f},{py + ph / 2:.0f})\\fs{int(54 * u)}"
+                  f"\\fad(150,200)}}SUBSCRIBE KARO")
+    # 3) END CARD - logo, name, SUBSCRIBE -> SUBSCRIBED
+    es = float(n.get("endcard_seconds", 2.8)) * (1.0 if fmt == "short" else 1.6)
+    e0 = max(0.0, total - es)
+    cy = H * 0.5
+    ev.append(box(e0, total, "50", (250, 0)))
+    ev.append(f"Dialogue: 7,{_ts(e0 + 0.2)},{_ts(total)},Cover,,0,0,0,,{{\\pos({W / 2:.0f},{cy + 40 * u:.0f})\\fs{int(70 * u)}"
+              f"\\fad(200,0)}}{_esc(name.upper())}")
+    bw, bh = 600 * u, 130 * u
+    bx, by = (W - bw) / 2, cy + 120 * u
+    flip = e0 + 0.35 + max(1.0, es * 0.55)
+    ev.append(f"Dialogue: 6,{_ts(e0 + 0.35)},{_ts(flip)},Fx,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\1c&H0000CC&\\bord0\\fad(150,0)"
+              f"\\t(0,180,\\fscx104\\fscy104)\\t(180,360,\\fscx100\\fscy100)\\t(500,650,\\fscx103\\fscy103)\\t(650,800,\\fscx100\\fscy100)}}"
+              f"{_rrect(bx, by, bw, bh, 24 * u)}{{\\p0}}")
+    ev.append(f"Dialogue: 7,{_ts(e0 + 0.35)},{_ts(flip)},Btn,,0,0,0,,{{\\pos({W / 2:.0f},{by + bh / 2:.0f})\\fad(150,0)}}SUBSCRIBE")
+    ev.append(f"Dialogue: 6,{_ts(flip)},{_ts(total)},Fx,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\1c&H555555&\\bord0}}"
+              f"{_rrect(bx, by, bw, bh, 24 * u)}{{\\p0}}")
+    ev.append(f"Dialogue: 7,{_ts(flip)},{_ts(total)},Btn,,0,0,0,,{{\\pos({W / 2:.0f},{by + bh / 2:.0f})\\1c&HDDDDDD&}}SUBSCRIBED")
+    ev.append(f"Dialogue: 7,{_ts(e0 + 0.5)},{_ts(total)},Btn,,0,0,0,,{{\\pos({W / 2:.0f},{by + bh + 70 * u:.0f})\\fs{int(40 * u)}"
+              f"\\fad(200,0)}}Roz ki gaming + entertainment khabar")
+    sz = int(260 * u)
+    logos.append({"t0": e0 + 0.15, "t1": total, "size": sz, "x": int(W / 2 - sz / 2), "y": int(cy - 40 * u - sz)})
+    return styles, ev, logos
+
+
+def _logo_file(cfg: dict):
+    from ..config import ROOT
+    for c in [cfg.get("news", {}).get("logo"), "assets/brand/logo.png"]:
+        if c and (ROOT / c).exists():
+            return ROOT / c
+    return None
+
+
 def _pauses(wav: Path) -> list[float]:
     """Middle of every short pause (sentence gap) in a voice take, in seconds."""
     import subprocess
@@ -319,7 +405,7 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
         warn("No usable footage - building the video from text cards.")
     W_, H_ = W, H
     seg_files = []
-    venc = video_encoder_args(cfg, 20)
+    venc = video_encoder_args(cfg, 17)      # shots are re-encoded once more at the end - keep them crisp
     for si, sh in enumerate(shots):
         out = tmp / f"shot_{si:04d}.mp4"
         if sh["src"]:
@@ -413,21 +499,43 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
         if fmt == "long" and b.get("chapter") and b["chapter"] != last_ch:
             last_ch = b["chapter"]
             ev.append(f"Dialogue: 4,{_ts(s0)},{_ts(s0 + 3.2)},Chapter,,0,0,0,,{{\\fad(150,200)}}{_esc(b['chapter'])}")
-    if fmt == "short":   # keep the title bar on screen for the whole Short
-        txt = re.sub(r"(Dialogue: 2,[^,]*,)([^,]*)(,Title,)", lambda m: m.group(1) + _ts(total) + m.group(3), txt)
-    ass.write_text(txt + "\n".join(ev) + "\n", encoding="utf-8")
+    W_, H_ = (1920, 1080) if fmt == "long" else (1080, 1920)
+    fx_styles, fx_ev, logo_slots = _fx(fmt, W_, H_, total, script, cfg, pc["captions"]["font"])
+    txt = txt.replace("\n[Events]", "\n" + "\n".join(fx_styles) + "\n\n[Events]", 1)
+    if fmt == "short":   # title bar from the end of the cover to the end card
+        cs = float(cfg.get("news", {}).get("cover_seconds", 1.6))
+        es = float(cfg.get("news", {}).get("endcard_seconds", 2.8))
+        txt = re.sub(r"Dialogue: 2,[^,]*,[^,]*(,Title,)",
+                     lambda m: f"Dialogue: 2,{_ts(cs)},{_ts(max(cs + 1, total - es))}" + m.group(1), txt)
+    ass.write_text(txt + "\n".join(ev + fx_ev) + "\n", encoding="utf-8")
 
     # ---------------- 6) final render
     title_slug = slugify(script.get("title", "video"), 40)
     out = vdir / f"{title_slug}.mp4"
     for old in vdir.glob("*.mp4"):
         old.unlink(missing_ok=True)
-    run(["ffmpeg", "-y", "-v", "error", "-i", str(video.resolve()), "-i", str(mix.resolve()),
-         "-vf", f"ass='{_filter_path(ass, vdir)}'", "-map", "0:v", "-map", "1:a", "-t", f"{total:.3f}",
-         *video_encoder_args(cfg), "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out.name], cwd=vdir)
-    hook_t = timeline[0][1] + 0.5 if timeline else 0.5
-    thumb_text = "".join(ch for ch in (script.get("thumbnail_text") or script.get("title", "")) if ord(ch) < 0x2000)
-    make_thumbnail(out, min(hook_t + 2, total - 0.3), thumb_text, vdir / "thumbnail.jpg", pc)
+    logo = _logo_file(cfg)
+    inputs = ["-i", str(video.resolve()), "-i", str(mix.resolve())]
+    graph = f"[0:v]ass='{_filter_path(ass, vdir)}'[v0]"
+    last = "v0"
+    if logo and logo_slots:
+        inputs += ["-loop", "1", "-i", str(logo.resolve())]
+        graph += f";[2:v]format=rgba,split={len(logo_slots)}" + "".join(f"[lg{k}]" for k in range(len(logo_slots)))
+        for k, sl in enumerate(logo_slots):
+            graph += (f";[lg{k}]scale={sl['size']}:{sl['size']},fade=t=in:st={sl['t0']:.2f}:d=0.2:alpha=1[l{k}]"
+                      f";[{last}][l{k}]overlay={sl['x']}:{sl['y']}:enable='between(t,{sl['t0']:.2f},{sl['t1']:.2f})'"
+                      f":shortest=1[v{k + 1}]")
+            last = f"v{k + 1}"
+    run(["ffmpeg", "-y", "-v", "error", *inputs, "-filter_complex", graph, "-map", f"[{last}]", "-map", "1:a",
+         "-t", f"{total:.3f}", *video_encoder_args(cfg, int(cfg.get('news', {}).get('final_crf', 18))),
+         "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out.name], cwd=vdir)
+    if fmt == "short":      # the animated cover IS the thumbnail: save that frame for the upload
+        run(["ffmpeg", "-y", "-v", "error", "-ss", f"{min(1.0, total / 3):.2f}", "-i", out.name, "-frames:v", "1",
+             "-q:v", "2", "thumbnail.jpg"], cwd=vdir)
+    else:
+        hook_t = timeline[0][1] + 0.5 if timeline else 0.5
+        thumb_text = "".join(ch for ch in (script.get("thumbnail_text") or script.get("title", "")) if ord(ch) < 0x2000)
+        make_thumbnail(out, min(hook_t + 2, total - 0.3), thumb_text, vdir / "thumbnail.jpg", pc)
     write_pack(vdir, script, facts, meta, timeline, total, fmt, cfg)
     log(f"Ready: {out}  ({total:.0f}s)")
     return out
@@ -495,7 +603,10 @@ def write_pack(vdir: Path, script: dict, facts: dict, meta: dict, timeline, tota
     (vdir / "upload.txt").write_text(
         f"=== YOUTUBE ({'LONG VIDEO' if fmt == 'long' else 'SHORT'}) ===\nTITLE:\n{title}\n\nCATEGORY: {cat}\n\n"
         f"DESCRIPTION (paste into an EMPTY box - story must be the first line):\n{desc}\n\n"
-        f"TAGS (paste into Show more -> Tags):\n{', '.join(kw)}\n\n=== INSTAGRAM REELS ===\n{ig}\n\n"
+        f"TAGS (paste into Show more -> Tags):\n{', '.join(kw)}\n\n"
+        f"PINNED COMMENT (post it right after publishing, then Pin):\n"
+        f"{(script.get('description') or '').strip().splitlines()[-1] if (script.get('description') or '').strip() else 'Aapki kya raay hai?'}"
+        f" 👇\nAisi khabrein roz chahiye? Subscribe karo + 🔔 bell dabao!\n\n=== INSTAGRAM REELS ===\n{ig}\n\n"
         f"=== CHECK BEFORE POSTING ===\n[ ] Watched the whole video  [ ] Facts match the sources  "
         f"[ ] Footage channels approved in creators.yaml\nLength: {total:.0f}s\n", encoding="utf-8")
     write_json(vdir / "upload.json", {"title": title, "description": desc, "tags": kw, "hashtags": tags,

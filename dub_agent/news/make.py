@@ -38,6 +38,7 @@ def _spoken_seconds(script: dict, wps: float) -> float:
 def make_one(topic: dict, fmt: str, tdir: Path, cfg: dict, headlines: list[dict], minutes: float,
              engine: str | None, footage_urls: list[str] | None) -> Path:
     work = Path(cfg["work_dir"])
+    topic["_fmt"] = fmt
     write_json(tdir / "topic.json", topic)
     log(f"\n=== {('LONG' if fmt == 'long' else 'SHORT')}: {topic.get('title')}  [{topic.get('category')}]")
     # 1) research
@@ -50,7 +51,8 @@ def make_one(topic: dict, fmt: str, tdir: Path, cfg: dict, headlines: list[dict]
     if not items:
         n_pick = int(cfg.get("news", {}).get("videos_per_long" if fmt == "long" else "videos_per_short",
                                              3 if fmt == "long" else 2))
-        items = F.search_footage(topic, cfg, n_pick, footage_urls)
+        urls = list(footage_urls or []) + [u for u in topic.get("footage_urls") or [] if u not in (footage_urls or [])]
+        items = F.search_footage(topic, cfg, n_pick, urls or None)
         with ThreadPoolExecutor(max_workers=2) as ex:
             items = list(ex.map(lambda it: F.prepare_and_scan(it, cfg, work, topic), items))
         items = [it for it in items if it.get("scenes")]
@@ -109,8 +111,13 @@ def run(cfg: dict, n_shorts: int = 4, n_long: int = 0, minutes: float = 10, focu
     if topic:
         log("Ask mode: researching your subject (today's feeds skipped)")
     write_json(batch / "headlines.json", headlines)
+    from .topics import scan_hype, trend_digest
+    hype = scan_hype(cfg, focus) if not topic else []
+    digest = trend_digest(cfg, focus, topic, headlines, hype)
+    write_json(batch / "hype.json", hype)
+    write_json(batch / "digest.json", digest)
     log("Choosing topics...")
-    plan = pick_topics(headlines, cfg, n_shorts, n_long, focus, topic)
+    plan = pick_topics(headlines, cfg, n_shorts, n_long, focus, topic, hype=hype, digest=digest)
     write_json(batch / "plan.json", plan)
     for t in plan["long"]:
         log(f"   LONG : {t.get('title')}  - {str(t.get('why_now', ''))[:90]}")
