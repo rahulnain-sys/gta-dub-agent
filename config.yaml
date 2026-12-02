@@ -102,9 +102,6 @@ anthropic:
   fast_model: claude-haiku-5-5       # research + footage scans (cheap)
   research_task: fast                # write = research with Sonnet (better facts, ~3x cost)
   short_script_task: write           # fast = Short scripts with Haiku (cheapest, a bit less punchy)
-  max_searches_digest: 3             # web searches once per run (shared by all videos)
-  max_searches_short: 1              # extra fact-check search per Short
-  max_searches_research: 3           # fact-check searches for a long video
 
 # ---------------- NEWS VIDEOS ----------------
 news:

@@ -1,5 +1,6 @@
 # secrets - never on GitHub
 .env
+config.local.yaml
 cookies.txt
 token.json
 client_secret.json

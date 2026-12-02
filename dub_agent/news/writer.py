@@ -27,10 +27,6 @@ Write the narration for ONE video and choose the footage for every beat.
 WRITING RULES:
 - Voice: one energetic storyteller, natural spoken Hinglish (Roman script, no Devanagari), like a friend telling a
   crazy story - short sentences, rhythm, suspense, no filler, no robotic news-reader tone, no long pauses.
-- "speak": the SAME words as "narration", written in Devanagari exactly as a Hindi speaker says them, so the
-  voice engine pronounces them right. English words go phonetically into Devanagari (gaming -> गेमिंग,
-  GTA 6 -> जीटीए सिक्स, streamer -> स्ट्रीमर), numbers as spoken words (52 -> बावन, 1 crore -> एक करोड़),
-  names phonetically (IShowSpeed -> आईशोस्पीड). "narration" stays Roman (it is the on-screen caption).
 - Every beat = 1-3 sentences (8-35 words) + the scene shown during it. Match words to visuals ("dekho yahan...").
 - "raw": true on a beat = play that scene's ORIGINAL audio (a streamer's reaction/quote) for max 10 seconds with NO
   narration (narration ""). Use 0-3 raw beats in a long video, 0-1 in a Short, only when the original sound is the
@@ -47,13 +43,50 @@ COVER (the first 1.5 seconds of a Short work as its thumbnail - this decides the
   *stars* for yellow highlight, e.g. "SPEED NE BOLA NO... *17 GHANTE* BAAD", "*₹25 LAKH* MAHINA?", "BIGG BOSS MEIN *SCOUT*?!"
 - "cover_tag": 1-2 words badge: BREAKING / VIRAL / EXPOSED / RESULT / CONFIRMED / LEAK / DRAMA
 
-Return JSON only:
+Return JSON only (no description/tags/Devanagari - a second step writes those):
 {"title": "...", "thumbnail_text": "2-4 words", "cover_text": "...", "cover_tag": "VIRAL",
-  "description": "the FULL story retold in 3-5 short English paragraphs with the real names, numbers, times and quotes (this is what search reads), then one question line for comments",
-  "tags": ["12-15 specific search phrases people type - names + game/show + event, no generic words"],
-  "hashtags": ["3-5 hashtags"], "beats": [{"chapter": "Chapter name (long only)", "narration": "...", "speak": "देवनागरी में वही लाइन",
-  "scene": "v1#3", "raw": false, "raw_seconds": 0, "card": null}]}
+  "beats": [{"chapter": "Chapter name (long only)", "narration": "...", "scene": "v1#3", "raw": false, "raw_seconds": 0, "card": null}]}
 """
+
+
+FINISHER = """You prepare a finished Hindi/Hinglish news video script for voicing and upload. Do NOT change the story.
+1) "speak": for EVERY narration line, the SAME words in Devanagari exactly as a Hindi speaker says them, so the
+   voice engine pronounces them right. English words phonetically in Devanagari (gaming -> गेमिंग, GTA 6 -> जीटीए सिक्स,
+   streamer -> स्ट्रीमर), numbers as spoken words (52 -> बावन, 149 -> एक सौ उनचास, 1 crore -> एक करोड़), names phonetically.
+2) "description": the full story retold in 3-4 short English paragraphs with the real names, numbers, dates and quotes
+   from the facts (this is what search reads), then one question line for comments. Mark unconfirmed claims as claims.
+3) "tags": 12-15 specific search phrases people type (names + game/show + event), no generic words.
+4) "hashtags": 3-5 hashtags.
+Return JSON only: {"speak": ["...one per line, same order and count..."], "description": "...", "tags": ["..."], "hashtags": ["#..."]}"""
+
+
+def finish_script(data: dict, facts: dict, cfg: dict) -> dict:
+    """Cheap step (Haiku): Devanagari voice text for every line + description + tags + hashtags."""
+    from .. import llm
+    lines = [b["narration"] for b in data["beats"]]
+    prompt = ("TITLE: " + str(data.get("title", "")) + "\nFACTS: " + str(facts.get("summary", "")) + " | "
+              + "; ".join(facts.get("confirmed", [])[:10]) + " | claims: " + "; ".join(facts.get("claimed", [])[:5])
+              + "\nSOURCES: " + ", ".join(s_.get("url", "") for s_ in facts.get("sources", [])[:6])
+              + "\nNARRATION LINES (" + str(len(lines)) + "):\n" + "\n".join(f"{k + 1}. {ln}" for k, ln in enumerate(lines)))
+    try:
+        r, _ = llm.ask_json(cfg, prompt, task="fast", key="speak", max_tokens=5000, system=FINISHER, step="finish (Haiku)")
+    except Exception as e:  # noqa: BLE001
+        from ..utils import warn
+        warn(f"   finishing step failed ({str(e)[:80]}) - voice will read the Roman text")
+        return data
+    sp = r.get("speak") or []
+    if isinstance(sp, list) and len(sp) == len(lines):
+        for b, s_ in zip(data["beats"], sp):
+            if b["narration"] and not b.get("speak"):
+                b["speak"] = str(s_ or "").strip()
+    else:
+        from ..utils import warn
+        warn(f"   Devanagari lines didn't line up ({len(sp)} vs {len(lines)}) - voice reads the Roman text")
+    for k in ("description", "tags", "hashtags"):
+        if r.get(k):
+            data[k] = r[k]
+    return data
+
 
 
 def write_script(topic: dict, facts: dict, footage: list[dict], fmt: str, cfg: dict, minutes: float = 10,
@@ -106,8 +139,8 @@ FOOTAGE SCENES you can show (pick the scene that matches what the narration says
 """
     from .. import llm
     task = str(cfg.get("anthropic", {}).get("short_script_task", "write")) if fmt == "short" else "write"
-    data, _ = llm.ask_json(cfg, prompt, task=task, key="beats", max_tokens=6000 if fmt == "short" else 16000,
-                           system=WRITER_RULES + "\n" + STYLE)
+    data, _ = llm.ask_json(cfg, prompt, task=task, key="beats", max_tokens=2500 if fmt == "short" else 9000,
+                           system=WRITER_RULES + "\n" + STYLE, step=f"script ({fmt})")
     beats = []
     for b in data.get("beats") or []:
         narr = str(b.get("narration") or "").strip()
@@ -123,6 +156,8 @@ FOOTAGE SCENES you can show (pick the scene that matches what the narration says
         beats.append({"chapter": beats[-1]["chapter"], "narration": cta.get("roman", ""), "speak": cta.get("speak", ""),
                       "scene": beats[-1]["scene"], "raw": False, "raw_seconds": 0, "card": None})
     data["beats"] = beats
+    if beats:
+        data = finish_script(data, facts, cfg)
     data.setdefault("title", topic.get("title", ""))
     data.setdefault("thumbnail_text", "")
     data.setdefault("cover_text", data.get("thumbnail_text") or topic.get("title", ""))
@@ -155,7 +190,8 @@ def review_packaging(script: dict, topic: dict, cfg: dict) -> dict:
               f"\nCOVER TAG: {script.get('cover_tag', '')}\nHOOK (first spoken line): {first.get('narration', '')}\n"
               f"SECOND LINE: {script['beats'][1]['narration'] if len(script['beats']) > 1 else ''}\nCATEGORY: {topic.get('category')}")
     try:
-        r, _ = llm.ask_json(cfg, prompt, task="write", key="scores", max_tokens=700, system=CRITIC)
+        r, _ = llm.ask_json(cfg, prompt, task=str(cfg.get("anthropic", {}).get("review_task", "fast")), key="scores",
+                            max_tokens=600, system=CRITIC, step="packaging review")
     except Exception as e:  # noqa: BLE001
         from ..utils import warn
         warn(f"   packaging review skipped ({str(e)[:80]})")

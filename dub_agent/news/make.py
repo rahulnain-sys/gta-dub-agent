@@ -173,5 +173,6 @@ def run(cfg: dict, n_shorts: int = 4, n_long: int = 0, minutes: float = 10, focu
     rep = llm.usage_report()
     if rep:
         log(rep)
+        llm.save_usage(batch / "cost.json")
     log("Watch them, then upload by hand using each folder's upload.txt (title, description, tags, IG caption).")
     return results

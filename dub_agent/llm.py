@@ -20,6 +20,7 @@ from .utils import log, warn
 
 _LOCK = threading.Lock()
 USAGE = {"in": 0, "out": 0, "searches": 0, "calls": 0, "cost": 0.0}
+USAGE_BY: dict[str, dict] = {}      # step -> {"calls", "in", "out", "searches", "cost"}
 _BAD_MODELS: set[str] = set()
 
 
@@ -67,7 +68,7 @@ def _model_for(cfg: dict, task: str) -> list[str]:
     return out or [want]
 
 
-def _add_usage(cfg: dict, model: str, usage) -> None:
+def _add_usage(cfg: dict, model: str, usage, step: str = "other") -> None:
     p = _acfg(cfg)["price"]
     fam = "haiku" if "haiku" in model else "opus" if "opus" in model else "sonnet"
     i = getattr(usage, "input_tokens", 0) or 0
@@ -84,14 +85,30 @@ def _add_usage(cfg: dict, model: str, usage) -> None:
         USAGE["out"] += o
         USAGE["searches"] += s
         USAGE["calls"] += 1
-        USAGE["cost"] += (i * pi + o * po + cr * pr + cw * pw) / 1e6 + s * p["search"]
+        c = (i * pi + o * po + cr * pr + cw * pw) / 1e6 + s * p["search"]
+        USAGE["cost"] += c
+        b = USAGE_BY.setdefault(step or "other", {"calls": 0, "in": 0, "out": 0, "searches": 0, "cost": 0.0})
+        b["calls"] += 1
+        b["in"] += i + cr + cw
+        b["out"] += o
+        b["searches"] += s
+        b["cost"] += c
 
 
 def usage_report() -> str:
     if not USAGE["calls"]:
         return ""
-    return (f"Claude usage this run: {USAGE['calls']} calls, {USAGE['in'] / 1000:.0f}K in / {USAGE['out'] / 1000:.0f}K out "
-            f"tokens, {USAGE['searches']} web searches = about ${USAGE['cost']:.2f} (estimate)")
+    lines = [f"Claude usage this run: {USAGE['calls']} calls, {USAGE['in'] / 1000:.0f}K in / {USAGE['out'] / 1000:.0f}K out "
+             f"tokens, {USAGE['searches']} web searches = about ${USAGE['cost']:.2f} (estimate)"]
+    for k, b in sorted(USAGE_BY.items(), key=lambda kv: -kv[1]["cost"]):
+        lines.append(f"     {k:<16} ${b['cost']:.3f}  ({b['calls']} calls, {b['in'] / 1000:.0f}K in, {b['out'] / 1000:.1f}K out"
+                     f"{', ' + str(b['searches']) + ' searches' if b['searches'] else ''})")
+    return "\n".join(lines)
+
+
+def save_usage(path) -> None:
+    from .utils import write_json
+    write_json(path, {"total": USAGE, "by_step": USAGE_BY})
 
 
 # --------------------------------------------------------------------------- JSON answers
@@ -100,7 +117,8 @@ def _json_from(text: str):
     return _extract_json(text or "")
 
 
-def _anthropic_call(cfg: dict, content, task: str, web: bool, max_searches: int, max_tokens: int, system: str):
+def _anthropic_call(cfg: dict, content, task: str, web: bool, max_searches: int, max_tokens: int, system: str,
+                    step: str = "other"):
     import anthropic
     tools = [{"type": "web_search_20250305", "name": "web_search", "max_uses": int(max_searches)}] if web else []
     last = None
@@ -117,7 +135,7 @@ def _anthropic_call(cfg: dict, content, task: str, web: bool, max_searches: int,
                 blocks = []
                 for _turn in range(4):          # server tools can pause a long turn - continue it
                     resp = _client().messages.create(**kw)
-                    _add_usage(cfg, model, resp.usage)
+                    _add_usage(cfg, model, resp.usage, step)
                     blocks += list(resp.content)
                     if resp.stop_reason != "pause_turn":
                         break
@@ -163,7 +181,8 @@ def _sources_from(blocks) -> list[dict]:
 
 
 def ask_json(cfg: dict, prompt: str, task: str = "write", web: bool = False, max_searches: int = 4,
-             max_tokens: int = 12000, system: str = "", key: str = "items", images: list[bytes] | None = None):
+             max_tokens: int = 12000, system: str = "", key: str = "items", images: list[bytes] | None = None,
+             step: str = ""):
     """Ask for JSON. Returns (dict, sources). With web=True the model searches the live web first."""
     from .brain import as_obj
     if provider(cfg) == "anthropic":
@@ -172,7 +191,8 @@ def ask_json(cfg: dict, prompt: str, task: str = "write", web: bool = False, max
             content.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
                                                         "data": base64.b64encode(img).decode()}})
         content.append({"type": "text", "text": prompt + "\n\nReply with the JSON only (no markdown, no commentary)."})
-        model, blocks = _anthropic_call(cfg, content, task, web, max_searches, max_tokens, system)
+        model, blocks = _anthropic_call(cfg, content, task, web, max_searches, max_tokens, system,
+                                        step or ("scan" if images else task))
         text = "".join(getattr(b, "text", "") for b in blocks if getattr(b, "type", "") == "text")
         # the JSON is in the last text after the searches
         tail = text[text.find("{") if "{" in text else 0:]
@@ -273,7 +293,7 @@ and if a streamer webcam/facecam overlay is visible, its box as fractions [x, y,
 JSON: {{"scenes": [{{"start": 0, "end": 0, "score": 0, "category": "reaction|action|gameplay|trailer|interview|text|other",
 "what": "...", "focus_x": 0.5, "facecam": null}}]}}"""
     try:
-        data, _ = ask_json(cfg, prompt, task="fast", key="scenes", images=sheets, max_tokens=4000)
+        data, _ = ask_json(cfg, prompt, task="fast", key="scenes", images=sheets, max_tokens=3000, step="footage scan")
     except Exception as e:  # noqa: BLE001
         warn(f"   frame scan failed: {str(e)[:120]}")
         return []

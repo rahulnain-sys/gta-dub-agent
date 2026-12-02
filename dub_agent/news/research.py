@@ -39,7 +39,9 @@ Return JSON only (no markdown):
         try:
             a = llm._acfg(cfg)
             short = topic.get("_fmt") == "short"
-            n = int(a.get("max_searches_short", 1) if short else a.get("max_searches_research", 3))
+            n = int(a.get("short_searches", 0) if short else a.get("long_searches", 3))
+            if short and not topic.get("digest"):
+                n = max(n, 1)          # nothing verified yet for this story -> one search
             known = ""
             for st in topic.get("digest") or []:
                 known += (f"\nALREADY VERIFIED (from today's research): {st.get('headline', '')}: "
@@ -47,10 +49,14 @@ Return JSON only (no markdown):
                           + ", ".join(x.get("url", "") for x in (st.get("sources") or [])[:3]))
             if known:
                 known += "\nOnly search for what is still missing; reuse the facts above.\n"
-            data, srcs = llm.ask_json(cfg, prompt + known + f"\nToday is {time.strftime('%d %B %Y')}. Use up to {n} search(es); "
-                                      "prefer official sources, esports org/tournament pages, and major outlets.",
-                                      task=cfg.get("anthropic", {}).get("research_task", "fast"), web=True,
-                                      max_searches=n, key="confirmed", max_tokens=6000)
+            web_note = (f"\nToday is {time.strftime('%d %B %Y')}. Use up to {n} search(es); prefer official sources, "
+                        "esports org/tournament pages, and major outlets." if n else
+                        "\nNo web search this time: organise ONLY the verified facts and headlines above; anything else "
+                        "goes under claimed or open_questions.")
+            data, srcs = llm.ask_json(cfg, prompt + known + web_note,
+                                      task=cfg.get("anthropic", {}).get("research_task", "fast"), web=n > 0,
+                                      max_searches=max(1, n), key="confirmed", max_tokens=3000,
+                                      step="research (short)" if short else "research (long)")
             seen, uniq = set(), []
             dsrc = [x for st in topic.get("digest") or [] for x in (st.get("sources") or [])]
             for s_ in list(data.get("sources") or []) + srcs + dsrc:

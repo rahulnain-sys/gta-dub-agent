@@ -138,9 +138,10 @@ DEFAULTS: dict = {
         "fast_model": "claude-haiku-5-5",     # research summaries + footage scans (cheap)
         "research_task": "fast",               # "write" = research with Sonnet too (better, ~3x cost)
         "short_script_task": "write",          # "fast" = write Short scripts with Haiku (~3 cents less per Short)
-        "max_searches_digest": 3,              # web searches ONCE per run (Haiku research digest)
-        "max_searches_short": 1,               # extra fact-check searches per Short (digest facts are reused)
-        "max_searches_research": 3,            # fact-check searches for a long video
+        "digest_searches": 1,                  # web searches ONCE per run (Haiku digest), shared by every video
+        "short_searches": 0,                   # 0 = Shorts reuse the digest facts (1 search only if a story has none)
+        "long_searches": 3,                    # fact-check searches for a long video
+        "review_task": "fast",                 # packaging review with Haiku ("write" = Sonnet)
         "frames_per_sheet": 9,
         "max_sheets": 6,
     },
@@ -274,6 +275,9 @@ def load_config(path: str | None = None) -> dict:
     if cfg_path.exists():
         user = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
     cfg = _deep_merge(DEFAULTS, user)
+    local = ROOT / "config.local.yaml"      # your own settings - never touched by updates (not on GitHub)
+    if not path and local.exists():
+        cfg = _deep_merge(cfg, yaml.safe_load(local.read_text(encoding="utf-8")) or {})
     for key in ("output_dir", "work_dir"):
         p = Path(cfg[key])
         cfg[key] = str(p if p.is_absolute() else ROOT / p)

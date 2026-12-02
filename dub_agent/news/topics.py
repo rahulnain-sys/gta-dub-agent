@@ -224,7 +224,7 @@ def trend_digest(cfg: dict, focus: str, subject: str | None, headlines: list[dic
     if llm.provider(cfg) != "anthropic":
         return {"stories": []}
     a = llm._acfg(cfg)
-    n = int(a.get("max_searches_digest", 3))
+    n = int(a.get("digest_searches", 1))
     what = (f"the user's subject: \"{subject}\"" if subject else
             {"gaming": "Indian + global gaming, esports (BGMI, PUBG, Free Fire, Valorant, EWC), Indian creators/streamers",
              "entertainment": "Indian entertainment: Bollywood, OTT, reality shows (Bigg Boss, Roadies, Splitsvilla, Shark Tank)",
@@ -241,7 +241,8 @@ Return JSON: {{"stories": [{{"headline": "...", "category": "gaming|entertainmen
 "claims": ["unconfirmed claim"], "people": ["names"], "sources": [{{"title": "...", "url": "..."}}]}}]}}
 Give 12-20 stories, most interesting first. Facts must come from what you found; mark rumours as claims."""
     try:
-        data, srcs = llm.ask_json(cfg, prompt, task="fast", web=True, max_searches=n, key="stories", max_tokens=6000)
+        data, srcs = llm.ask_json(cfg, prompt, task="fast", web=n > 0, max_searches=max(1, n), key="stories",
+                                  max_tokens=5000, step="research digest")
         log(f"   research digest: {len(data.get('stories') or [])} stories, {len(srcs)} sources")
         return data
     except Exception as e:  # noqa: BLE001
@@ -307,7 +308,7 @@ def pick_topics(headlines: list[dict], cfg: dict, n_shorts: int, n_long: int, fo
     from .. import llm
 
     lines = []
-    for i, h in enumerate(sorted(headlines, key=lambda h: -(h.get("score") or 0) - (h.get("published") or 0) / 1e9)[:120]):
+    for i, h in enumerate(sorted(headlines, key=lambda h: -(h.get("score") or 0) - (h.get("published") or 0) / 1e9)[:80]):
         age = f"{(time.time() - h['published']) / 3600:.0f}h ago" if h.get("published") else ""
         pop = f" ({h['score']} upvotes)" if h.get("score") else ""
         lines.append(f"[{i}] {h['source']} {age}{pop}: {h['title']}")
@@ -332,10 +333,9 @@ def pick_topics(headlines: list[dict], cfg: dict, n_shorts: int, n_long: int, fo
 Today is {time.strftime('%A %d %B %Y')}.
 You run content strategy for a fast-growing Hindi/Hinglish YouTube channel about gaming + entertainment news.
 Pick the topics with the HIGHEST viewer interest right now (trending, results, controversy, surprising, big names).
-Pick {n_long} long-video topic(s) and {n_shorts + 3} Shorts candidates, all different, best first.
+Pick {n_long} long-video topic(s) and {n_shorts + 2} Shorts candidates, all different, best first.
 Focus: {focus_rule.get(focus, focus_rule['auto'])}{manual}{web_rule}
-{STYLE}
-{EDITOR_RULES}
+(Channel style and editorial rules are in your instructions.)
 {("WHAT WE LEARNED FROM REAL VIEWS:" + chr(10) + brief) if brief else ""}
 For each topic give:
 - category: "gaming" or "entertainment" (a gaming video must stay 100% gaming - no movie/celebrity footage in it)
@@ -349,7 +349,6 @@ For each topic give:
 - names: key people/teams/games/movies (used to search footage)
 - footage_queries: 3-5 YouTube searches that find REAL footage of this exact story (the creator's stream/VOD,
   the tournament broadcast/highlights, the official trailer, interviews). Specific: names + event + game/movie.
-- research_query: what to search on the web to verify facts
 - based_on: the ids it comes from, e.g. ["D3", "Y5", "12"] (D = research digest, Y = YouTube hype list, number = headline)
 - stories: (long ROUNDUP only) list of 4-6 {{"headline": "...", "footage_queries": ["..."]}}
 - why_now: why this is hot today
@@ -366,7 +365,8 @@ A hyped video here is often the best Short: tell its story and use that video as
 TODAY'S HEADLINES:
 {chr(10).join(lines) if lines else "(none fetched)"}
 """
-    data, _src = llm.ask_json(cfg, prompt, task="write", web=False, key="shorts", max_tokens=9000)
+    data, _src = llm.ask_json(cfg, prompt, task="write", web=False, key="shorts", max_tokens=6000,
+                              system=STYLE + "\n" + EDITOR_RULES, step="topic picker")
     data.setdefault("long", [])
     data.setdefault("shorts", [])
     for t in data["long"] + data["shorts"]:
