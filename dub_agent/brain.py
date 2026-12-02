@@ -130,7 +130,19 @@ def _extract_json(text: str):
     except json.JSONDecodeError:
         m = re.search(r"(\{.*\}|\[.*\])", text, re.S)
         if m:
-            return json.loads(m.group(1))
+            try:
+                return json.loads(m.group(1))
+            except json.JSONDecodeError:
+                pass
+        # AI answers sometimes contain an unescaped quote ("FIXED") or get cut off - repair instead of crashing
+        try:
+            from json_repair import loads as repair_loads
+            start = min([i for i in (text.find("{"), text.find("[")) if i >= 0] or [0])
+            fixed = repair_loads(text[start:])
+            if isinstance(fixed, (dict, list)) and fixed:
+                return fixed
+        except ImportError:
+            pass
         raise
 
 

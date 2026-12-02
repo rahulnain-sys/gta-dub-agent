@@ -117,6 +117,19 @@ def _json_from(text: str):
     return _extract_json(text or "")
 
 
+def _parse_any(text: str):
+    """Strict JSON first, then a repaired version (unescaped quotes, cut-off answers). None if hopeless."""
+    tail = text[text.find("{") if "{" in text else 0:]
+    for t in (tail, text):
+        try:
+            d = _json_from(t)
+            if isinstance(d, (dict, list)) and d:
+                return d
+        except Exception:  # noqa: BLE001
+            continue
+    return None
+
+
 def _anthropic_call(cfg: dict, content, task: str, web: bool, max_searches: int, max_tokens: int, system: str,
                     step: str = "other"):
     import anthropic
@@ -137,6 +150,8 @@ def _anthropic_call(cfg: dict, content, task: str, web: bool, max_searches: int,
                     resp = _client().messages.create(**kw)
                     _add_usage(cfg, model, resp.usage, step)
                     blocks += list(resp.content)
+                    if resp.stop_reason == "max_tokens":
+                        warn(f"   {step}: answer hit the {max_tokens}-token limit (repairing what came back)")
                     if resp.stop_reason != "pause_turn":
                         break
                     kw["messages"] = messages + [{"role": "assistant", "content": resp.content}]
@@ -191,15 +206,19 @@ def ask_json(cfg: dict, prompt: str, task: str = "write", web: bool = False, max
             content.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
                                                         "data": base64.b64encode(img).decode()}})
         content.append({"type": "text", "text": prompt + "\n\nReply with the JSON only (no markdown, no commentary)."})
-        model, blocks = _anthropic_call(cfg, content, task, web, max_searches, max_tokens, system,
-                                        step or ("scan" if images else task))
+        st = step or ("scan" if images else task)
+        model, blocks = _anthropic_call(cfg, content, task, web, max_searches, max_tokens, system, st)
         text = "".join(getattr(b, "text", "") for b in blocks if getattr(b, "type", "") == "text")
-        # the JSON is in the last text after the searches
-        tail = text[text.find("{") if "{" in text else 0:]
-        try:
-            data = _json_from(tail)
-        except Exception:  # noqa: BLE001
-            data = _json_from(text)
+        data = _parse_any(text)
+        if data is None:
+            # one re-ask, without web search (the facts are already in the first answer)
+            warn(f"   {st}: answer was not valid JSON - asking once more")
+            content[-1] = {"type": "text", "text": prompt + "\n\nReply with VALID JSON only: escape every double quote inside "
+                           "strings as \\\" (or use single quotes inside titles), no markdown, no commentary, keep it compact."}
+            model, blocks2 = _anthropic_call(cfg, content, task, False, 1, int(max_tokens * 1.3), system, st)
+            data = _parse_any("".join(getattr(b, "text", "") for b in blocks2 if getattr(b, "type", "") == "text"))
+            if data is None:
+                raise RuntimeError(f"{st}: Claude did not return readable JSON twice - try the command again")
         return as_obj(data, key), (_sources_from(blocks) if web else [])
     return _gemini_json(cfg, prompt, task, web, key, images)
 

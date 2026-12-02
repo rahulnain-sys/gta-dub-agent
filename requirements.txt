@@ -9,3 +9,4 @@ google-auth-oauthlib>=1.2
 tzdata>=2024.1
 anthropic>=0.60
 edge-tts>=6.1
+json-repair>=0.30
