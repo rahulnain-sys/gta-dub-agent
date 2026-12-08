@@ -1,26 +1,49 @@
 """Audio-led editor: narration first (few TTS calls, pauses squeezed out), then the footage is cut to the voice.
 
-Long video: 1920x1080, chapter cards, captions, source credits.  Short: 1080x1920, title bar, big word captions.
+Long video: 1920x1080, chapter cards, captions, source credits.  Short: 1080x1920, cover, word captions, cards.
 Raw beats play the original clip audio (max 10 s) with no narration.
+
+Rebuilt Dec 2026 (see CHANGES in the hand-over document). What is different for Shorts:
+- shots are PLANNED first, then HD is fetched for exactly those shots (before: only the first seconds of each beat were
+  in HD; the rest fell back to a blurry 360p preview, or - for long streams - to footage from a different moment)
+- logos, black frames, credits and YouTube end screens are never shown; a used-up scene hands over to the next best
+- black bars baked into trailers are cropped away; the face-on-top layout is used only when a facecam really exists
+- the cover is clean (no captions/cards underneath, logo off the face) and a designed thumbnail.jpg is written
+- pacing: a new shot every ~3 s with slow zoom / punch-in, a short pause + riser before the twist, subtle sound design
+- captions can follow the real voice (news/sync.py, optional) and are hidden under the cover
+- no frozen end card: the question + subscribe pill sit on the moving footage, so the Short loops
 """
 from __future__ import annotations
 
+import math
 import re
 from pathlib import Path
 
 import numpy as np
 
-_DEVANAGARI = re.compile(r"[\u0900-\u097F]")
-
 from .. import audio as A
-from ..captions import _esc, _ts, build_ass
+from ..captions import _esc, _ovr_color, _ts, build_ass
 from ..render import _filter_path, make_thumbnail
 from ..utils import (SAMPLE_RATE, ensure_dir, load_audio, log, media_duration, read_json, run, save_wav,
                      slugify, video_encoder_args, video_size, warn, write_json)
 from ..voices import synth_lines
-from .footage import locate
+from . import footage as F
+from . import fx as FX
+from . import sync as S
 
+_DEVANAGARI = re.compile(r"[ऀ-ॿ]")
 FPS = 30
+
+STYLE_SHORT = ("high-energy Hindi YouTube storyteller talking to a friend, never a news reader. The FIRST sentence is "
+               "the hook: punchy, a little shocked, fast. Then clear and conversational, leaning on names and numbers. "
+               "Right before the twist drop the voice for one beat, then hit the twist hard. Finish on a playful, "
+               "rising question. Keep it moving, no long pauses")
+CONDENSED = ("anton", "bebas", "oswald", "league", "impact")
+
+
+def _bmp(text) -> str:
+    """Text that every caption font can draw (emoji and other astral/symbol characters removed)."""
+    return "".join(ch for ch in str(text or "") if ord(ch) < 0x2000 or ch == "₹").strip()
 
 
 def _profile(cfg: dict, fmt: str) -> dict:
@@ -35,15 +58,17 @@ def _profile(cfg: dict, fmt: str) -> dict:
                               "enabled": bool(n.get("long_captions", True)), "show_credit": False})
     else:
         c["video"].update({"width": 1080, "height": 1920})
-        c["captions"].update({"size": int(n.get("short_caption_size", 96)), "position_from_bottom": 620,
-                              "words_per_chunk": 2, "title_size": 64, "title_margin": 210, "credit_margin": 120,
-                              "enabled": True, "show_credit": False})
+        c["captions"].update({"size": int(n.get("short_caption_size", 100)),
+                              "position_from_bottom": int(n.get("short_caption_bottom", 590)),
+                              "words_per_chunk": int(n.get("short_caption_words", 2)), "title_size": 64,
+                              "title_margin": 210, "credit_margin": 120, "enabled": True, "show_credit": False})
+        if n.get("caption_font"):
+            c["captions"]["font"] = str(n["caption_font"])
     return c
 
 
-def _squeeze_pauses(src: Path, out: Path, cfg: dict) -> None:
-    """Shorten every pause longer than ~0.35 s to 0.15 s and apply the narration speed."""
-    speed = float(cfg.get("news", {}).get("speech_speed", 1.0))
+def _squeeze_pauses(src: Path, out: Path, cfg: dict, speed: float = 1.0) -> None:
+    """Shorten every pause longer than ~0.35 s to 0.15 s, apply the narration speed and the voice polish."""
     flt = ("silenceremove=start_periods=1:start_threshold=-45dB:stop_periods=-1:stop_duration=0.35:"
            "stop_threshold=-45dB:stop_silence=0.15")
     if abs(speed - 1.0) > 0.01:
@@ -67,73 +92,10 @@ def _rrect(x: float, y: float, w: float, h: float, r: float) -> str:
             f"l {x:.0f} {y + r:.0f} b {x:.0f} {y:.0f} {x:.0f} {y:.0f} {x + r:.0f} {y:.0f}")
 
 
-def _hl(text: str) -> str:
-    """*word* -> yellow highlight; the rest white."""
+def _hl(text: str, colour: str = "&H00E6FF&") -> str:
+    """*word* -> highlight colour; the rest white."""
     out = _esc(text)
-    return re.sub(r"\*([^*]+)\*", lambda m: "{\\c&H0000E6FF&}" + m.group(1) + "{\\c&H00FFFFFF&}", out)
-
-
-def _fx(fmt: str, W: int, H: int, total: float, script: dict, cfg: dict, font: str):
-    """Animated cover (Shorts), subscribe reminders and the end card. Returns (styles, events, logo_slots)."""
-    n = cfg.get("news", {})
-    name = str(n.get("channel_name") or "Khabar Yaha Waha Ki")
-    u = W / 1080 if fmt == "short" else H / 1080        # scale unit
-    styles = [f"Style: Fx,{font},60,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1",
-              f"Style: Cover,{font},{int(112 * u)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,-1,0,0,0,100,100,1,0,1,"
-              f"{int(9 * u)},{int(4 * u)},5,{int(70 * u)},{int(70 * u)},0,1",
-              f"Style: Btn,{font},{int(64 * u)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,1,0,1,0,0,5,0,0,0,1"]
-    ev, logos = [], []
-    box = lambda t0, t1, a, fade=(0, 0): (f"Dialogue: 5,{_ts(t0)},{_ts(t1)},Fx,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\1c&H000000&"
-                                          f"\\1a&H{a}&\\fad({fade[0]},{fade[1]})}}m 0 0 l {W} 0 {W} {H} 0 {H}{{\\p0}}")
-    # 1) COVER - the first frame decides the swipe (and is the Short's thumbnail)
-    if fmt == "short":
-        cs = float(n.get("cover_seconds", 1.6))
-        cover = str(script.get("cover_text") or script.get("thumbnail_text") or script.get("title", ""))
-        cover = "".join(ch for ch in cover if ord(ch) < 0x2000).strip()
-        tag = "".join(ch for ch in str(script.get("cover_tag") or "VIRAL") if ord(ch) < 0x2000).strip().upper()[:14]
-        ev.append(box(0, cs, "70", (0, 220)))
-        tw = 46 * len(tag) * u + 80 * u
-        ev.append(f"Dialogue: 6,{_ts(0.05)},{_ts(cs)},Fx,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\1c&H1A1AE6&\\bord0\\fad(0,200)"
-                  f"\\t(0,150,\\fscx104\\fscy104)\\t(150,260,\\fscx100\\fscy100)}}{_rrect((W - tw) / 2, 560 * u, tw, 96 * u, 20 * u)}{{\\p0}}")
-        ev.append(f"Dialogue: 7,{_ts(0.05)},{_ts(cs)},Btn,,0,0,0,,{{\\pos({W / 2:.0f},{608 * u:.0f})\\fs{int(58 * u)}\\fad(0,200)}}{_esc(tag)}")
-        ev.append(f"Dialogue: 7,{_ts(0.12)},{_ts(cs)},Cover,,0,0,0,,{{\\pos({W / 2:.0f},{900 * u:.0f})\\fscx60\\fscy60"
-                  f"\\t(0,170,\\fscx112\\fscy112)\\t(170,300,\\fscx100\\fscy100)\\fad(0,220)}}{_hl(cover.upper())}")
-        logos.append({"t0": 0.0, "t1": cs, "size": int(150 * u), "x": int(W / 2 - 75 * u), "y": int(330 * u)})
-    # 2) SUBSCRIBE reminder pill (middle of a Short; at 30% and 65% of a long video)
-    marks = [0.45] if fmt == "short" else [0.30, 0.65]
-    for m in marks:
-        t0 = total * m
-        if fmt == "short" and t0 < float(n.get("cover_seconds", 1.6)) + 3:
-            continue
-        pw, ph = 560 * u, 110 * u
-        px, py = (W - pw) / 2, (H * 0.74 if fmt == "short" else H - 210 * u)
-        ev.append(f"Dialogue: 6,{_ts(t0)},{_ts(t0 + 2.4)},Fx,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\1c&H0000CC&\\bord0\\fad(150,200)"
-                  f"\\t(0,160,\\fscx103\\fscy103)\\t(160,320,\\fscx100\\fscy100)\\t(900,1050,\\fscx103\\fscy103)"
-                  f"\\t(1050,1200,\\fscx100\\fscy100)}}{_rrect(px, py, pw, ph, ph / 2)}{{\\p0}}")
-        ev.append(f"Dialogue: 7,{_ts(t0)},{_ts(t0 + 2.4)},Btn,,0,0,0,,{{\\pos({W / 2:.0f},{py + ph / 2:.0f})\\fs{int(54 * u)}"
-                  f"\\fad(150,200)}}SUBSCRIBE KARO")
-    # 3) END CARD - logo, name, SUBSCRIBE -> SUBSCRIBED
-    es = float(n.get("endcard_seconds", 2.8)) * (1.0 if fmt == "short" else 1.6)
-    e0 = max(0.0, total - es)
-    cy = H * 0.5
-    ev.append(box(e0, total, "50", (250, 0)))
-    ev.append(f"Dialogue: 7,{_ts(e0 + 0.2)},{_ts(total)},Cover,,0,0,0,,{{\\pos({W / 2:.0f},{cy + 40 * u:.0f})\\fs{int(70 * u)}"
-              f"\\fad(200,0)}}{_esc(name.upper())}")
-    bw, bh = 600 * u, 130 * u
-    bx, by = (W - bw) / 2, cy + 120 * u
-    flip = e0 + 0.35 + max(1.0, es * 0.55)
-    ev.append(f"Dialogue: 6,{_ts(e0 + 0.35)},{_ts(flip)},Fx,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\1c&H0000CC&\\bord0\\fad(150,0)"
-              f"\\t(0,180,\\fscx104\\fscy104)\\t(180,360,\\fscx100\\fscy100)\\t(500,650,\\fscx103\\fscy103)\\t(650,800,\\fscx100\\fscy100)}}"
-              f"{_rrect(bx, by, bw, bh, 24 * u)}{{\\p0}}")
-    ev.append(f"Dialogue: 7,{_ts(e0 + 0.35)},{_ts(flip)},Btn,,0,0,0,,{{\\pos({W / 2:.0f},{by + bh / 2:.0f})\\fad(150,0)}}SUBSCRIBE")
-    ev.append(f"Dialogue: 6,{_ts(flip)},{_ts(total)},Fx,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\1c&H555555&\\bord0}}"
-              f"{_rrect(bx, by, bw, bh, 24 * u)}{{\\p0}}")
-    ev.append(f"Dialogue: 7,{_ts(flip)},{_ts(total)},Btn,,0,0,0,,{{\\pos({W / 2:.0f},{by + bh / 2:.0f})\\1c&HDDDDDD&}}SUBSCRIBED")
-    ev.append(f"Dialogue: 7,{_ts(e0 + 0.5)},{_ts(total)},Btn,,0,0,0,,{{\\pos({W / 2:.0f},{by + bh + 70 * u:.0f})\\fs{int(40 * u)}"
-              f"\\fad(200,0)}}Roz ki gaming + entertainment khabar")
-    sz = int(260 * u)
-    logos.append({"t0": e0 + 0.15, "t1": total, "size": sz, "x": int(W / 2 - sz / 2), "y": int(cy - 40 * u - sz)})
-    return styles, ev, logos
+    return re.sub(r"\*([^*]+)\*", lambda m: "{\\c" + colour + "}" + m.group(1) + "{\\c&HFFFFFF&}", out).replace("*", "")
 
 
 def _logo_file(cfg: dict):
@@ -184,19 +146,14 @@ def _cam_box(cam, sw: int, sh: int):
     return _even(x * sw), _even(y * sh), _even(w * sw), _even(h * sh)
 
 
-def _stack_filter(sw: int, sh: int, focus_x: float, cam) -> str:
+def _stack_filter(sw: int, sh: int, focus_x: float, box) -> str:
     """Streamer layout for Shorts: the person on top, the game below (what the viral clip channels do)."""
     W, H = 1080, 1920
     fx = float(focus_x if focus_x is not None else 0.5)
-    box = _cam_box(cam, sw, sh) if cam else None
-    if box:
-        cx, cy, cw, ch = box
-        top_h = 760
-        top = (f"crop={min(cw, sw - cx)}:{min(ch, sh - cy)}:{cx}:{cy},"
-               f"scale={W}:{top_h}:force_original_aspect_ratio=increase,crop={W}:{top_h}")
-    else:                                   # no facecam box: show the whole stream frame (face included) on top
-        top_h = _even(W * sh / sw)
-        top = f"scale={W}:{top_h}"
+    cx, cy, cw, ch = box
+    top_h = 760
+    top = (f"crop={min(cw, sw - cx)}:{min(ch, sh - cy)}:{cx}:{cy},"
+           f"scale={W}:{top_h}:force_original_aspect_ratio=increase,crop={W}:{top_h}")
     bot_h = H - top_h
     gw = min(sw, _even(sh * W / bot_h))
     gx = int(min(max(fx * sw - gw / 2, 0), max(0, sw - gw)))
@@ -204,31 +161,63 @@ def _stack_filter(sw: int, sh: int, focus_x: float, cam) -> str:
             f"[top][bot]vstack=inputs=2,setsar=1")
 
 
-def _luma(f, t: float) -> float:
-    """Average brightness (0-255) of one frame - used to never open on a black/dark frame."""
-    try:
-        import subprocess
-        raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{max(0.0, t):.2f}", "-i", str(f), "-frames:v", "1",
-                              "-vf", "scale=32:32,format=gray", "-f", "rawvideo", "-"],
-                             capture_output=True, timeout=30).stdout
-        return float(np.frombuffer(raw, dtype=np.uint8).mean()) if raw else 128.0
-    except Exception:  # noqa: BLE001
-        return 128.0
+def _layout_filter(fmt: str, sw: int, sh: int, focus_x: float, cfg: dict, cam=None) -> tuple[str, bool]:
+    """Filter that turns one source frame into the output frame. Returns (filter, is_stacked).
 
-
-def _layout_filter(fmt: str, sw: int, sh: int, focus_x: float, cfg: dict, cam=None, stack: bool = False) -> str:
+    The face-on-top layout now needs a REAL facecam box. It used to be switched on for any footage whose title
+    contained a name from the topic ("Iron Man", "Maatrubhumi"...), which showed trailers twice on one screen."""
     W, H = (1920, 1080) if fmt == "long" else (1080, 1920)
-    mode = cfg.get("news", {}).get("short_layout", "crop") if fmt == "short" else "fit"
-    if fmt == "short" and sw / sh > 1.2 and (stack or _cam_box(cam, sw, sh) if cam else stack):
-        return _stack_filter(sw, sh, focus_x, cam)
+    n = cfg.get("news", {})
+    mode = n.get("short_layout", "crop") if fmt == "short" else "fit"
+    box = _cam_box(cam, sw, sh) if cam else None
+    if fmt == "short" and box and sw / sh > 1.2 and n.get("stack_facecam", True):
+        return _stack_filter(sw, sh, focus_x, box), True
     if fmt == "short" and mode == "crop" and sw / sh > 0.7:
-        cw = int(round(sh * W / H / 2)) * 2
+        cw = min(sw, int(round(sh * W / H / 2)) * 2)
         x = int(min(max(float(focus_x if focus_x is not None else 0.5) * sw - cw / 2, 0), max(0, sw - cw)))
-        return f"crop={cw}:{sh}:{x}:0,scale={W}:{H},setsar=1"
+        return f"crop={cw}:{sh}:{x}:0,scale={W}:{H},setsar=1", False
     # fit with blurred background (handles vertical clips in long videos and wide clips in blurfill shorts)
     return (f"split=2[a][b];[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},boxblur=24:2,"
             f"eq=brightness=-0.08[bg];[b]scale={W}:{H}:force_original_aspect_ratio=decrease[fg];"
-            f"[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1")
+            f"[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1"), False
+
+
+_SIZE: dict = {}
+_DUR: dict = {}
+
+
+def _size(f) -> tuple[int, int]:
+    if str(f) not in _SIZE:
+        _SIZE[str(f)] = video_size(f)
+    return _SIZE[str(f)]
+
+
+def _dur(f) -> float:
+    if str(f) not in _DUR:
+        _DUR[str(f)] = media_duration(f)
+    return _DUR[str(f)]
+
+
+def _frame_chain(f, scene: dict, fmt: str, cfg: dict) -> tuple[str, bool]:
+    """Everything that happens to a source frame before motion/grade: bar crop + layout. Returns (filter, stacked)."""
+    sw, sh = _size(f)
+    fx = float(scene.get("focus_x", 0.5) if scene.get("focus_x") is not None else 0.5)
+    cam = scene.get("facecam")
+    pre = ""
+    box = FX.content_box(f, sw, sh, _dur(f)) if cfg.get("news", {}).get("crop_black_bars", True) else None
+    if box:
+        w, h, x, y = box
+        pre = f"crop={w}:{h}:{x}:{y},"
+        fx = min(max((fx * sw - x) / w, 0.0), 1.0)
+        if cam:
+            try:
+                cx, cy, cw, ch = (float(v) for v in cam)
+                cam = [(cx * sw - x) / w, (cy * sh - y) / h, cw * sw / w, ch * sh / h]
+            except Exception:  # noqa: BLE001
+                cam = None
+        sw, sh = w, h
+    flt, stacked = _layout_filter(fmt, sw, sh, fx, cfg, cam)
+    return pre + flt, stacked
 
 
 def _card_frame(out: Path, fmt: str, footage: list[dict]) -> Path:
@@ -251,6 +240,7 @@ def _card_frame(out: Path, fmt: str, footage: list[dict]) -> Path:
 
 
 def _scene_lookup(footage: list[dict]) -> dict:
+    """ref ("v2#5") -> (video index, scene). Numbering must match writer.scene_catalog."""
     refs = {}
     for vi, it in enumerate(footage):
         for sj, sc in enumerate(sorted(sorted(it.get("scenes") or [], key=lambda s: -float(s.get("score", 0)))[:40],
@@ -259,6 +249,502 @@ def _scene_lookup(footage: list[dict]) -> dict:
     return refs
 
 
+# ------------------------------------------------------------------------------------------------ timeline
+def _take_layout(idx: list[int], beats: list[dict], sq: Path, dur: float, cfg: dict):
+    """Where each beat sits inside one voice take.
+    Returns (bounds, safe, words_per_beat, spans_per_beat or None, matched_share).
+    bounds[k] = start of beat k (bounds[-1] = dur); safe[k] = the audio may be cut there (it is a real pause)."""
+    texts = [(beats[j].get("speak") or beats[j]["narration"]) for j in idx]
+    words = [t.split() for t in texts]
+    flat = [w for ws in words for w in ws]
+    heard = S.heard_words(sq, cfg)
+    if heard and flat:
+        spans, matched = S.align(flat, heard, dur)
+        if matched >= 0.3:
+            per, i = [], 0
+            for ws in words:
+                per.append(spans[i:i + len(ws)])
+                i += len(ws)
+            bounds, safe = [0.0], [False]
+            for k in range(1, len(words)):
+                a = per[k - 1][-1][1] if per[k - 1] else bounds[-1]
+                b = per[k][0][0] if per[k] else a
+                mid = (a + b) / 2 if b >= a else a
+                bounds.append(min(max(mid, bounds[-1] + 0.2), dur))
+                safe.append(b - a >= 0.05)
+            bounds.append(dur)
+            safe.append(True)
+            return bounds, safe, words, per, matched
+    # estimate: share of the take = share of what is actually SPOKEN, every boundary snapped to a real pause
+    weights = [max(1, len(t.replace(" ", ""))) for t in texts]
+    tot = sum(weights)
+    pauses = _pauses(sq)
+    bounds, safe, acc = [0.0], [False], 0.0
+    for w in weights[:-1]:
+        acc += dur * w / tot
+        near = [m for m in pauses if abs(m - acc) <= 1.6 and m > bounds[-1] + 0.6]
+        if near:
+            bounds.append(min(near, key=lambda m: abs(m - acc)))
+            safe.append(True)
+        else:
+            bounds.append(min(max(acc, bounds[-1] + 0.2), dur))
+            safe.append(False)
+    bounds.append(dur)
+    safe.append(True)
+    return bounds, safe, words, None, 0.0
+
+
+# ------------------------------------------------------------------------------------------------ shot plan
+def _plan_shots(timeline, beats, footage, refs, cfg, fmt) -> list[dict]:
+    """Decide every shot (which scene, from where, how long) BEFORE any HD is fetched."""
+    n = cfg.get("news", {})
+    max_shot = float(n.get("short_max_shot_seconds", 3.0)) if fmt == "short" else float(n.get("max_shot_seconds", 6.0))
+    min_score = float(n.get("min_scene_score", 5))
+    pool = [(vi, sc) for vi, it in enumerate(footage) for sc in F.usable_scenes(it, min_score)
+            if it.get("hd") or it.get("proxy") or it.get("sections") or it.get("url")]
+    uses: dict = {}
+    offs: dict = {}
+
+    def K(vi, sc):
+        return vi, round(float(sc["start"]), 1)
+
+    def length(sc):
+        return max(0.5, float(sc["end"]) - float(sc["start"]))
+
+    def is_face(sc):
+        return bool(sc.get("face") or sc.get("facecam") or str(sc.get("category", "")).lower() in ("reaction", "interview"))
+
+    def pick(avoid=(), face=False, same_vi=None):
+        cands = [vs for vs in pool if K(*vs) not in avoid]
+        if same_vi is not None:
+            cands = [vs for vs in cands if vs[0] == same_vi] or cands
+        if not cands:
+            return None
+        return min(cands, key=lambda vs: (uses.get(K(*vs), 0),
+                                          -(float(vs[1].get("score", 5) or 5) + (2.5 if face and is_face(vs[1]) else 0))))
+
+    shots, prev = [], None
+    for bi, (j, s0, e0) in enumerate(timeline):
+        b = beats[j]
+        span = e0 - s0
+        if span <= 0.05:
+            continue
+        ref = refs.get(str(b.get("scene")))
+        if b.get("raw"):
+            shots.append({"beat": j, "start": s0, "dur": span, "vi": ref[0] if ref else None,
+                          "scene": ref[1] if ref else None, "t_src": float(ref[1]["start"]) if ref else 0.0,
+                          "zoom": None, "raw": True, "first": True})
+            prev = K(*ref) if ref else None
+            continue
+        if ref and ref[1].get("junk"):
+            ref = None                      # the script pointed at a logo / black frame / end screen
+        if not ref:
+            ref = pick(avoid=(prev,) if prev else (), face=b.get("role") in ("hook", "question"))
+        count = max(1, math.ceil(span / max_shot - 1e-6))
+        if count > 1 and span / count < 1.1:
+            count -= 1
+        d = span / count
+        pos, cur = s0, ref
+        for k in range(count):
+            if cur is None:
+                shots.append({"beat": j, "start": pos, "dur": d, "vi": None, "scene": None, "t_src": 0.0,
+                              "zoom": None, "raw": False, "first": k == 0})
+                pos += d
+                continue
+            vi, sc = cur
+            key = K(vi, sc)
+            off = offs.get(key, 0.0)
+            if off > 0 and off + d > length(sc) + 0.35:        # this scene is used up -> the next best one
+                nxt = pick(avoid=(key,), same_vi=vi)
+                if nxt:
+                    cur = nxt
+                    vi, sc = cur
+                    key = K(vi, sc)
+                    off = offs.get(key, 0.0)
+                if off + d > length(sc) + 0.35:
+                    off = 0.0
+            offs[key] = off + d
+            uses[key] = uses.get(key, 0) + 1
+            # zoom: 0 = slow push-in, 1 = punched-in (same scene, new framing), 2 = slow pull-out
+            zoom = ((k % 2) if (bi % 2 == 0) else (2 if k % 2 == 0 else 1)) if fmt == "short" else None
+            shots.append({"beat": j, "start": pos, "dur": d, "vi": vi, "scene": sc, "t_src": float(sc["start"]) + off,
+                          "zoom": zoom, "raw": False, "first": k == 0})
+            prev = key
+            pos += d
+    return shots
+
+
+def _resolve_files(shots: list[dict], footage: list[dict], cfg: dict, work: Path, qa: list[str]) -> None:
+    """Fetch HD for exactly what the plan uses, then give every shot its file. Falls back to another HD scene
+    before it ever uses the blurry preview copy."""
+    need: dict[int, list] = {}
+    for sh in shots:
+        if sh["vi"] is not None:
+            need.setdefault(sh["vi"], []).append((max(0.0, sh["t_src"] - 0.5), sh["t_src"] + sh["dur"] + 0.5))
+    for vi, ranges in need.items():
+        it = footage[vi]
+        if not it.get("url") and not it.get("id"):
+            continue
+        try:
+            F.ensure_hd(it, ranges, cfg, work)
+        except Exception as e:  # noqa: BLE001
+            warn(f"   HD step failed for {it.get('title', it.get('id', '?'))[:50]}: {str(e)[:100]}")
+    min_score = float(cfg.get("news", {}).get("min_scene_score", 5))
+    hd_alts = []
+    for vi, it in enumerate(footage):
+        for sc in F.usable_scenes(it, min_score):
+            loc = F.locate(it, float(sc["start"]), need=min(2.0, float(sc["end"]) - float(sc["start"])), allow_proxy=False)
+            if loc:
+                hd_alts.append((vi, sc))
+    low, swapped, ai = 0, 0, 0
+    for sh in shots:
+        if sh["vi"] is None:
+            sh["file"] = None
+            continue
+        it = footage[sh["vi"]]
+        loc = F.locate(it, sh["t_src"], need=sh["dur"], allow_proxy=False)
+        if not loc and not sh["raw"] and hd_alts:
+            vi, sc = hd_alts[ai % len(hd_alts)]
+            ai += 1
+            loc = F.locate(footage[vi], float(sc["start"]), allow_proxy=False)
+            if loc:
+                sh.update({"vi": vi, "scene": sc, "t_src": float(sc["start"])})
+                swapped += 1
+        if not loc:
+            loc = F.locate(it, sh["t_src"], allow_proxy=True)
+            if loc:
+                low += 1
+        if loc:
+            sh["file"], sh["lt"], sh["hd"] = loc
+        else:
+            sh["file"] = None
+    if swapped:
+        log(f"   {swapped} shot(s) moved to another HD scene (their own footage was not available in HD)")
+    if low:
+        msg = f"{low} shot(s) use the low-resolution preview (HD download failed) - they will look soft"
+        warn("   " + msg)
+        qa.append(msg)
+
+
+_ZOOMS = {0: (1.00, 1.06), 1: (1.14, 1.19), 2: (1.07, 1.01)}
+
+
+def _render_shot(sh: dict, out: Path, fmt: str, cfg: dict, venc: list[str]) -> bool:
+    n = cfg.get("news", {})
+    W, H = (1920, 1080) if fmt == "long" else (1080, 1920)
+    f, d, sc = sh["file"], sh["dur"], sh["scene"]
+    fd = _dur(f)
+    lt = max(0.0, min(sh["lt"], fd - d - 0.05))
+    if not sh["raw"]:                        # never sit on a black / near-black frame
+        for _ in range(3):
+            if FX.brightness(f, lt + 0.15) >= 32 or lt + d + 1.2 > fd:
+                break
+            lt += 1.0
+    chain, stacked = _frame_chain(f, sc, fmt, cfg)
+    sh["stacked"] = stacked
+    if fmt == "short":
+        if sh.get("zoom") is not None and not stacked and n.get("motion", True):
+            z0, z1 = _ZOOMS[sh["zoom"]]
+            z = f"({z0:.3f}+({z1 - z0:.4f})*t/{max(d, 0.2):.3f})"
+            chain += (f",scale=w='{W}*{z}':h='{H}*{z}':eval=frame,"
+                      f"crop={W}:{H}:x='(in_w-{W})/2':y='(in_h-{H})/2'")
+        if n.get("grade", True):
+            chain += ",eq=contrast=1.04:saturation=1.10,unsharp=5:5:0.45:5:5:0.0"
+    run(["ffmpeg", "-y", "-v", "error", "-ss", f"{lt:.3f}", "-i", str(f), "-t", f"{d:.3f}", "-an",
+         "-filter_complex", f"[0:v]{chain},fps={FPS},format=yuv420p[v]", "-map", "[v]", *venc, str(out)])
+    return True
+
+
+# ------------------------------------------------------------------------------------------------ audio
+def _final_mix(dialogue: Path, total: float, cfg: dict, out: Path, seed: str = "") -> Path:
+    """Narration + ducked music, loudness normalised, with a real limiter (one sample peaked at -0.2 dBTP)."""
+    a = cfg["audio"]
+    n = cfg.get("news", {})
+    music = A.pick_music(cfg, seed)
+    inputs = ["-i", str(dialogue)]
+    chains = ["[0:a]aformat=sample_rates=48000:channel_layouts=mono,asplit=2[d1][d2]"]
+    labels = ["[d1]"]
+    if music:
+        log(f"Background music: {music.name}")
+        inputs += ["-stream_loop", "-1", "-i", str(music)]
+        chains.append(f"[1:a]aformat=sample_rates=48000:channel_layouts=mono,volume={n.get('music_volume', a['music_volume'])}[m];"
+                      f"[m][d2]sidechaincompress=threshold=0.02:ratio=10:attack=15:release=350[md]")
+        labels.append("[md]")
+    else:
+        chains.append("[d2]anullsink")
+        warn("No background music found in assets/music - add 5-10 royalty-free tracks (a music bed lifts retention).")
+    chains.append(f"{''.join(labels)}amix=inputs={len(labels)}:normalize=0:duration=first,"
+                  f"loudnorm=I={a['loudness_lufs']}:TP=-2.5:LRA=11,alimiter=limit=0.79:level=0:attack=3:release=50,"
+                  f"aresample=48000[out]")
+    run(["ffmpeg", "-y", "-v", "error", *inputs, "-filter_complex", ";".join(chains),
+         "-map", "[out]", "-t", f"{total:.3f}", "-ac", "2", "-ar", "48000", str(out)])
+    return out
+
+
+def _add(track: np.ndarray, s: np.ndarray, at: float, gain: float = 1.0) -> None:
+    i = int(max(0.0, at) * SAMPLE_RATE)
+    if i >= len(track) or not len(s):
+        return
+    j = min(len(track), i + len(s))
+    track[i:j] += s[: j - i] * gain
+
+
+# ------------------------------------------------------------------------------------------------ overlays (Short)
+def _cover_size(plain: str, condensed: bool) -> int:
+    """Biggest headline size that fits in at most three lines and 560 px of height.
+    Letter width as libass draws it (measured): Arial Black-like fonts ~0.50 x size, condensed (Anton) ~0.26 x size."""
+    em = 0.26 if condensed else 0.50
+    longest = max((len(w) for w in plain.split()), default=1)
+    for size in (260, 240, 220, 200, 184, 168, 152, 138, 124, 112, 100, 90, 80):
+        per_line = 940 / (em * size)
+        lines = math.ceil(len(plain) / (per_line * 0.86))
+        if longest <= per_line and lines <= 3 and lines * size * 1.12 <= 560:
+            return size
+    return 76
+
+
+def _cap_spans(words: list[str], s0: float, e0: float) -> list[tuple[float, float]]:
+    w = S._weights(words)
+    tot = sum(w) or 1.0
+    out, acc = [], s0
+    for x in w:
+        d = (e0 - s0) * x / tot
+        out.append((acc, acc + d))
+        acc += d
+    return out
+
+
+def _clean_word(w: str, upper: bool) -> str:
+    w = _bmp(w).strip("\"'“”‘’()[]").rstrip(",.;:")
+    return _esc(w.upper() if upper else w)
+
+
+def _ass_short(script: dict, beats: list[dict], timeline, wordt: dict, sw: dict, shots: list[dict], total: float,
+               pc: dict, cfg: dict, marks: dict) -> tuple[str, list[dict]]:
+    """The whole on-screen layer of a Short as one ASS file. Returns (text, logo_slots)."""
+    n = cfg.get("news", {})
+    W, H = 1080, 1920
+    c = pc["captions"]
+    cap_font = c["font"]
+    cover_font = str(n.get("cover_font") or cap_font)
+    condensed = any(k in cover_font.lower() for k in CONDENSED)
+    acc = _ovr_color(str(n.get("accent", "#FFE600")))           # &HBBGGRR&
+    acc2 = _ovr_color(str(n.get("accent2", "#3CFFB4")))
+    brand = _ovr_color(str(n.get("brand_color", "#E61A1A")))
+    sty = lambda col: "&H00" + col[2:-1]                         # override colour -> style colour  # noqa: E731
+    cs = float(n.get("cover_seconds", 1.3))
+    cs = min(cs, max(0.6, total / 4))
+    upper = bool(n.get("caption_upper", True))
+    cover = _bmp(script.get("cover_text") or script.get("thumbnail_text") or script.get("title", "")).upper()
+    plain = cover.replace("*", "")
+    csize = _cover_size(plain, condensed)
+    tag = _bmp(script.get("cover_tag") or "VIRAL").upper()[:14]
+
+    head = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: {W}
+PlayResY: {H}
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Cap,{cap_font},{c['size']},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,1,0,1,{c['outline']},3,2,90,90,{c['position_from_bottom']},1
+Style: Cover,{cover_font},{csize},&H00FFFFFF,&H00FFFFFF,&H00000000,&H78000000,-1,0,0,0,100,100,1,0,1,{max(7, csize // 13)},5,8,60,60,0,1
+Style: Tag,{cap_font},50,&H00FFFFFF,&H00FFFFFF,{sty(brand)},&H00000000,-1,0,0,0,100,100,2,0,3,16,0,5,60,60,0,1
+Style: Chip,{cap_font},42,&H00FFFFFF,&H00FFFFFF,&H30181818,&H00000000,-1,0,0,0,100,100,1,0,3,13,0,8,60,60,0,1
+Style: Card,{cap_font},76,&H00101010,&H00FFFFFF,{sty(acc)},&H00000000,-1,0,0,0,100,100,1,0,3,16,0,5,80,80,0,1
+Style: Take,{cap_font},46,&H00101010,&H00FFFFFF,{sty(acc2)},&H00000000,-1,0,0,0,100,100,2,0,3,12,0,5,60,60,0,1
+Style: Ask,{cap_font},58,&H00101010,&H00FFFFFF,&H00FFFFFF,&H00000000,-1,0,0,0,100,100,0,0,3,18,0,8,130,130,0,1
+Style: Btn,{cap_font},50,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,2,0,1,0,0,5,0,0,0,1
+Style: Fx,{cap_font},60,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+    ev: list[str] = []
+    rect = lambda x, y, w, h: f"m {x} {y} l {x + w} {y} {x + w} {y + h} {x} {y + h}"   # noqa: E731
+
+    # --- progress bar (a thin accent line that fills up: people stay to see it finish)
+    if n.get("progress_bar", True):
+        ev.append(f"Dialogue: 2,{_ts(0)},{_ts(total)},Fx,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\1c{acc}\\bord0\\shad0"
+                  f"\\clip(0,0,0,12)\\t(0,{int(total * 1000)},\\clip(0,0,{W},12))}}{rect(0, 0, W, 10)}{{\\p0}}")
+
+    # --- cover: on screen from the very first frame (frame 0 is what YouTube shows before the video plays)
+    if cover:
+        ev.append(f"Dialogue: 3,{_ts(0)},{_ts(cs)},Fx,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\1c&H000000&\\1a&H68&\\bord0\\shad0"
+                  f"\\blur45\\fad(0,200)}}{rect(-80, 860, W + 160, 660)}{{\\p0}}")
+        ev.append(f"Dialogue: 7,{_ts(0)},{_ts(cs)},Tag,,0,0,0,,{{\\pos({W // 2},868)\\fad(0,180)}}{_esc(tag)}")
+        ev.append(f"Dialogue: 7,{_ts(0)},{_ts(cs)},Cover,,0,0,0,,{{\\pos({W // 2},940)\\fad(0,180)"
+                  f"\\t(80,200,\\fscx105\\fscy105)\\t(200,330,\\fscx100\\fscy100)}}{_hl(cover, acc)}")
+
+    # --- header chip (replaces the two-line title bar that sat across the picture for the whole video)
+    head_txt = _bmp(script.get("thumbnail_text") or "").upper()
+    if str(n.get("short_header", "chip")).lower() != "off" and (head_txt or tag):
+        ev.append(f"Dialogue: 2,{_ts(cs)},{_ts(total)},Chip,,0,0,0,,{{\\pos({W // 2},136)\\fad(150,0)}}"
+                  f"{{\\c{acc}}}{_esc(tag)}{{\\c&HFFFFFF&}}{('  ' + _esc(head_txt)) if head_txt else ''}")
+
+    # --- word captions (hidden under the cover; they follow the real voice when word sync is available)
+    wpc = max(1, int(c["words_per_chunk"]))
+    t_next = {timeline[i][0]: (timeline[i + 1][1] if i + 1 < len(timeline) else total) for i in range(len(timeline))}
+    stacked_beat = {}
+    for sh in shots:
+        if sh.get("first"):
+            stacked_beat[sh["beat"]] = bool(sh.get("stacked"))
+    for j, s0, e0 in timeline:
+        b = beats[j]
+        words = [w for w in b["narration"].split() if w]
+        if not words or b.get("raw"):
+            continue
+        spans = S.spread(words, wordt[j], sw.get(j)) if wordt.get(j) else _cap_spans(words, s0, e0)
+        hard_end = t_next[j] - 0.02
+        emph = {S.key(w) for w in (b.get("emph") or [])}
+        for ci in range(0, len(words), wpc):
+            chunk = words[ci: ci + wpc]
+            for k in range(len(chunk)):
+                wi = ci + k
+                ws = spans[wi][0]
+                we = spans[wi + 1][0] if wi + 1 < len(words) else min(spans[wi][1] + 0.2, hard_end)
+                we = min(max(we, ws + 0.05), ws + 1.4)             # a long pause clears the caption
+                if we <= cs + 0.02:
+                    continue
+                ws = max(ws, cs)
+                parts = []
+                for m, w in enumerate(chunk):
+                    hot = S.key(w) in emph or any(ch.isdigit() for ch in w)
+                    txt = _clean_word(w, upper)
+                    if not txt:
+                        continue
+                    if m == k:
+                        col, sc_ = (acc2, 122) if hot else (acc, 112)
+                        parts.append(f"{{\\c{col}\\fscx{sc_}\\fscy{sc_}}}{txt}{{\\c&HFFFFFF&\\fscx100\\fscy100}}")
+                    elif hot:
+                        parts.append(f"{{\\c{acc2}}}{txt}{{\\c&HFFFFFF&}}")
+                    else:
+                        parts.append(txt)
+                if not parts:
+                    continue
+                pop = "" if k else "{\\t(0,80,\\fscx106\\fscy106)\\t(80,160,\\fscx100\\fscy100)}"
+                ev.append(f"Dialogue: 4,{_ts(ws)},{_ts(we)},Cap,,0,0,0,,{pop}{' '.join(parts)}")
+
+    # --- cards, "our take" label, twist flash
+    for j, s0, e0 in timeline:
+        b = beats[j]
+        if b.get("card"):
+            a0 = max(s0, cs + 0.05)
+            a1 = min(max(e0, a0 + 1.2), a0 + 2.6, total)
+            y = 850 if stacked_beat.get(j) else 470
+            if a1 - a0 > 0.5:
+                ev.append(f"Dialogue: 5,{_ts(a0)},{_ts(a1)},Card,,0,0,0,,{{\\pos({W // 2},{y})\\frz-2\\fscx40\\fscy40"
+                          f"\\t(0,110,\\fscx108\\fscy108)\\t(110,190,\\fscx100\\fscy100)\\fad(0,140)}}"
+                          f"{_esc(_bmp(b['card']).upper())}")
+                marks.setdefault("pop", []).append(a0)
+        if b.get("role") == "take" and n.get("take_label", "HAMARI RAAY") and s0 >= cs:
+            ev.append(f"Dialogue: 5,{_ts(s0)},{_ts(e0)},Take,,0,0,0,,{{\\pos({W // 2},1118)\\fad(120,120)}}"
+                      f"{_esc(_bmp(n.get('take_label', 'HAMARI RAAY')).upper())}")
+        if b.get("role") == "twist" and s0 > cs and n.get("twist_flash", True):
+            ev.append(f"Dialogue: 8,{_ts(s0)},{_ts(s0 + 0.14)},Fx,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\1c&HFFFFFF&\\1a&H60&\\bord0"
+                      f"\\shad0\\fad(0,110)}}{rect(0, 0, W, H)}{{\\p0}}")
+
+    # --- ending on moving footage: the question to answer + a subscribe pill (no frozen end card = it loops)
+    q = _bmp(script.get("comment_question") or "")
+    last = timeline[-1] if timeline else (0, 0.0, total)
+    e_start = max(cs + 1.5, min(last[1] + 0.25, total - 1.6), total - 2.8)
+    if e_start < total - 0.8:
+        y0 = 400
+        if q and n.get("end_question", True):
+            ev.append(f"Dialogue: 6,{_ts(e_start)},{_ts(total)},Ask,,0,0,0,,{{\\pos({W // 2},{y0})\\fad(160,0)}}"
+                      f"{_esc(q)}")
+            y0 = 640
+        if n.get("end_subscribe", True):
+            bw, bh = 470, 104
+            bx, by = (W - bw) / 2, y0
+            flip = e_start + min(1.25, (total - e_start) * 0.55)
+            ev.append(f"Dialogue: 6,{_ts(e_start + 0.15)},{_ts(flip)},Fx,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\1c{brand}\\bord0\\shad0"
+                      f"\\fad(140,0)\\t(0,160,\\fscx103\\fscy103)\\t(160,320,\\fscx100\\fscy100)}}"
+                      f"{_rrect(bx, by, bw, bh, bh / 2)}{{\\p0}}")
+            ev.append(f"Dialogue: 7,{_ts(e_start + 0.15)},{_ts(flip)},Btn,,0,0,0,,{{\\pos({W // 2},{by + bh / 2:.0f})"
+                      f"\\fad(140,0)}}SUBSCRIBE")
+            ev.append(f"Dialogue: 6,{_ts(flip)},{_ts(total)},Fx,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\1c&H555555&\\bord0\\shad0}}"
+                      f"{_rrect(bx, by, bw, bh, bh / 2)}{{\\p0}}")
+            ev.append(f"Dialogue: 7,{_ts(flip)},{_ts(total)},Btn,,0,0,0,,{{\\pos({W // 2},{by + bh / 2:.0f})"
+                      f"\\1c&HDDDDDD&}}SUBSCRIBED")
+            marks.setdefault("tick", []).append(flip)
+    logos = []
+    if n.get("logo_watermark", True):
+        logos.append({"t0": 0.0, "t1": total, "size": 104, "x": 44, "y": 112})
+    return head + "\n".join(ev) + "\n", logos
+
+
+# ------------------------------------------------------------------------------------------------ overlays (long)
+def _fx_long(W: int, H: int, total: float, cfg: dict, font: str):
+    """Subscribe reminders and the end card of a LONG video. Returns (styles, events, logo_slots)."""
+    n = cfg.get("news", {})
+    name = str(n.get("channel_name") or "Khabar Yaha Waha Ki")
+    u = H / 1080
+    styles = [f"Style: Fx,{font},60,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1",
+              f"Style: Cover,{font},{int(112 * u)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,-1,0,0,0,100,100,1,0,1,"
+              f"{int(9 * u)},{int(4 * u)},5,{int(70 * u)},{int(70 * u)},0,1",
+              f"Style: Btn,{font},{int(64 * u)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,1,0,1,0,0,5,0,0,0,1"]
+    ev, logos = [], []
+    box = lambda t0, t1, a, fade=(0, 0): (f"Dialogue: 5,{_ts(t0)},{_ts(t1)},Fx,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\1c&H000000&"  # noqa: E731
+                                          f"\\1a&H{a}&\\fad({fade[0]},{fade[1]})}}m 0 0 l {W} 0 {W} {H} 0 {H}{{\\p0}}")
+    for m in (0.30, 0.65):
+        t0 = total * m
+        pw, ph = 560 * u, 110 * u
+        px, py = (W - pw) / 2, H - 210 * u
+        ev.append(f"Dialogue: 6,{_ts(t0)},{_ts(t0 + 2.4)},Fx,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\1c&H0000CC&\\bord0\\fad(150,200)"
+                  f"\\t(0,160,\\fscx103\\fscy103)\\t(160,320,\\fscx100\\fscy100)\\t(900,1050,\\fscx103\\fscy103)"
+                  f"\\t(1050,1200,\\fscx100\\fscy100)}}{_rrect(px, py, pw, ph, ph / 2)}{{\\p0}}")
+        ev.append(f"Dialogue: 7,{_ts(t0)},{_ts(t0 + 2.4)},Btn,,0,0,0,,{{\\pos({W / 2:.0f},{py + ph / 2:.0f})\\fs{int(54 * u)}"
+                  f"\\fad(150,200)}}SUBSCRIBE KARO")
+    es = float(n.get("endcard_seconds", 2.8)) * 1.6
+    e0 = max(0.0, total - es)
+    cy = H * 0.5
+    ev.append(box(e0, total, "50", (250, 0)))
+    ev.append(f"Dialogue: 7,{_ts(e0 + 0.2)},{_ts(total)},Cover,,0,0,0,,{{\\pos({W / 2:.0f},{cy + 40 * u:.0f})\\fs{int(70 * u)}"
+              f"\\fad(200,0)}}{_esc(name.upper())}")
+    bw, bh = 600 * u, 130 * u
+    bx, by = (W - bw) / 2, cy + 120 * u
+    flip = e0 + 0.35 + max(1.0, es * 0.55)
+    ev.append(f"Dialogue: 6,{_ts(e0 + 0.35)},{_ts(flip)},Fx,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\1c&H0000CC&\\bord0\\fad(150,0)"
+              f"\\t(0,180,\\fscx104\\fscy104)\\t(180,360,\\fscx100\\fscy100)\\t(500,650,\\fscx103\\fscy103)\\t(650,800,\\fscx100\\fscy100)}}"
+              f"{_rrect(bx, by, bw, bh, 24 * u)}{{\\p0}}")
+    ev.append(f"Dialogue: 7,{_ts(e0 + 0.35)},{_ts(flip)},Btn,,0,0,0,,{{\\pos({W / 2:.0f},{by + bh / 2:.0f})\\fad(150,0)}}SUBSCRIBE")
+    ev.append(f"Dialogue: 6,{_ts(flip)},{_ts(total)},Fx,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\1c&H555555&\\bord0}}"
+              f"{_rrect(bx, by, bw, bh, 24 * u)}{{\\p0}}")
+    ev.append(f"Dialogue: 7,{_ts(flip)},{_ts(total)},Btn,,0,0,0,,{{\\pos({W / 2:.0f},{by + bh / 2:.0f})\\1c&HDDDDDD&}}SUBSCRIBED")
+    ev.append(f"Dialogue: 7,{_ts(e0 + 0.5)},{_ts(total)},Btn,,0,0,0,,{{\\pos({W / 2:.0f},{by + bh + 70 * u:.0f})\\fs{int(40 * u)}"
+              f"\\fad(200,0)}}{_esc(str(n.get('channel_tagline') or 'Roz ki gaming + entertainment khabar'))}")
+    sz = int(260 * u)
+    logos.append({"t0": e0 + 0.15, "t1": total, "size": sz, "x": int(W / 2 - sz / 2), "y": int(cy - 40 * u - sz)})
+    return styles, ev, logos
+
+
+def _ass_long(script, beats, timeline, total, pc, cfg, vdir, credit) -> tuple[Path, list[dict]]:
+    cap_lines = [{"speaker": "narrator", "text": beats[j]["narration"], "t0": s0, "t1": e0}
+                 for j, s0, e0 in timeline if beats[j]["narration"]]
+    ass = build_ass({"characters": [{"id": "narrator"}], "lines": cap_lines, "hook_text": ""},
+                    total, pc, vdir / "captions.ass", credit)
+    font = pc["captions"]["font"]
+    extra_style = (f"Style: Card,{font},90,&H0000E6FF,&H00FFFFFF,&H00000000,&HA0000000,-1,0,0,0,100,100,1,0,3,14,0,5,80,80,0,1")
+    chap_style = (f"Style: Chapter,{font},76,&H00FFFFFF,&H00FFFFFF,&H001A1AE6,&H001A1AE6,-1,0,0,0,100,100,1,0,3,20,0,8,80,80,140,1")
+    txt = ass.read_text(encoding="utf-8").replace("\n[Events]", f"\n{extra_style}\n{chap_style}\n\n[Events]")
+    ev, last_ch = [], None
+    for j, s0, e0 in timeline:
+        b = beats[j]
+        if b.get("card"):
+            ev.append(f"Dialogue: 3,{_ts(s0)},{_ts(min(e0, s0 + 3.5))},Card,,0,0,0,,{{\\fad(120,150)}}{_esc(_bmp(b['card']).upper())}")
+        if b.get("chapter") and b["chapter"] != last_ch:
+            last_ch = b["chapter"]
+            ev.append(f"Dialogue: 4,{_ts(s0)},{_ts(s0 + 3.2)},Chapter,,0,0,0,,{{\\fad(150,200)}}{_esc(b['chapter'])}")
+    fx_styles, fx_ev, logos = _fx_long(1920, 1080, total, cfg, font)
+    txt = txt.replace("\n[Events]", "\n" + "\n".join(fx_styles) + "\n\n[Events]", 1)
+    ass.write_text(txt + "\n".join(ev + fx_ev) + "\n", encoding="utf-8")
+    return ass, logos
+
+
+# ------------------------------------------------------------------------------------------------ main
 def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
     vdir = Path(vdir)
     meta = read_json(vdir / "meta.json")
@@ -268,17 +754,23 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
     facts = read_json(vdir / "facts.json") if (vdir / "facts.json").exists() else {}
     pc = _profile(cfg, fmt)
     W, H = pc["video"]["width"], pc["video"]["height"]
-    tmp = ensure_dir(Path(cfg.get("work_dir", "work")) / "news_tmp" / f"{vdir.parent.name}_{vdir.name}")
+    work = Path(cfg.get("work_dir", "work"))
+    tmp = ensure_dir(work / "news_tmp" / f"{vdir.parent.name}_{vdir.name}")
+    for old in tmp.glob("shot_*.mp4"):
+        old.unlink(missing_ok=True)
     beats = script["beats"]
     if not beats:
         raise RuntimeError("script has no beats")
-    topic = read_json(vdir / "topic.json") if (vdir / "topic.json").exists() else {}
-    people = [str(x).lower() for x in [topic.get("creator")] + list(topic.get("names") or []) if x and len(str(x)) > 2]
-    creator_vid = {vi for vi, it in enumerate(footage)
-                   if any(p in (str(it.get("channel", "")) + " " + str(it.get("title", ""))).lower() for p in people)}
+    for k, b in enumerate(beats):                    # scripts written before roles existed
+        b.setdefault("role", "hook" if k == 0 else "question" if k == len(beats) - 1 else "")
+        b.setdefault("emph", [])
+    for it in footage:
+        F.tidy_scenes(it)
+    n = cfg.get("news", {})
+    qa: list[str] = list(script.get("qa") or [])
 
     # ---------------- 1) narration: consecutive narrated beats -> chunks -> few TTS calls
-    max_chars = int(cfg.get("news", {}).get("tts_chunk_chars", 900 if fmt == "long" else 2000))
+    max_chars = int(n.get("short_tts_chunk_chars", 1000)) if fmt == "short" else int(n.get("tts_chunk_chars", 900))
     pieces, cur = [], []
     for i, b in enumerate(beats):
         if b.get("raw"):
@@ -293,15 +785,16 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
         cur.append(i)
     if cur:
         pieces.append({"kind": "narr", "beats": cur})
-    n = cfg.get("news", {})
+    style = (n.get("narrator_style_short") or STYLE_SHORT) if fmt == "short" else \
+        n.get("narrator_style", "energetic Hindi YouTube storyteller, steady natural pace, excited and clear, no long pauses")
     lines = [{"speaker": "narrator", "start": 0, "end": 0,
-              "text": " ".join((beats[j].get("speak") or beats[j]["narration"]) for j in p["beats"]),
-              "style": n.get("narrator_style", "energetic Hindi YouTube storyteller, steady natural pace, "
-                                               "excited and clear, no long pauses")}
+              "text": " ".join((beats[j].get("speak") or beats[j]["narration"]) for j in p["beats"]), "style": style}
              for p in pieces if p["kind"] == "narr"]
     vcfg = dict(cfg)
     vcfg["voice"] = dict(cfg["voice"])
     nv = dict(n.get("narrator_voices") or {})
+    cat = "entertainment" if str(script.get("category", "gaming")).lower().startswith("ent") else "gaming"
+    nv.update({k: v for k, v in ((n.get("narrator_voices_by_category") or {}).get(cat) or {}).items() if v})
     if any(_DEVANAGARI.search(ln["text"]) for ln in lines):
         # Hindi script -> Hindi voices read it naturally (English voices mangle "unhone" -> "unhon")
         nv["edge"] = nv.get("edge_hindi") or "hi-IN-MadhurNeural|+0Hz"
@@ -313,39 +806,55 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
     if lines:
         log(f"Narration: {len(lines)} voice take(s) for {sum(1 for b in beats if not b.get('raw'))} beats")
         engine = engine or n.get("voice_engine") or cfg["voice"]["engine"]
-        synth_lines(tts_script, engine, vcfg, Path(cfg["work_dir"]) / "tts_cache",
-                    {"narrator": nv[engine]} if nv.get(engine) else None)
+        synth_lines(tts_script, engine, vcfg, work / "tts_cache", {"narrator": nv[engine]} if nv.get(engine) else None)
+    used_engine = str(tts_script.get("voice_engine") or engine or "")
+    speed = float(n.get("short_speech_speed", n.get("speech_speed", 1.0)) if fmt == "short" else n.get("speech_speed", 1.0))
+    if used_engine == "edge":
+        speed = min(speed, 1.0)              # the Edge voice is already sped up by its own "rate"
 
-    # ---------------- 2) timeline (beats get times from their share of words in the take)
+    # ---------------- 2) timeline: where every beat (and, with word sync, every word) sits
     refs = _scene_lookup(footage)
-    t = 0.0
-    li = 0
-    timeline = []    # (beat_index, start, end)
-    narr_audio = []  # (wav, start)
-    raw_audio = []   # (vi, scene, start, dur)
+    twist_gap = float(n.get("twist_pause", 0.28)) if fmt == "short" else 0.0
+    t, li = 0.0, 0
+    timeline: list[tuple[int, float, float]] = []
+    narr_audio: list[tuple[np.ndarray, float]] = []
+    raw_audio = []                                   # (vi, scene, start, dur)
+    wordt: dict[int, list] = {}
+    sw: dict[int, list] = {}
+    marks: dict[str, list[float]] = {}
+    sync_share = []
+    edge = int(0.005 * SAMPLE_RATE)
     for p in pieces:
         if p["kind"] == "narr":
             ln = lines[li]
             li += 1
             sq = tmp / f"narr_{li:02d}.wav"
-            _squeeze_pauses(Path(ln["audio"]), sq, cfg)
-            dur = media_duration(sq)
-            narr_audio.append((sq, t))
-            # share of the take = share of what is actually SPOKEN (Devanagari, numbers written out),
-            # then every beat boundary is snapped to the real pause between sentences in the audio
-            weights = [max(1, len((beats[j].get("speak") or beats[j]["narration"]).replace(" ", "")))
-                       for j in p["beats"]]
-            tot = sum(weights)
-            pauses = _pauses(sq)
-            bounds, acc = [0.0], 0.0
-            for w in weights[:-1]:
-                acc += dur * w / tot
-                near = [m for m in pauses if abs(m - acc) <= 1.6 and m > bounds[-1] + 0.6]
-                bounds.append(min(near, key=lambda m: abs(m - acc)) if near else acc)
-            bounds.append(dur)
+            (sq.with_suffix(".words.json")).unlink(missing_ok=True)
+            _squeeze_pauses(Path(ln["audio"]), sq, cfg, speed)
+            samples = load_audio(sq)
+            dur = len(samples) / SAMPLE_RATE
+            bounds, safe, words, per, matched = _take_layout(p["beats"], beats, sq, dur, cfg)
+            if per is not None:
+                sync_share.append(matched)
+            seg_t, src0 = t, 0.0                     # global time of the current audio piece / its start in the take
             for k, j in enumerate(p["beats"]):
-                timeline.append((j, t + bounds[k], t + bounds[k + 1]))
-            t += dur + 0.12
+                if twist_gap and k > 0 and beats[j].get("role") == "twist" and safe[k]:
+                    a, b_ = int(src0 * SAMPLE_RATE), int(bounds[k] * SAMPLE_RATE)
+                    piece = samples[a:b_].copy()
+                    if len(piece) > 2 * edge:
+                        piece[-edge:] *= np.linspace(1, 0, edge, dtype=np.float32)
+                    narr_audio.append((piece, seg_t))
+                    seg_t += (bounds[k] - src0) + twist_gap
+                    src0 = bounds[k]
+                    marks.setdefault("riser", []).append(seg_t)      # the riser ENDS where the twist starts
+                    samples[b_: b_ + edge] *= np.linspace(0, 1, len(samples[b_: b_ + edge]), dtype=np.float32)
+                off = seg_t - src0
+                timeline.append((j, bounds[k] + off, bounds[k + 1] + off))
+                if per is not None:
+                    wordt[j] = [(a_ + off, b2 + off) for a_, b2 in per[k]]
+                    sw[j] = words[k]
+            narr_audio.append((samples[int(src0 * SAMPLE_RATE):].copy(), seg_t))
+            t = seg_t + (dur - src0) + 0.12
         else:
             j = p["beats"][0]
             d = float(beats[j].get("raw_seconds") or 6)
@@ -355,111 +864,64 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
                 raw_audio.append((ref[0], ref[1], t, d))
             timeline.append((j, t, t + d))
             t += d + 0.1
-    total = t + (0.6 if fmt == "short" else 1.5)
+    total = t + (float(n.get("short_tail_seconds", 0.3)) if fmt == "short" else 1.5)
+    if sync_share:
+        log(f"   word sync: captions follow the real voice ({100 * sum(sync_share) / len(sync_share):.0f}% of words matched)")
+    elif fmt == "short" and str(n.get("word_sync", "auto")).lower() != "off" and not S.available(cfg):
+        qa.append("captions use estimated timing (pip install faster-whisper for exact word sync)")
 
-    # ---------------- 3) shots: cut footage to the voice (new shot every few seconds)
-    max_shot = float(n.get("max_shot_seconds", 4.5 if fmt == "short" else 6.0))
-    used: dict = {}
-    vid_scenes = {vi: [sc for (v, sc) in refs.values() if v == vi] for vi in range(len(footage))}
-    card_bg = None
-    shots = []
-
-    def _covered(vi, sc):
-        it = footage[vi]
-        if it.get("sections"):
-            return any(s["start"] <= sc["start"] < s["end"] for s in it["sections"])
-        if it.get("hd") or it.get("proxy"):
-            return True
-        return any(s["start"] <= sc["start"] < s["end"] for s in it.get("lowres_sections") or [])
-
-    spare = [r for r in refs.values() if _covered(*r)]
-    spare.sort(key=lambda r: -float(r[1].get("score", 5) or 5))
-    spare_i = 0
-    for j, s0, e0 in timeline:
-        b = beats[j]
-        ref = refs.get(str(b.get("scene")))
-        if not ref and not b.get("raw") and spare:
-            ref = spare[spare_i % len(spare)]   # no matching scene -> best unused footage, never a blank card
-            spare_i += 1
-        span = e0 - s0
-        k = 0
-        pos = s0
-        while pos < e0 - 0.05:
-            d = min(max_shot, e0 - pos)
-            if e0 - (pos + d) < 1.0:
-                d = e0 - pos
-            src = None
-            if ref:
-                vi, sc = ref
-                pool = sorted(vid_scenes.get(vi) or [sc], key=lambda x: x["start"])
-                pick = sc if k == 0 else pool[(pool.index(sc) + k) % len(pool)] if sc in pool else sc
-                key = (vi, round(pick["start"], 1))
-                off = used.get(key, 0.0)
-                st = pick["start"] + off
-                if b.get("raw"):
-                    st = pick["start"]
-                used[key] = off + d
-                loc = locate(footage[vi], st)
-                if loc and Path(loc[0]).exists():
-                    src = (loc[0], loc[1], pick.get("focus_x", 0.5), pick.get("facecam"), vi in creator_vid)
-            shots.append({"beat": j, "start": pos, "dur": d, "src": src})
-            pos += d
-            k += 1
-        if span <= 0:
-            continue
-    if not footage or not any(s["src"] for s in shots):
+    # ---------------- 3) shots: plan -> HD for exactly those shots -> cut
+    shots = _plan_shots(timeline, beats, footage, refs, cfg, fmt)
+    _resolve_files(shots, footage, cfg, work, qa)
+    try:
+        write_json(vdir / "footage.json", footage)
+    except Exception:  # noqa: BLE001
+        pass
+    if not footage or not any(s.get("file") for s in shots):
         warn("No usable footage - building the video from text cards.")
-    W_, H_ = W, H
-    seg_files = []
+        qa.append("NO FOOTAGE: this video is text cards only - do not upload it as it is")
+    seg_files, card_bg = [], None
     venc = video_encoder_args(cfg, 17)      # shots are re-encoded once more at the end - keep them crisp
     for si, sh in enumerate(shots):
         out = tmp / f"shot_{si:04d}.mp4"
-        if sh["src"]:
-            f, lt, fx, cam, stack = sh["src"]
+        if sh.get("file"):
             try:
-                fd = media_duration(f)
-                lt = max(0.0, min(lt, fd - sh["dur"] - 0.05))
-                if si < 2:                      # the first second decides the swipe: skip dark/black frames
-                    for _ in range(5):
-                        if _luma(f, lt + 0.2) >= 45 or lt + sh["dur"] + 1.5 > fd:
-                            break
-                        lt += 1.5
-                sw, shh = video_size(f)
-                flt = _layout_filter(fmt, sw, shh, fx, cfg, cam=cam, stack=stack)
-                run(["ffmpeg", "-y", "-v", "error", "-ss", f"{lt:.3f}", "-i", str(f), "-t", f"{sh['dur']:.3f}", "-an",
-                     "-filter_complex", f"[0:v]{flt},fps={FPS},format=yuv420p[v]", "-map", "[v]", *venc, str(out)])
+                _render_shot(sh, out, fmt, cfg, venc)
                 seg_files.append(out)
                 continue
             except Exception as e:  # noqa: BLE001
-                warn(f"   shot {si} failed ({str(e)[:80]}) - using a card")
+                warn(f"   shot {si} failed ({str(e)[-120:]}) - using a card")
         if card_bg is None:
             card_bg = _card_frame(tmp / "card_bg.png", fmt, footage)
         run(["ffmpeg", "-y", "-v", "error", "-loop", "1", "-i", str(card_bg), "-t", f"{sh['dur']:.3f}",
-             "-vf", f"scale={W_}:{H_},zoompan=z='min(zoom+0.0008,1.08)':d=1:s={W_}x{H_}:fps={FPS},format=yuv420p",
+             "-vf", f"scale={W}:{H},zoompan=z='min(zoom+0.0008,1.08)':d=1:s={W}x{H}:fps={FPS},format=yuv420p",
              *venc, str(out)])
         seg_files.append(out)
-    # tail
-    tail = tmp / "shot_tail.mp4"
-    last = seg_files[-1]
-    run(["ffmpeg", "-y", "-v", "error", "-sseof", "-0.2", "-i", str(last), "-frames:v", "1", str(tmp / "tail.png")])
-    run(["ffmpeg", "-y", "-v", "error", "-loop", "1", "-i", str(tmp / "tail.png"), "-t", f"{max(0.3, total - t):.2f}",
-         "-vf", f"fps={FPS},format=yuv420p", *venc, str(tail)])
-    seg_files.append(tail)
+    if not seg_files:
+        raise RuntimeError("no shots could be made")
     lst = tmp / "concat.txt"
     lst.write_text("".join(f"file '{p.name}'\n" for p in seg_files), encoding="utf-8")
     video = tmp / "video.mp4"
     run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", lst.name, "-c", "copy", video.name], cwd=tmp)
 
-    # ---------------- 4) audio: narration + raw clip sound + ducked music, loudness normalised
+    # ---------------- 4) captions / graphics (before the audio: the graphics decide where sounds go)
+    creators = meta.get("creators") or []
+    credit = ("Clips: " + ", ".join(c.get("name", "") for c in creators[:3] if c.get("name"))) if creators else ""
+    ass = vdir / "captions.ass"
+    if fmt == "short":
+        txt, logo_slots = _ass_short(script, beats, timeline, wordt, sw, shots, total, pc, cfg, marks)
+        ass.write_text(txt, encoding="utf-8")
+    else:
+        ass, logo_slots = _ass_long(script, beats, timeline, total, pc, cfg, vdir, credit)
+
+    # ---------------- 5) audio: narration + raw clip sound + sound design + ducked music, loudness normalised
     track = np.zeros(int((total + 1) * SAMPLE_RATE), dtype=np.float32)
-    for wav, st in narr_audio:
-        s = load_audio(wav)
-        i = int(st * SAMPLE_RATE)
-        track[i:i + len(s)] += s[: len(track) - i]
+    for s, st in narr_audio:
+        _add(track, s, st)
     peak = float(np.max(np.abs(track))) or 1.0
     track *= 0.85 / peak
     for vi, sc, st, d in raw_audio:
-        loc = locate(footage[vi], sc["start"])
+        loc = F.locate(footage[vi], sc["start"], need=d)
         if not loc:
             continue
         rw = tmp / f"raw_{int(st * 10)}.wav"
@@ -473,47 +935,25 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
             if len(s) > 2 * fade:
                 s[:fade] *= np.linspace(0, 1, fade)
                 s[-fade:] *= np.linspace(1, 0, fade)
-            i = int(st * SAMPLE_RATE)
-            track[i:i + len(s)] += s[: len(track) - i]
+            _add(track, s, st)
         except Exception as e:  # noqa: BLE001
             warn(f"   raw clip audio failed: {str(e)[:80]}")
+    sv = float(n.get("sfx_volume", 0.2)) if fmt == "short" else 0.0
+    if sv > 0:
+        cs = min(float(n.get("cover_seconds", 1.3)), max(0.6, total / 4))
+        _add(track, FX.sfx("impact", cfg), 0.0, sv * 1.1)                       # the hook lands with a thump
+        _add(track, FX.sfx("whoosh", cfg), max(0.0, cs - 0.25), sv * 0.8)       # cover -> story
+        for x in marks.get("pop", []):
+            _add(track, FX.sfx("pop", cfg), x, sv * 0.9)
+        for x in marks.get("riser", []):
+            r = FX.sfx("riser", cfg)
+            _add(track, r, max(0.0, x - len(r) / SAMPLE_RATE), sv * 0.7)
+            _add(track, FX.sfx("impact", cfg), x, sv)
+        for x in marks.get("tick", []):
+            _add(track, FX.sfx("tick", cfg), x, sv * 0.8)
     dialogue = tmp / "dialogue.wav"
     save_wav(dialogue, track[: int(total * SAMPLE_RATE)])
-    mix = A.final_mix(dialogue, None, total, pc, tmp / "mix.wav", seed=str(vdir))
-
-    # ---------------- 5) captions, title bar, cards, chapter titles, credits
-    cap_lines = [{"speaker": "narrator", "text": beats[j]["narration"], "t0": s0, "t1": e0}
-                 for j, s0, e0 in timeline if beats[j]["narration"]]
-    creators = meta.get("creators") or []
-    credit = ("Clips: " + ", ".join(c.get("name", "") for c in creators[:3] if c.get("name"))) if creators else ""
-    if fmt == "short":   # title bar on the seam between face (top) and game (bottom), never over the face
-        pc["captions"]["title_margin"] = int(cfg.get("news", {}).get("short_title_margin", 640))
-    ass = build_ass({"characters": [{"id": "narrator"}], "lines": cap_lines,
-                     "hook_text": "".join(ch for ch in script.get("title", "") if ord(ch) < 0x2000).strip() if fmt == "short" else ""},
-                    total, pc, vdir / "captions.ass", credit)
-    extra_style = (f"Style: Card,{pc['captions']['font']},{90 if fmt == 'long' else 84},&H0000E6FF,&H00FFFFFF,"
-                   f"&H00000000,&HA0000000,-1,0,0,0,100,100,1,0,3,14,0,5,80,80,0,1")
-    chap_style = (f"Style: Chapter,{pc['captions']['font']},{76 if fmt == 'long' else 64},&H00FFFFFF,&H00FFFFFF,"
-                  f"&H001A1AE6,&H001A1AE6,-1,0,0,0,100,100,1,0,3,20,0,8,80,80,{140 if fmt == 'long' else 360},1")
-    txt = ass.read_text(encoding="utf-8").replace("\n[Events]", f"\n{extra_style}\n{chap_style}\n\n[Events]")
-    ev = []
-    last_ch = None
-    for j, s0, e0 in timeline:
-        b = beats[j]
-        if b.get("card"):
-            ev.append(f"Dialogue: 3,{_ts(s0)},{_ts(min(e0, s0 + 3.5))},Card,,0,0,0,,{{\\fad(120,150)}}{_esc(str(b['card']).upper())}")
-        if fmt == "long" and b.get("chapter") and b["chapter"] != last_ch:
-            last_ch = b["chapter"]
-            ev.append(f"Dialogue: 4,{_ts(s0)},{_ts(s0 + 3.2)},Chapter,,0,0,0,,{{\\fad(150,200)}}{_esc(b['chapter'])}")
-    W_, H_ = (1920, 1080) if fmt == "long" else (1080, 1920)
-    fx_styles, fx_ev, logo_slots = _fx(fmt, W_, H_, total, script, cfg, pc["captions"]["font"])
-    txt = txt.replace("\n[Events]", "\n" + "\n".join(fx_styles) + "\n\n[Events]", 1)
-    if fmt == "short":   # title bar from the end of the cover to the end card
-        cs = float(cfg.get("news", {}).get("cover_seconds", 1.6))
-        es = float(cfg.get("news", {}).get("endcard_seconds", 2.8))
-        txt = re.sub(r"Dialogue: 2,[^,]*,[^,]*(,Title,)",
-                     lambda m: f"Dialogue: 2,{_ts(cs)},{_ts(max(cs + 1, total - es))}" + m.group(1), txt)
-    ass.write_text(txt + "\n".join(ev + fx_ev) + "\n", encoding="utf-8")
+    mix = _final_mix(dialogue, total, pc, tmp / "mix.wav", seed=str(vdir))
 
     # ---------------- 6) final render
     title_slug = slugify(script.get("title", "video"), 40)
@@ -522,7 +962,11 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
         old.unlink(missing_ok=True)
     logo = _logo_file(cfg)
     inputs = ["-i", str(video.resolve()), "-i", str(mix.resolve())]
-    graph = f"[0:v]ass='{_filter_path(ass, vdir)}'[v0]"
+    fonts_dir = pc["captions"].get("fonts_dir") or ""
+    ass_f = f"ass='{_filter_path(ass, vdir)}'"
+    if fonts_dir and Path(fonts_dir).exists():       # fonts_dir was ignored for news videos
+        ass_f += f":fontsdir='{_filter_path(Path(fonts_dir).resolve(), vdir)}'"
+    graph = f"[0:v]tpad=stop_mode=clone:stop_duration=3,{ass_f}[v0]"
     last = "v0"
     if logo and logo_slots:
         inputs += ["-loop", "1", "-i", str(logo.resolve())]
@@ -533,36 +977,92 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
                       f":shortest=1[v{k + 1}]")
             last = f"v{k + 1}"
     run(["ffmpeg", "-y", "-v", "error", *inputs, "-filter_complex", graph, "-map", f"[{last}]", "-map", "1:a",
-         "-t", f"{total:.3f}", *video_encoder_args(cfg, int(cfg.get('news', {}).get('final_crf', 18))),
+         "-t", f"{total:.3f}", *video_encoder_args(cfg, int(n.get('final_crf', 18))),
          "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out.name], cwd=vdir)
-    if fmt == "short":      # the animated cover IS the thumbnail: save that frame for the upload
-        run(["ffmpeg", "-y", "-v", "error", "-ss", f"{min(1.0, total / 3):.2f}", "-i", out.name, "-frames:v", "1",
-             "-q:v", "2", "thumbnail.jpg"], cwd=vdir)
+
+    # ---------------- 7) thumbnail
+    if fmt == "short":
+        _short_thumbnail(vdir, out, script, shots, footage, refs, tmp, pc, cfg, logo, total, qa)
     else:
         hook_t = timeline[0][1] + 0.5 if timeline else 0.5
-        thumb_text = "".join(ch for ch in (script.get("thumbnail_text") or script.get("title", "")) if ord(ch) < 0x2000)
+        thumb_text = _bmp(script.get("thumbnail_text") or script.get("title", ""))
         make_thumbnail(out, min(hook_t + 2, total - 0.3), thumb_text, vdir / "thumbnail.jpg", pc)
-    write_pack(vdir, script, facts, meta, timeline, total, fmt, cfg)
+    write_pack(vdir, script, facts, meta, timeline, total, fmt, cfg, qa)
     log(f"Ready: {out}  ({total:.0f}s)")
     return out
 
 
-def write_pack(vdir: Path, script: dict, facts: dict, meta: dict, timeline, total: float, fmt: str, cfg: dict) -> None:
+def _short_thumbnail(vdir, video, script, shots, footage, refs, tmp, pc, cfg, logo, total, qa) -> None:
+    """thumbnail.jpg = the sharpest frame of the cover scene, laid out like the video, with the cover headline."""
+    cover = _bmp(script.get("cover_text") or script.get("thumbnail_text") or script.get("title", ""))
+    tag = _bmp(script.get("cover_tag") or "")
+    bg = tmp / "thumb_bg.png"
+    made = False
+    cand = []
+    ref = refs.get(str(script.get("cover_scene")))
+    if ref and not ref[1].get("junk"):
+        cand.append(ref)
+    cand += [(sh["vi"], sh["scene"]) for sh in shots if sh.get("file") and sh.get("first")][:2]
+    for vi, sc in cand:
+        try:
+            loc = F.locate(footage[vi], float(sc["start"]), allow_proxy=True)
+            if not loc:
+                continue
+            f, lt, _hd = loc
+            length = max(0.5, min(float(sc["end"]) - float(sc["start"]), 8.0, _dur(f) - lt - 0.1))
+            chain, _ = _frame_chain(f, sc, "short", cfg)
+            tb = FX.best_frame_time(f, lt, lt + length, 6)
+            run(["ffmpeg", "-y", "-v", "error", "-ss", f"{tb:.3f}", "-i", str(f), "-frames:v", "1",
+                 "-filter_complex", f"[0:v]{chain}[v]", "-map", "[v]", str(bg)])
+            made = True
+            break
+        except Exception:  # noqa: BLE001
+            continue
+    if not made:
+        cs = min(float(cfg.get("news", {}).get("cover_seconds", 1.3)), max(0.6, total / 4))
+        run(["ffmpeg", "-y", "-v", "error", "-ss", f"{min(cs + 0.4, total - 0.2):.2f}", "-i", str(video), "-frames:v", "1",
+             str(bg)])
+    try:
+        FX.make_short_thumbnail(bg, cover, tag, vdir / "thumbnail.jpg", pc, logo,
+                                accent=_rgb(str(cfg.get("news", {}).get("accent", "#FFE600"))))
+    except Exception as e:  # noqa: BLE001
+        warn(f"   designed thumbnail failed ({str(e)[:100]}) - saving the cover frame instead")
+        qa.append("thumbnail.jpg is a plain video frame (designed thumbnail failed)")
+        run(["ffmpeg", "-y", "-v", "error", "-ss", "0.6", "-i", str(video), "-frames:v", "1", "-q:v", "2",
+             str(vdir / "thumbnail.jpg")])
+
+
+def _rgb(hex_color: str) -> tuple[int, int, int]:
+    h = hex_color.lstrip("#")
+    try:
+        return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+    except ValueError:
+        return 255, 230, 0
+
+
+def write_pack(vdir: Path, script: dict, facts: dict, meta: dict, timeline, total: float, fmt: str, cfg: dict,
+               qa: list[str] | None = None) -> None:
+    from .research import clean_sources
     beats = script["beats"]
     n = cfg.get("news", {})
     cat = "Entertainment" if str(script.get("category", "gaming")).lower().startswith("ent") else "Gaming"
     extra = n.get("extra_hashtags_entertainment" if cat == "Entertainment" else "extra_hashtags_gaming") \
         or n.get("extra_hashtags", [])
-    tags = []                                   # hashtags (3-5 in the description)
+    about = (str(script.get("title", "")) + " " + " ".join(str(t) for t in script.get("tags") or [])).lower()
+    tags = []                                   # hashtags (3-5 in the description), most specific first
     for t in list(script.get("hashtags") or [])[:4] + list(extra):
-        t = "#" + str(t).lstrip("#").replace(" ", "")
-        if fmt == "long" and t.lower() == "#shorts":
+        t = "#" + re.sub(r"[^\w]", "", str(t).lstrip("#"), flags=re.UNICODE)
+        low = t.lower()
+        if len(t) < 3 or (fmt == "long" and low == "#shorts"):
             continue
-        if cat == "Entertainment" and t.lower() in ("#gamingnews", "#gaming", "#gta6"):
+        if cat == "Entertainment" and low in ("#gamingnews", "#gaming", "#gta6"):
             continue
-        if t.lower() not in [x.lower() for x in tags]:
+        if low in ("#gta6", "#gtavi", "#gta5", "#gtasix") and "gta" not in about:
+            continue                            # "#gta6" was stamped on every gaming Short, even Marvel's Iron Man
+        if low not in [x.lower() for x in tags]:
             tags.append(t)
-    tags = tags[:6]
+    keep_shorts = [x for x in tags if x.lower() == "#shorts"] if fmt == "short" else []
+    tags = [x for x in tags if x.lower() != "#shorts"][:5] + keep_shorts
     kw = []                                     # YouTube tags field: specific search phrases
     for t in list(script.get("tags") or []):
         t = str(t).strip().replace("#", "")[:60]
@@ -582,7 +1082,7 @@ def write_pack(vdir: Path, script: dict, facts: dict, meta: dict, timeline, tota
         if rows and not rows[0].startswith("0:00"):
             rows[0] = "0:00 " + rows[0].split(" ", 1)[1]
         chapters = "\n".join(rows)
-    srcs = "\n".join(f"- {s.get('title', '')[:90]}: {s.get('url', '')}" for s in (facts.get("sources") or [])[:8])
+    srcs = "\n".join(f"- {s.get('title', '')[:90]}: {s.get('url', '')}" for s in clean_sources(facts.get("sources") or [])[:8])
     credits = "\n".join(f"- {c.get('name', '')}: {c.get('video_url') or c.get('channel_url', '')}"
                         for c in meta.get("creators") or [])
     confirmed = "\n".join(f"✔ {x}" for x in (facts.get("confirmed") or [])[:4])
@@ -601,21 +1101,30 @@ def write_pack(vdir: Path, script: dict, facts: dict, meta: dict, timeline, tota
     if footer:
         parts += ["", footer]
     parts += ["", " ".join(tags)]
-    desc = "\n".join(parts)
+    desc = "\n".join(p_ for p_ in parts if p_ is not None)
     title = script.get("title", "")[:95]
+    question = str(script.get("comment_question") or "").strip() or \
+        ((script.get("description") or "").strip().splitlines()[-1] if (script.get("description") or "").strip()
+         else "Aapki kya raay hai?")
     ig = "\n".join([title, "", script.get("description", ""), "",
                     ("Credits: " + ", ".join(c.get("name", "") for c in meta.get("creators") or [])) if meta.get("creators") else "",
                     "", " ".join(tags[:15])])
+    qa = [q for q in dict.fromkeys(qa or []) if q]
+    auto = ("AUTO-CHECK (the agent flagged these - look at them first):\n" + "\n".join(f"  ! {q}" for q in qa) + "\n\n") if qa else \
+        "AUTO-CHECK: nothing flagged.\n\n"
+    thumb_note = ("THUMBNAIL: thumbnail.jpg (1080x1920). YouTube Studio -> Content -> Shorts -> pencil -> Thumbnail -> "
+                  "Upload file. If your channel has no upload button yet, pick the first frame in the YouTube app.\n\n"
+                  if fmt == "short" else "")
     (vdir / "upload.txt").write_text(
         f"=== YOUTUBE ({'LONG VIDEO' if fmt == 'long' else 'SHORT'}) ===\nTITLE:\n{title}\n\nCATEGORY: {cat}\n\n"
         f"DESCRIPTION (paste into an EMPTY box - story must be the first line):\n{desc}\n\n"
         f"TAGS (paste into Show more -> Tags):\n{', '.join(kw)}\n\n"
-        f"PINNED COMMENT (post it right after publishing, then Pin):\n"
-        f"{(script.get('description') or '').strip().splitlines()[-1] if (script.get('description') or '').strip() else 'Aapki kya raay hai?'}"
-        f" 👇\nAisi khabrein roz chahiye? Subscribe karo + 🔔 bell dabao!\n\n=== INSTAGRAM REELS ===\n{ig}\n\n"
-        f"=== CHECK BEFORE POSTING ===\n[ ] Watched the whole video  [ ] Facts match the sources  "
+        f"PINNED COMMENT (post it right after publishing, then Pin):\n{question} 👇\n"
+        f"Aisi khabrein roz chahiye? Subscribe karo + 🔔 bell dabao!\n\n{thumb_note}=== INSTAGRAM REELS ===\n{ig}\n\n"
+        f"=== CHECK BEFORE POSTING ===\n{auto}[ ] Watched the whole video  [ ] Facts match the sources  "
         f"[ ] Footage channels approved in creators.yaml\nLength: {total:.0f}s\n", encoding="utf-8")
     write_json(vdir / "upload.json", {"title": title, "description": desc, "tags": kw, "hashtags": tags,
-                                      "category": cat, "duration": total})
+                                      "category": cat, "category_id": "24" if cat == "Entertainment" else "20",
+                                      "duration": total, "pinned_comment": question, "qa": qa})
     write_json(vdir / "moment.json", {"format": "episode" if fmt == "long" else "short",
                                       "creators": meta.get("creators") or [], "concept": script.get("description", "")})

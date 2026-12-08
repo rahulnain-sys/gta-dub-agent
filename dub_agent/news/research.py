@@ -6,6 +6,24 @@ import time
 from ..utils import log, warn
 
 
+def clean_sources(srcs: list[dict]) -> list[dict]:
+    """Drop things that are not sources: YouTube search pages, bare feed/home addresses, duplicates."""
+    import re
+    out, seen = [], set()
+    for s_ in srcs or []:
+        u = str((s_ or {}).get("url") or "").strip()
+        if not u.startswith("http") or u in seen:
+            continue
+        low = u.lower()
+        path = re.sub(r"^https?://[^/]+", "", low).strip("/")
+        if "youtube.com/results" in low or "google.com/search" in low or not path \
+                or re.search(r"/(feeds?|rss)(/|\.xml|\?|$)", low) or re.match(r"^https?://feeds?\.", low):
+            continue
+        seen.add(u)
+        out.append({"title": str(s_.get("title") or u)[:140], "url": u})
+    return out
+
+
 def research(topic: dict, cfg: dict, headlines: list[dict] | None = None) -> dict:
     from google.genai import types
 
@@ -28,6 +46,9 @@ Related headlines we saw today:
 
 Separate CONFIRMED facts (reported by reliable outlets / official statements / on-stream evidence) from CLAIMS
 (rumours, allegations, one-sided statements). Never invent. If something is unclear, say so.
+A YouTube view count is not a news fact: do not write "N views in H hours" or "record" under confirmed unless an
+outlet reports it. A fact you only saw in a headline goes under claimed. Keep every item under 25 words.
+Sources must be article/official page URLs (no YouTube search pages, no RSS feed addresses).
 Return JSON only (no markdown):
 {{"summary": "3-4 sentences", "confirmed": ["fact (outlet)"], "claimed": ["claim (who claims it)"],
   "timeline": [{{"when": "date/time", "what": "event"}}], "numbers": ["key stat"],
@@ -53,10 +74,14 @@ Return JSON only (no markdown):
                         "esports org/tournament pages, and major outlets." if n else
                         "\nNo web search this time: organise ONLY the verified facts and headlines above; anything else "
                         "goes under claimed or open_questions.")
+            # was max_tokens=3000: the sample run averaged 2,870 per call = right at the limit (cut-off lists)
             data, srcs = llm.ask_json(cfg, prompt + known + web_note,
                                       task=cfg.get("anthropic", {}).get("research_task", "fast"), web=n > 0,
-                                      max_searches=max(1, n), key="confirmed", max_tokens=3000,
+                                      max_searches=max(1, n), key="confirmed", max_tokens=6000,
                                       step="research (short)" if short else "research (long)")
+            for k in ("confirmed", "claimed", "numbers", "people", "timeline", "open_questions"):
+                if not isinstance(data.get(k), list):
+                    data[k] = []
             seen, uniq = set(), []
             dsrc = [x for st in topic.get("digest") or [] for x in (st.get("sources") or [])]
             for s_ in list(data.get("sources") or []) + srcs + dsrc:
@@ -64,7 +89,7 @@ Return JSON only (no markdown):
                 if u and u not in seen:
                     seen.add(u)
                     uniq.append(s_)
-            data["sources"] = uniq[:10]
+            data["sources"] = clean_sources(uniq)[:10]
             log(f"   research: {len(data.get('confirmed', []))} confirmed, {len(data.get('claimed', []))} claims, "
                 f"{len(data['sources'])} sources")
             return data
@@ -95,7 +120,7 @@ Return JSON only (no markdown):
                     if u and u not in seen:
                         seen.add(u)
                         uniq.append(s_)
-                data["sources"] = uniq[:10]
+                data["sources"] = clean_sources(uniq)[:10]
                 log(f"   research: {len(data.get('confirmed', []))} confirmed, {len(data.get('claimed', []))} claims, "
                     f"{len(data['sources'])} sources")
                 return data
