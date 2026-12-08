@@ -1,12 +1,48 @@
-"""Narrator script writer: one storyteller voice, beats tied to real scenes, hook first, facts checked."""
+"""Narrator script writer: one storyteller voice, beats tied to real scenes, hook first, facts checked.
+
+What changed (Dec 2026 review):
+- answers that are cut off at the token limit are no longer used as-is: the unfinished last beat is dropped and the
+  ending is rebuilt (three of four sample Shorts ended with half a sentence: "Ab twist. Ek dawa ye hai")
+- Shorts are shorter and tighter (default 38 s), written to one of several FORMATS so the channel does not look templated
+- every beat has a role (hook / setup / proof / twist / take / question) that the editor uses for pacing, sound and graphics
+- view counts are evidence, never the story ("12 ghante mein 1.4 crore views" is not a hook)
+- the voice text (Devanagari) is checked: left-over Latin letters ("रीveal") are fixed before the voice is recorded
+"""
 from __future__ import annotations
+
+import re
 
 from .topics import STYLE
 
-WPS = 2.6  # Hinglish narration words per second (fast YouTube storyteller pace)
+WPS = 2.6  # Hinglish narration words per second (fast YouTube storyteller pace, before news.speech_speed)
+
+_END_OK = ".!?…।\"'”’)"
+_LATIN = re.compile(r"[A-Za-z]{2,}")
+_VIEWS = re.compile(r"\b\d[\d.,]*\s*(k|m|lakh|lac|crore|cr|million|billion|hazaar|hazar)?\+?\s*views?\b", re.I)
+
+ROLES = ("hook", "setup", "proof", "twist", "take", "question")
+
+# name -> (when to use, beat plan). The topic picker suggests one; the writer may switch if another fits better.
+FORMATS = {
+    "story": ("something happened to a person/team: a decision, a win, a fight, a fail",
+              "hook -> setup (what everyone expected) -> proof (what actually happened, with the number/quote) -> "
+              "twist (the detail nobody saw coming) -> take -> question"),
+    "versus": ("two sides: A vs B, old vs new, claim vs reality, India vs global",
+               "hook (name both sides + the stake) -> side A (1 beat) -> side B (1 beat) -> twist (who is actually ahead / "
+               "what flips it) -> take -> question (A ya B?)"),
+    "three_things": ("a trailer, update, patch or reveal with several details",
+                     "hook (the most surprising detail, as a tease) -> detail 1 -> detail 2 -> detail 3 (the best one, "
+                     "this is the twist) -> take -> question. Cards count them: '1', '2', '3'"),
+    "claim_check": ("a rumour, leak or viral claim",
+                    "hook (the claim, as people say it) -> where it came from -> what is actually confirmed -> twist (the "
+                    "part that changes the picture) -> take (our verdict: SACH / SIRF DAWA / ADHA SACH) -> question"),
+    "timeline": ("an escalation over hours or days",
+                 "hook (the end result first) -> then 2-3 dated/timed steps in order (cards show the time) -> twist (where "
+                 "it stands right now) -> take -> question"),
+}
 
 
-def scene_catalog(footage: list[dict], max_per_video: int = 40) -> str:
+def scene_catalog(footage: list[dict], max_per_video: int = 40, min_score: float = 0.0) -> str:
     rows = []
     for vi, it in enumerate(footage):
         if not it.get("scenes"):
@@ -14,9 +50,13 @@ def scene_catalog(footage: list[dict], max_per_video: int = 40) -> str:
         rows.append(f"VIDEO v{vi + 1}: \"{it.get('title', '')[:80]}\" by {it.get('channel', '?')}")
         best = sorted(it["scenes"], key=lambda s: -float(s.get("score", 0)))[:max_per_video]
         for sj, sc in enumerate(sorted(best, key=lambda s: s["start"])):
-            sc["_ref"] = f"v{vi + 1}#{sj + 1}"
+            sc["_ref"] = f"v{vi + 1}#{sj + 1}"          # numbering must match editor._scene_lookup
+            if float(sc.get("score", 0) or 0) < min_score or str(sc.get("category", "")).lower() == "junk":
+                continue                                  # logos / black frames / end screens are not offered at all
+            tags = ("" + (" FACE" if sc.get("face") or sc.get("facecam") else "")
+                    + (" FACECAM" if sc.get("facecam") else ""))
             rows.append(f"  {sc['_ref']} [{sc['start']:.0f}-{sc['end']:.0f}s, {sc['end'] - sc['start']:.0f}s] "
-                        f"{sc.get('category', '')} use={sc.get('score')}: {sc.get('what', '')}")
+                        f"{sc.get('category', '')} use={sc.get('score')}{tags}: {str(sc.get('what', ''))[:160]}")
     return "\n".join(rows) or "(no footage scenes available - use cards)"
 
 
@@ -26,94 +66,228 @@ Write the narration for ONE video and choose the footage for every beat.
 
 WRITING RULES:
 - Voice: one energetic storyteller, natural spoken Hinglish (Roman script, no Devanagari), like a friend telling a
-  crazy story - short sentences, rhythm, suspense, no filler, no robotic news-reader tone, no long pauses.
-- Every beat = 1-3 sentences (8-35 words) + the scene shown during it. Match words to visuals ("dekho yahan...").
+  crazy story - short sentences, rhythm, suspense. No filler, no news-reader tone.
+- ONE story only. No second "alag khabar", no side topics, no list of what other websites wrote.
+- Never name-drop outlets ("GameSpot ne bhi...", "Economic Times ne...") unless the outlet IS the story. Say the fact.
+- Hedge an unconfirmed claim ONCE, in 3 words ("abhi confirm nahi"). Never explain your research process
+  ("trailer ke note ke mutabik", "ye khabar ka apna dawa hai") - that is internal, the viewer must never hear it.
+- VIEW COUNTS ARE NOT A STORY. Never build the hook, title or cover on "X views in Y hours". A view count may
+  appear once, in the middle, as proof that people care. The hook is WHAT HAPPENED.
+- Every beat = 1-2 sentences + the scene shown during it. Match words to visuals ("dekho yahan...").
+- "role" of each beat: hook | setup | proof | twist | take | question.
+    hook     = first beat. Max 8 words. Name + the shock. Must make the viewer need the next sentence.
+    twist    = the one detail nobody expected. Start it with a turn ("Par...", "Ab suno...", "Asli baat ye hai...").
+    take     = OUR OWN one-line read on it: why it matters, who wins, what it means next. An opinion with a reason,
+               clearly ours ("Hamari raay..."/"Seedhi baat..."). This is what makes the video ours - never skip it.
+    question = last beat: a specific either/or question people can answer in one word ("Team A ya Team B?"),
+               then a 3-5 word subscribe nudge. Total max 16 words. No long sign-off.
 - "raw": true on a beat = play that scene's ORIGINAL audio (a streamer's reaction/quote) for max 10 seconds with NO
-  narration (narration ""). Use 0-3 raw beats in a long video, 0-1 in a Short, only when the original sound is the
-  point. Give "raw_seconds" (3-10).
-- "card": optional on-screen text for the beat (a number, a name, "CONFIRMED", "SIRF DAWA", a date) - max 5 words.
-- If no scene fits, set "scene": null and give a "card" text.
+  narration (narration ""). Use 0-3 raw beats in a long video, 0-1 in a Short (2-4 s, right after the hook works
+  best), only when the original sound is the point. Give "raw_seconds" (2-10).
+- "card": on-screen text for the beat (a number, a name, "CONFIRMED", "SIRF DAWA", a date) - max 4 words, and it
+  must ADD something the voice does not say word for word. null when there is nothing worth showing.
+- "emph": 1-3 words from that beat's narration (exact spelling) that should pop on screen: the number, the name,
+  the verdict.
+- Scenes: only use the refs listed. Prefer FACE scenes for the hook and the question (faces stop the scroll). Never
+  use the same scene for two beats in a row. If no scene fits, set "scene": null (the editor picks a strong one).
 - Never say the names of the YouTube channels the clips come from (unless that person IS the story).
-- The LAST beat ends with the comment question AND the subscribe line, e.g.
-  "...comment mein batao, aur aisi khabron ke liye Khabar Yaha Waha Ki ko subscribe karo!"
-- Facts only from the research. No slurs, no insults, neutral on controversies.
+- Facts only from the research. No slurs, no insults, neutral on controversies. If the research does not support a
+  number, leave the number out - never round up, never invent a "record".
 
-COVER (the first 1.5 seconds of a Short work as its thumbnail - this decides the swipe):
-- "cover_text": 3-7 words in caps-style Hinglish/English, the most shocking fact, with the 1-2 key words wrapped in
-  *stars* for yellow highlight, e.g. "SPEED NE BOLA NO... *17 GHANTE* BAAD", "*₹25 LAKH* MAHINA?", "BIGG BOSS MEIN *SCOUT*?!"
-- "cover_tag": 1-2 words badge: BREAKING / VIRAL / EXPOSED / RESULT / CONFIRMED / LEAK / DRAMA
+COVER (the first second of a Short is its thumbnail - this decides the swipe):
+- "cover_text": 3-6 words in caps-style Hinglish/English = the stake or the shock, NOT a view count, with the 1-2 key
+  words wrapped in *stars* for the highlight, e.g. "SPEED NE BOLA NO... *17 GHANTE* BAAD", "*₹25 LAKH* MAHINA?",
+  "BIGG BOSS MEIN *SCOUT*?!"
+- "cover_tag": 1-2 words badge: BREAKING / VIRAL / EXPOSED / RESULT / CONFIRMED / LEAK / DRAMA / FACT CHECK
+- "cover_scene": the ref of the single best frame for the thumbnail (a clear face or the most striking image).
 
 Return JSON only (no description/tags/Devanagari - a second step writes those):
-{"title": "...", "thumbnail_text": "2-4 words", "cover_text": "...", "cover_tag": "VIRAL",
-  "beats": [{"chapter": "Chapter name (long only)", "narration": "...", "scene": "v1#3", "raw": false, "raw_seconds": 0, "card": null}]}
+{"title": "...", "format": "story", "thumbnail_text": "2-4 words", "cover_text": "...", "cover_tag": "VIRAL",
+ "cover_scene": "v1#3", "comment_question": "the either/or question in Hinglish, max 10 words",
+ "beats": [{"role": "hook", "chapter": "Chapter name (long only)", "narration": "...", "scene": "v1#3", "raw": false,
+            "raw_seconds": 0, "card": null, "emph": ["..."]}]}
 """
 
 
 FINISHER = """You prepare a finished Hindi/Hinglish news video script for voicing and upload. Do NOT change the story.
 1) "speak": for EVERY narration line, the SAME words in Devanagari exactly as a Hindi speaker says them, so the
-   voice engine pronounces them right. English words phonetically in Devanagari (gaming -> गेमिंग, GTA 6 -> जीटीए सिक्स,
-   streamer -> स्ट्रीमर), numbers as spoken words (52 -> बावन, 149 -> एक सौ उनचास, 1 crore -> एक करोड़), names phonetically.
-2) "description": the full story retold in 3-4 short English paragraphs with the real names, numbers, dates and quotes
-   from the facts (this is what search reads), then one question line for comments. Mark unconfirmed claims as claims.
-3) "tags": 12-15 specific search phrases people type (names + game/show + event), no generic words.
-4) "hashtags": 3-5 hashtags.
-Return JSON only: {"speak": ["...one per line, same order and count..."], "description": "...", "tags": ["..."], "hashtags": ["#..."]}"""
+   voice engine pronounces them right. EVERY word in Devanagari - no Latin letters at all, not even inside a word
+   (reveal -> रिवील, gaming -> गेमिंग, GTA 6 -> जीटीए सिक्स, streamer -> स्ट्रीमर, EA -> ईए, OTT -> ओटीटी).
+   Numbers as spoken words (52 -> बावन, 149 -> एक सौ उनचास, 1 crore -> एक करोड़, 14.4 million -> चौदह दशमलव चार मिलियन).
+   Add commas where a speaker breathes; put "..." before a twist word for a tiny pause.
+   Return it as a list of objects {"i": <line number>, "t": "<Devanagari>"} - one for every line number.
+2) "description": written for viewers and for search, NOT a research log.
+   Line 1 (max 140 characters): the story in one punchy Hinglish sentence with the main names.
+   Then 2 short English paragraphs with the real names, numbers and dates from the facts. Unconfirmed things get the
+   single word "Claim:" in front. Never write about what you could or could not check, never mention "headlines",
+   "search results", "sources reviewed" or "our research".
+3) "comment_question": one either/or question in Hinglish (max 12 words) for the pinned comment.
+4) "tags": 12-15 specific search phrases people type (names + game/show + event), no generic words, no channel name.
+5) "hashtags": 3-5 hashtags, most specific first (names, the game/show). No #gta6 unless the story is about GTA 6.
+Return JSON only: {"speak": [{"i": 1, "t": "..."}], "description": "...", "comment_question": "...",
+"tags": ["..."], "hashtags": ["#..."]}"""
+
+
+def _speak_list(sp, n: int) -> list[str] | None:
+    """Accept [{"i": 1, "t": ".."}] (new, robust) or a plain list of n strings (old). None if it can't be lined up."""
+    if not isinstance(sp, list) or not sp:
+        return None
+    if all(isinstance(x, dict) for x in sp):
+        out = [""] * n
+        for x in sp:
+            try:
+                i = int(x.get("i")) - 1
+            except (TypeError, ValueError):
+                continue
+            if 0 <= i < n:
+                out[i] = str(x.get("t") or x.get("text") or "").strip()
+        return out
+    if len(sp) == n:
+        return [str(x or "").strip() for x in sp]
+    return None
+
+
+def _fix_latin(beats: list[dict], cfg: dict) -> None:
+    """Voice text must be pure Devanagari: 'रीveal' makes the Hindi voice stumble. One small call fixes the leftovers."""
+    from .. import llm
+    from ..utils import warn
+    bad = [k for k, b in enumerate(beats) if b.get("speak") and _LATIN.search(b["speak"])]
+    if not bad:
+        return
+    prompt = ("These Hindi voice lines still contain Latin letters. Rewrite each one fully in Devanagari exactly as it is "
+              "spoken (English words phonetically, numbers as words). Change nothing else.\n"
+              + "\n".join(f"{n + 1}. {beats[k]['speak']}" for n, k in enumerate(bad))
+              + '\nReturn JSON only: {"speak": [{"i": 1, "t": "..."}]}')
+    try:
+        r, _ = llm.ask_json(cfg, prompt, task="fast", key="speak", max_tokens=2500, step="finish (Haiku)")
+        fixed = _speak_list(r.get("speak"), len(bad)) or []
+    except Exception as e:  # noqa: BLE001
+        warn(f"   could not clean Latin letters from the voice text ({str(e)[:60]})")
+        return
+    for n, k in enumerate(bad):
+        if n < len(fixed) and fixed[n] and not _LATIN.search(fixed[n]):
+            beats[k]["speak"] = fixed[n]
+    left = sum(1 for k in bad if _LATIN.search(beats[k]["speak"]))
+    if left:
+        warn(f"   {left} voice line(s) still contain Latin letters - check the pronunciation of this video")
 
 
 def finish_script(data: dict, facts: dict, cfg: dict) -> dict:
     """Cheap step (Haiku): Devanagari voice text for every line + description + tags + hashtags."""
     from .. import llm
+    from ..utils import warn
     lines = [b["narration"] for b in data["beats"]]
     prompt = ("TITLE: " + str(data.get("title", "")) + "\nFACTS: " + str(facts.get("summary", "")) + " | "
               + "; ".join(facts.get("confirmed", [])[:10]) + " | claims: " + "; ".join(facts.get("claimed", [])[:5])
-              + "\nSOURCES: " + ", ".join(s_.get("url", "") for s_ in facts.get("sources", [])[:6])
               + "\nNARRATION LINES (" + str(len(lines)) + "):\n" + "\n".join(f"{k + 1}. {ln}" for k, ln in enumerate(lines)))
     try:
-        r, _ = llm.ask_json(cfg, prompt, task="fast", key="speak", max_tokens=5000, system=FINISHER, step="finish (Haiku)")
+        r, _ = llm.ask_json(cfg, prompt, task="fast", key="speak", max_tokens=7000, system=FINISHER, step="finish (Haiku)")
     except Exception as e:  # noqa: BLE001
-        from ..utils import warn
         warn(f"   finishing step failed ({str(e)[:80]}) - voice will read the Roman text")
         return data
-    sp = r.get("speak") or []
-    if isinstance(sp, list) and len(sp) == len(lines):
+    sp = _speak_list(r.get("speak"), len(lines))
+    if sp:
+        missing = 0
         for b, s_ in zip(data["beats"], sp):
             if b["narration"] and not b.get("speak"):
-                b["speak"] = str(s_ or "").strip()
+                b["speak"] = s_
+                missing += 0 if s_ else 1
+        if missing:
+            warn(f"   {missing} line(s) got no Devanagari voice text - the voice reads those in Roman")
+        _fix_latin(data["beats"], cfg)
     else:
-        from ..utils import warn
-        warn(f"   Devanagari lines didn't line up ({len(sp)} vs {len(lines)}) - voice reads the Roman text")
-    for k in ("description", "tags", "hashtags"):
+        warn("   Devanagari lines didn't line up - voice reads the Roman text")
+    for k in ("description", "tags", "hashtags", "comment_question"):
         if r.get(k):
             data[k] = r[k]
     return data
 
 
+def _finished(text: str) -> bool:
+    t = (text or "").strip()
+    return bool(t) and t[-1] in _END_OK
+
+
+def clean_beats(raw_beats: list, truncated: bool = False) -> tuple[list[dict], bool]:
+    """Normalise the model's beats. Returns (beats, dropped_unfinished_tail).
+
+    The LAST beat is dropped when the answer was cut off at the token limit, or when it plainly stops
+    mid-sentence (no closing punctuation)."""
+    beats = []
+    for b in raw_beats or []:
+        if not isinstance(b, dict):
+            continue
+        narr = re.sub(r"\s+", " ", str(b.get("narration") or "")).strip()
+        raw = bool(b.get("raw"))
+        if not narr and not raw:
+            continue
+        role = str(b.get("role") or "").strip().lower()
+        try:
+            rs = min(10.0, max(2.0, float(b.get("raw_seconds") or 4))) if raw else 0
+        except (TypeError, ValueError):
+            rs = 4.0 if raw else 0
+        card = b.get("card")
+        card = re.sub(r"\s+", " ", str(card)).strip()[:40] if card not in (None, "", "null") else None
+        emph = [str(w).strip() for w in (b.get("emph") or []) if str(w).strip()][:3] if isinstance(b.get("emph"), list) else []
+        beats.append({"role": role if role in ROLES else "", "chapter": b.get("chapter") or "", "narration": narr,
+                      "speak": str(b.get("speak") or "").strip(), "scene": b.get("scene") or None,
+                      "raw": raw, "raw_seconds": rs, "card": card, "emph": emph})
+    dropped = False
+    while beats and not beats[-1]["raw"]:
+        if truncated or not _finished(beats[-1]["narration"]):
+            beats.pop()
+            dropped = True
+            truncated = False          # only the very last beat is suspect because of the token limit
+            continue
+        break
+    if beats:
+        if not beats[0]["role"]:
+            beats[0]["role"] = "hook"
+        for b in beats[1:]:
+            if b["role"] == "hook":
+                b["role"] = "setup"
+    return beats, dropped
+
+
+def _has_cta(beats: list[dict]) -> bool:
+    tail = " ".join(b["narration"].lower() for b in beats[-2:])
+    return "subscribe" in tail or "follow" in tail
+
+
+def _length_brief(fmt: str, topic: dict, cfg: dict, minutes: float) -> tuple[str, int]:
+    n = cfg.get("news", {})
+    if fmt == "short":
+        secs = float(n.get("short_seconds", 38))
+        lo, hi = max(20.0, secs - 8), secs + 8
+        f = str(topic.get("format") or "story").lower()
+        plan = FORMATS.get(f, FORMATS["story"])[1]
+        others = "\n".join(f"    {k}: {v[0]}" for k, v in FORMATS.items())
+        return (f"A YouTube SHORT of {lo:.0f}-{hi:.0f} seconds = {int(lo * WPS)}-{int(hi * WPS)} spoken words IN TOTAL. "
+                f"Not longer: every extra second costs viewers. 5-7 beats, max 22 words per beat (hook max 8).\n"
+                f"FORMAT suggested by the editor: \"{f}\" = {plan}.\n"
+                f"  Switch to another format only if it clearly fits better (say which in \"format\"):\n{others}\n"
+                "The hook's scene must be the strongest visual (a face / the creator's stream / the in-game moment), "
+                "never a logo, a dark frame or a title card. The last line should hand back to the first line's "
+                "idea so the Short loops naturally."), 8000      # a cap, not a cost: 2500 cut off every sample script
+    length = (f"A LONG video of about {minutes:.0f} minutes = about {int(minutes * 60 * WPS)} spoken words in total, "
+              "in 4-7 chapters. The first 30-50 seconds are a COLD OPEN that teases the most shocking part and "
+              "promises the payoff ('...par asli kahani isse kahin badi hai'). Then the story in order "
+              "(background -> what happened -> reactions -> what's confirmed vs only claimed -> what next). "
+              "Remind viewers to subscribe once in the middle and at the end. Roles: use hook for the first beat, "
+              "twist/take where they fit, question for the last; leave role \"\" elsewhere.")
+    if topic.get("stories"):
+        length += ("\nThis is a NEWS ROUNDUP: one chapter per story below (biggest first), each 60-120 s with its own "
+                   "mini hook, what happened, and why it matters; quick cold open teasing the top 3:\n" +
+                   "\n".join(f"  - {st.get('headline', '')}" for st in topic["stories"]))
+    return length, 16000
+
 
 def write_script(topic: dict, facts: dict, footage: list[dict], fmt: str, cfg: dict, minutes: float = 10,
                  extra: str = "") -> dict:
+    from .. import llm
+    from ..utils import log, warn
     n = cfg.get("news", {})
-    if fmt == "short":
-        secs = float(n.get("short_seconds", 50))
-        length = (f"A YouTube SHORT of {secs - 8:.0f}-{secs + 8:.0f} seconds = {int((secs - 8) * WPS)}-{int((secs + 8) * WPS)} "
-                  "spoken words in total (NOT less - a 25-second Short is too thin). Story arc in 5-8 beats:\n"
-                  "  1) HOOK (max 2 s, max 8 words) naming the person/thing + the shock\n"
-                  "  2) SETUP: what was expected / what they said before\n"
-                  "  3) PROOF: what actually happened, with the number/time/quote (show it on screen)\n"
-                  "  4) TWIST: the detail nobody expected\n"
-                  "  5) QUESTION to the viewer + subscribe line.\n"
-                  "Beat 1's scene must be the strongest visual (the creator's face/stream or the in-game moment), "
-                  "never a logo, a dark frame or a generic trailer shot. Use \"card\" for time jumps and numbers "
-                  "the viewer should see (e.g. \"17 HOURS LATER\", \"₹25 LAKH/MONTH?\").")
-    else:
-        length = (f"A LONG video of about {minutes:.0f} minutes = about {int(minutes * 60 * WPS)} spoken words in total, "
-                  "in 4-7 chapters. The first 30-50 seconds are a COLD OPEN that teases the most shocking part and "
-                  "promises the payoff ('...par asli kahani isse kahin badi hai'). Then the story in order "
-                  "(background -> what happened -> reactions -> what's confirmed vs only claimed -> what next). "
-                  "Remind viewers to subscribe once in the middle and at the end.")
-        if topic.get("stories"):
-            length += ("\nThis is a NEWS ROUNDUP: one chapter per story below (biggest first), each 60-120 s with its own "
-                       "mini hook, what happened, and why it matters; quick cold open teasing the top 3:\n" +
-                       "\n".join(f"  - {st.get('headline', '')}" for st in topic["stories"]))
+    length, max_tokens = _length_brief(fmt, topic, cfg, minutes)
     gaming_rule = ("This is a GAMING video: every visual must be gaming footage (streams, gameplay, esports, official "
                    "game trailers, creator vlogs). No movie/celebrity footage." if topic.get("category") == "gaming" else
                    "This is an ENTERTAINMENT video (movies/series/reality shows/stars/music).")
@@ -124,6 +298,7 @@ def write_script(topic: dict, facts: dict, footage: list[dict], fmt: str, cfg: d
                                                      for t in facts.get("timeline", [])[:12]),
                            "NUMBERS: " + "; ".join(facts.get("numbers", [])[:8]),
                            "PEOPLE: " + "; ".join(facts.get("people", [])[:10])])
+    min_score = float(n.get("min_scene_score", 5))
     prompt = (extra + "\n" if extra else "") + f"""TOPIC: {topic.get('title')}
 ANGLE: {topic.get('angle', '')}
 HOOK IDEA: {topic.get('hook', '')}
@@ -131,30 +306,32 @@ COVER IDEA: {topic.get('opening_shot', '')}
 {length}
 {gaming_rule}
 
-VERIFIED RESEARCH (use only these facts; label claims as claims - "dawa kiya gaya", "abhi confirm nahi hai"):
+VERIFIED RESEARCH (use only these facts; label claims as claims - "dawa hai", "abhi confirm nahi"):
 {facts_txt}
 
 FOOTAGE SCENES you can show (pick the scene that matches what the narration says at that moment):
-{scene_catalog(footage, 14 if fmt == "short" else 40)}
+{scene_catalog(footage, 14 if fmt == "short" else 40, min_score)}
 """
-    from .. import llm
     task = str(cfg.get("anthropic", {}).get("short_script_task", "write")) if fmt == "short" else "write"
-    data, _ = llm.ask_json(cfg, prompt, task=task, key="beats", max_tokens=2500 if fmt == "short" else 9000,
-                           system=WRITER_RULES + "\n" + STYLE, step=f"script ({fmt})")
-    beats = []
-    for b in data.get("beats") or []:
-        narr = str(b.get("narration") or "").strip()
-        raw = bool(b.get("raw"))
-        if not narr and not raw:
-            continue
-        beats.append({"chapter": b.get("chapter") or "", "narration": narr,
-                      "speak": str(b.get("speak") or "").strip(), "scene": b.get("scene"),
-                      "raw": raw, "raw_seconds": min(10.0, max(2.0, float(b.get("raw_seconds") or 6))) if raw else 0,
-                      "card": b.get("card")})
+    info: dict = {}
+    data, _ = llm.ask_json(cfg, prompt, task=task, key="beats", max_tokens=max_tokens,
+                           system=WRITER_RULES + "\n" + STYLE, step=f"script ({fmt})", info=info)
+    beats, dropped = clean_beats(data.get("beats"), bool(info.get("truncated")))
+    if dropped:
+        warn("   the script's last line was unfinished - removed it and rebuilt the ending")
     cta = n.get("cta", {})
-    if beats and "subscribe" not in " ".join(b["narration"].lower() for b in beats[-2:]):
-        beats.append({"chapter": beats[-1]["chapter"], "narration": cta.get("roman", ""), "speak": cta.get("speak", ""),
-                      "scene": beats[-1]["scene"], "raw": False, "raw_seconds": 0, "card": None})
+    if beats and (dropped or not _has_cta(beats)):
+        q = str(data.get("comment_question") or "").strip()
+        q = q if (q and _finished(q)) else str(cta.get("question_roman") or "Aapki kya raay hai?")
+        tail = (q + " " + str(cta.get("roman", "")).strip()).strip()
+        # the question has no Devanagari yet -> let the finishing step write it (speak "") unless it is the stock CTA
+        speak = "" if q != str(cta.get("question_roman") or "Aapki kya raay hai?") else \
+            (str(cta.get("question_speak") or "आपकी क्या राय है?") + " " + str(cta.get("speak", "")).strip()).strip()
+        prev = next((b["scene"] for b in beats if b["role"] == "hook" and b["scene"]), beats[-1]["scene"])
+        beats.append({"role": "question", "chapter": beats[-1]["chapter"], "narration": tail, "speak": speak,
+                      "scene": prev, "raw": False, "raw_seconds": 0, "card": None, "emph": []})
+    if beats and beats[-1]["role"] != "question" and not beats[-1]["raw"]:
+        beats[-1]["role"] = "question"
     data["beats"] = beats
     if beats:
         data = finish_script(data, facts, cfg)
@@ -164,54 +341,91 @@ FOOTAGE SCENES you can show (pick the scene that matches what the narration says
     data.setdefault("cover_tag", "VIRAL")
     data.setdefault("description", topic.get("angle", ""))
     data.setdefault("hashtags", [])
+    data["format"] = str(data.get("format") or topic.get("format") or "story").lower()
     data["tags"] = [str(t).strip().lstrip("#") for t in (data.get("tags") or []) if str(t).strip()][:15]
     data["category"] = topic.get("category", "gaming")
+    if fmt == "short":
+        log(f"   script: {len(beats)} beats, format '{data['format']}', roles: "
+            + " > ".join(b["role"] or "-" for b in beats))
     return data
+
+
+def trim_to(script: dict, max_seconds: float, wps: float) -> dict:
+    """Too long even after a rewrite: drop middle beats (never the hook, the twist, our take or the question)."""
+    beats = script.get("beats") or []
+
+    def secs():
+        return sum(len(b["narration"].split()) for b in beats) / wps + sum(float(b.get("raw_seconds") or 0) for b in beats)
+
+    order = ["", "setup", "proof"]            # what goes first
+    while secs() > max_seconds and len(beats) > 4:
+        cand = [k for k, b in enumerate(beats) if 0 < k < len(beats) - 1 and b["role"] in order and not b["raw"]]
+        if not cand:
+            break
+        k = max(cand, key=lambda k: (order.index(beats[k]["role"]) == 0, k))   # un-roled first, then the latest setup/proof
+        beats.pop(k)
+    script["beats"] = beats
+    return script
+
+
+def view_count_angle(script: dict) -> bool:
+    """True when the packaging is built on a view count ("14 Million Views in 12 Hours")."""
+    first = (script.get("beats") or [{}])[0].get("narration", "")
+    return any(_VIEWS.search(str(x or "")) for x in (script.get("title"), script.get("cover_text"), first))
 
 
 CRITIC = """You are the toughest packaging editor of a viral Hindi gaming/entertainment Shorts channel.
 Judge this Short's packaging. A viewer decides in 1 second from the COVER and the first spoken line, and in search
-from the TITLE. Score 1-10 each: title, cover_text, hook. Rules: real name or number in the first 3 words, curiosity
-gap, max 70 characters for the title, max 7 words for the cover (key words in *stars*), hook max 8 spoken words
-that make you NEED the next sentence, no lies beyond the facts, gaming titles end with 🎮, entertainment with 🎬.
-If any score is below 8, rewrite that part (keep facts identical). The hook rewrite must come with "hook_speak":
-the same words in Devanagari as spoken (numbers as words).
-Return JSON only: {"scores": {"title": 0, "cover_text": 0, "hook": 0}, "title": "...", "cover_text": "...",
-"cover_tag": "...", "hook": "...", "hook_speak": "...", "why": "one line"}"""
+from the TITLE. Score 1-10 each: title, cover_text, hook.
+Rules: a real name in the first 3 words; a curiosity gap about WHAT HAPPENED (who did what / who won / what changed);
+max 60 characters for the title; max 6 words for the cover (key words in *stars*); hook max 8 spoken words that make
+you NEED the next sentence; nothing beyond the facts; gaming titles end with 🎮, entertainment with 🎬.
+A title, cover or hook built on a VIEW COUNT ("14 Million Views in 12 Hours", "72 Lakh Views") scores 3 at most:
+rewrite it around the event itself, using only the facts given.
+If any score is below 8, rewrite that part (keep facts identical). A hook rewrite must come with "hook_speak": the
+same words in Devanagari as spoken (numbers as words, no Latin letters).
+Return compact JSON only: {"scores": {"title": 0, "cover_text": 0, "hook": 0}, "title": "...", "cover_text": "...",
+"cover_tag": "...", "hook": "...", "hook_speak": "...", "why": "max 12 words"}"""
 
 
-def review_packaging(script: dict, topic: dict, cfg: dict) -> dict:
+def review_packaging(script: dict, topic: dict, cfg: dict, facts: dict | None = None) -> dict:
     """One small call: sharpen title / cover / hook before the voice is recorded."""
     from .. import llm
+    from ..utils import log, warn
     if not cfg.get("news", {}).get("packaging_review", True) or not script.get("beats"):
         return script
     first = script["beats"][0]
-    prompt = (f"FACTS ANGLE: {topic.get('angle', '')}\nTITLE: {script.get('title', '')}\nCOVER: {script.get('cover_text', '')}"
+    facts = facts or {}
+    prompt = (f"STORY: {topic.get('angle', '')}\nFACTS: {'; '.join((facts.get('confirmed') or [])[:6])}"
+              f"\nTITLE: {script.get('title', '')}\nCOVER: {script.get('cover_text', '')}"
               f"\nCOVER TAG: {script.get('cover_tag', '')}\nHOOK (first spoken line): {first.get('narration', '')}\n"
-              f"SECOND LINE: {script['beats'][1]['narration'] if len(script['beats']) > 1 else ''}\nCATEGORY: {topic.get('category')}")
+              f"SECOND LINE: {script['beats'][1]['narration'] if len(script['beats']) > 1 else ''}\nCATEGORY: {topic.get('category')}"
+              + ("\nNOTE: this packaging is built on a view count - rewrite title, cover and hook around what happened."
+                 if view_count_angle(script) else ""))
     try:
+        # was max_tokens=600: the Devanagari hook alone overflowed it, the JSON was cut and the review was skipped
+        # on every single Short
         r, _ = llm.ask_json(cfg, prompt, task=str(cfg.get("anthropic", {}).get("review_task", "fast")), key="scores",
-                            max_tokens=600, system=CRITIC, step="packaging review")
+                            max_tokens=2000, system=CRITIC, step="packaging review")
     except Exception as e:  # noqa: BLE001
-        from ..utils import warn
         warn(f"   packaging review skipped ({str(e)[:80]})")
         return script
     sc = r.get("scores") or {}
-    from ..utils import log
     log(f"   packaging review: title {sc.get('title')}/10, cover {sc.get('cover_text')}/10, hook {sc.get('hook')}/10"
         + (f" - {str(r.get('why', ''))[:80]}" if r.get("why") else ""))
+
     def low(k):
         try:
             return float(sc.get(k, 10)) < 8
         except (TypeError, ValueError):
             return False
-    if low("title") and r.get("title"):
+    if low("title") and 8 <= len(str(r.get("title") or "").strip()) <= 100:
         script["title"] = str(r["title"]).strip()
     if low("cover_text") and r.get("cover_text"):
         script["cover_text"] = str(r["cover_text"]).strip()
         script["cover_tag"] = str(r.get("cover_tag") or script.get("cover_tag", "")).strip()
-    if low("hook") and r.get("hook") and r.get("hook_speak"):
-        first["narration"] = str(r["hook"]).strip()
-        first["speak"] = str(r["hook_speak"]).strip()
+    hook, hs = str(r.get("hook") or "").strip(), str(r.get("hook_speak") or "").strip()
+    if low("hook") and hook and hs and _finished(hook) and not _LATIN.search(hs):
+        first["narration"], first["speak"] = hook, hs
     script["packaging_scores"] = sc
     return script

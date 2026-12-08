@@ -90,11 +90,48 @@ DEFAULTS: dict = {
     "news": {                         # python -m dub_agent make  (news & entertainment videos)
         "focus": "auto",              # auto = mostly gaming/esports + the biggest entertainment news | gaming | entertainment
         "shorts_per_run": 4,          # python -m dub_agent shorts
-        "cta": {"roman": "Aisi hi khabron ke liye Khabar Yaha Waha Ki ko subscribe karo!",
-                "speak": "ऐसी ही ख़बरों के लिए ख़बर यहाँ वहाँ की को सब्सक्राइब करो!"},
+        # spoken sign-off, used only when the script has none. Keep it SHORT: the last 3 seconds decide whether the
+        # Short is watched to the end (the old 10-word line was dead air that viewers swiped away from)
+        "cta": {"roman": "Roz ki khabar ke liye subscribe karo!",
+                "speak": "रोज़ की ख़बर के लिए सब्सक्राइब करो!",
+                "question_roman": "Aapki kya raay hai?", "question_speak": "आपकी क्या राय है?"},
         "channel_name": "Khabar Yaha Waha Ki",
-        "cover_seconds": 1.6,         # animated cover at the start of every Short
-        "endcard_seconds": 2.8,       # animated SUBSCRIBE end card
+        "cover_seconds": 1.3,         # cover headline at the start of every Short (on screen from frame 0)
+        "endcard_seconds": 2.8,       # LONG videos only: animated SUBSCRIBE end card (Shorts end on moving footage)
+        "channel_tagline": "Roz ki gaming + entertainment khabar",
+        # ---- Shorts look & pacing (Dec 2026 rebuild) ----
+        "short_max_seconds": 50,      # a script longer than this is rewritten / trimmed
+        "short_speech_speed": 1.06,   # narration tempo for Shorts (pitch is kept)
+        "short_max_shot_seconds": 3.0,  # a new shot / new framing at least this often
+        "short_tts_chunk_chars": 1000,  # a 38 s script fits in ONE voice take = one consistent delivery
+        "short_tail_seconds": 0.3,    # silence after the last word (short = loops cleanly)
+        "min_scene_score": 5,         # footage scenes below this are never chosen automatically
+        "crop_black_bars": True,      # remove black bars baked into trailers
+        "stack_facecam": True,        # face on top / game below, only when a facecam box was really detected
+        "motion": True,               # slow zoom / punch-in on every shot
+        "grade": True,                # light contrast + saturation + sharpening
+        "progress_bar": True,         # thin line that fills up along the top
+        "short_header": "chip",       # chip = small tag + 2-4 word label at the top | off
+        "caption_upper": True,
+        "short_caption_size": 100,
+        "short_caption_bottom": 590,  # px from the bottom (keeps clear of the Shorts title/buttons)
+        "short_caption_words": 2,
+        "caption_font": "",           # "" = captions.font. e.g. "Montserrat ExtraBold" (put the .ttf in captions.fonts_dir)
+        "cover_font": "",             # "" = caption font. "Anton" (free, Google Fonts) looks like the big news channels
+        "accent": "#FFE600",          # spoken word / cards / progress bar
+        "accent2": "#3CFFB4",         # numbers and key words
+        "brand_color": "#E61A1A",     # tag badge + subscribe pill
+        "twist_pause": 0.28,          # seconds of silence (with a riser) right before the twist line; 0 = off
+        "twist_flash": True,
+        "take_label": "HAMARI RAAY",  # label shown on the "our take" line; "" = off
+        "end_question": True,         # comment question on screen during the last line
+        "end_subscribe": True,        # subscribe pill during the last line
+        "logo_watermark": True,       # small logo top-left for the whole Short (assets/brand/logo.png)
+        "sfx_volume": 0.2,            # built-in whoosh / pop / riser / impact; 0 = off (assets/sfx/<name>.mp3 overrides)
+        "word_sync": "auto",          # auto = exact word timing when faster-whisper is installed | off
+        "whisper_model": "small",
+        "narrator_style_short": "",   # "" = built-in direction (hook fast, drop before the twist, rising question)
+        "narrator_voices_by_category": {},   # e.g. {"entertainment": {"gemini": "Laomedeia"}} for a second anchor
         "watch_channels": {},         # {} = built-in list (creators, esports orgs, reality shows); see README
         "channel_handle": "@KhabarYahaWahaKi",        # our channel: its real views teach the topic picker
         "benchmark_channels": ["@FlagrantGamingHindi"],  # channels whose winning titles we learn from
@@ -107,11 +144,11 @@ DEFAULTS: dict = {
         "shorts_per_day": 4,
         "long_enabled": False,        # long videos off until you pass --long (a too-short "long" video hurts the channel)
         "long_min_seconds": 360,      # a long video under 6 min is not made
-        "extra_hashtags_gaming": ["#gta6", "#gamingnews", "#shorts"],
+        "extra_hashtags_gaming": ["#gamingnews", "#shorts"],   # "#gta6" is added only when the story is about GTA
         "extra_hashtags_entertainment": ["#bollywood", "#entertainmentnews", "#shorts"],
         "channel_footer": "Khabar Yaha Waha Ki — roz ki gaming khabar, Hindi mein. Subscribe karo!\nInstagram: @KhabarYahaWahaKi",
         "long_minutes": 10,
-        "short_seconds": 50,
+        "short_seconds": 38,          # target length of a Short (was 50; one sample came out at 77 s)
         "videos_per_long": 3,         # footage videos searched per long video
         "videos_per_short": 2,
         "footage_height": 1080,       # sharper Shorts (a 9:16 crop of 720p looks blurry)
@@ -124,7 +161,7 @@ DEFAULTS: dict = {
         "voice_engine": "",           # empty = voice.engine (gemini); fallback chain still applies
         "narrator_voices": {"gemini": "Sadachbia", "edge": "en-IN-PrabhatNeural|+0Hz", "edge_hindi": "hi-IN-MadhurNeural|+0Hz", "sarvam": "shubh"},
         "narrator_gender": "male",
-        "narrator_style": "energetic Hindi YouTube storyteller, steady natural pace, excited and clear, no long pauses",
+        "narrator_style": "energetic Hindi YouTube storyteller, steady natural pace, excited and clear, no long pauses",  # long videos
         "speech_speed": 1.0,          # 1.0 = as recorded, 1.05 = 5% faster; long pauses are squeezed out automatically
         "tts_chunk_chars": 900,
         "max_shot_seconds": 5.0,      # new shot at least this often (keeps retention high)
@@ -240,6 +277,7 @@ DEFAULTS: dict = {
         "language": "hi",
         "made_for_kids": False,
         "set_thumbnail": True,
+        "thumbnail_retry_seconds": [0, 30, 60, 120],   # YouTube rejects a thumbnail while it is still processing
         "channel_name": "",
         "extra_hashtags": ["#GTA6", "#GTAVI", "#gta6funny", "#hindicomedy", "#shorts"],
         "disclose_ai_voices": True,

@@ -52,18 +52,27 @@ def discover_trending(cfg: dict, focus: str = "auto", terms: list[str] | None = 
     def one(gq):
         g, q = gq
         out = []
-        for sp, hours in ((SP_TODAY_BY_VIEWS, 12.0), (SP_WEEK_BY_VIEWS, 72.0)):
+        # The two searches only tell us "uploaded today" / "uploaded this week". The 12 h / 72 h below are a GUESS
+        # used for ranking; they used to be passed on as a fact and one Short opened with "sirf 12 ghante mein
+        # 1.4 crore views" for a video whose real age nobody had checked. hours_exact=False keeps them out of scripts.
+        for sp, guess, label in ((SP_TODAY_BY_VIEWS, 12.0, "today"), (SP_WEEK_BY_VIEWS, 72.0, "this week")):
             url = "https://www.youtube.com/results?search_query=" + urllib.parse.quote_plus(q) + "&sp=" + sp
             found = _flat(url, per)
-            if sp == SP_TODAY_BY_VIEWS and len(found) >= 3:
-                pass                                  # enough fresh results - skip the weekly search
             for e in found:
                 v = int(e.get("view_count") or 0)
                 if v < int(n.get("discovery_min_views", 20000)):
                     continue
+                ts = e.get("timestamp") or e.get("release_timestamp")
+                try:
+                    real = max(1.0, (time.time() - float(ts)) / 3600) if ts else None
+                except (TypeError, ValueError):
+                    real = None
+                hours = real or guess
                 out.append({"title": e.get("title") or "", "source": f"YouTube search '{q}'", "group": g,
                             "url": f"https://www.youtube.com/watch?v={e['id']}", "views": v, "hours": hours,
+                            "hours_exact": bool(real), "age_label": label,
                             "channel": e.get("channel") or e.get("uploader") or "", "channel_id": e.get("channel_id") or "",
+                            "channel_url": e.get("channel_url") or e.get("uploader_url") or "",
                             "is_short": "/shorts/" in str(e.get("url") or ""), "hype": v / hours ** 0.8,
                             "duration": e.get("duration")})
             if sp == SP_TODAY_BY_VIEWS and len(found) >= 3:

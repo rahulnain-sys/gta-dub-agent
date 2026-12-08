@@ -108,3 +108,31 @@ news:
   focus: auto                        # auto = gaming/esports + biggest entertainment | gaming | entertainment
   shorts_per_run: 4                  # python -m dub_agent shorts
   long_minutes: 10                   # python -m dub_agent long
+
+  # ---- Shorts (Dec 2026 rebuild). Every line below is optional: delete it and the default in config.py applies. ----
+  short_seconds: 38                  # target length. Shorter + watched to the end beats longer + swiped away
+  short_max_seconds: 50              # longer scripts are rewritten, then trimmed
+  short_speech_speed: 1.06           # narration tempo (pitch stays the same)
+  short_max_shot_seconds: 3.0        # new shot / new framing at least this often
+  cover_seconds: 1.3                 # headline on screen from the very first frame
+  min_scene_score: 5                 # weaker footage scenes are never picked automatically
+  crop_black_bars: true              # remove the black bars baked into trailers
+  stack_facecam: true                # streamer face on top + game below, only when a facecam was really found
+  motion: true                       # slow zoom / punch-in on every shot
+  progress_bar: true                 # thin line along the top that fills up
+  short_header: chip                 # chip | off
+  twist_pause: 0.28                  # silence + riser right before the twist line (0 = off)
+  take_label: "HAMARI RAAY"          # label on the "our take" line ("" = off)
+  end_question: true                 # comment question on screen during the last line
+  end_subscribe: true                # subscribe pill during the last line
+  logo_watermark: true               # small logo top-left (file: assets/brand/logo.png)
+  sfx_volume: 0.2                    # built-in whoosh / pop / riser / impact (0 = off)
+  word_sync: auto                    # exact caption timing when faster-whisper is installed (pip install faster-whisper)
+  whisper_model: small
+  cover_font: ""                     # e.g. "Anton" - put Anton-Regular.ttf in a folder and set captions.fonts_dir to it
+  caption_font: ""                   # "" = captions.font below
+  accent: "#FFE600"
+  accent2: "#3CFFB4"
+  brand_color: "#E61A1A"
+  # second anchor voice for entertainment stories (gives the channel two recognisable voices):
+  # narrator_voices_by_category: {entertainment: {gemini: Laomedeia}}

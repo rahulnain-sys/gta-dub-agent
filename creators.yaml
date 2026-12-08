@@ -1,3 +1,8 @@
+# Creators whose gameplay the agent uses.
+#   status: approved -> videos using their footage are uploaded automatically
+#   status: pending  -> found automatically by the trend radar; videos are MADE but NOT uploaded until you approve:
+#                       python -m dub_agent approve "<channel name or URL>" "WhatsApp 19 Nov - OK, credit + link"
+# Entries without a status count as approved (they were added by hand with a permission note).
 creators:
 - name: GTA 6 Central
   handle: '@GTA6CentralYT'
@@ -329,3 +334,409 @@ creators:
   channel_id: UC3ziBCmQIrWesufhYY99iag
   channel_url: https://www.youtube.com/channel/UC3ziBCmQIrWesufhYY99iag
   permission: WhatsApp 16 Nov - OK, credit + link
+- name: theRadBrad
+  channel_id: UCpqXJOEqGS-TCnazcHCo0rA
+  channel_url: https://www.youtube.com/channel/UCpqXJOEqGS-TCnazcHCo0rA
+  status: approved
+  found: '2026-11-19'
+  found_video: GTA 6 Walkthrough Gameplay Part 1 - INTRO (GRAND THEFT AUTO 6)
+  permission: approved
+- name: TmarTn2
+  channel_id: UC36MGPfPwOWafAXauiV4LdA
+  channel_url: https://www.youtube.com/channel/UC36MGPfPwOWafAXauiV4LdA
+  status: approved
+  found: '2026-11-19'
+  found_video: Grand Theft Auto 6 - Part 1 - The Beginning
+  permission: approved
+- name: Hollow
+  channel_id: UCmp5y07YIV6i2jPX4x82hVQ
+  channel_url: https://www.youtube.com/channel/UCmp5y07YIV6i2jPX4x82hVQ
+  status: approved
+  found: '2026-11-19'
+  found_video: GTA 6 - Part 1 - WELCOME TO LEONIDA..
+  permission: approved
+- name: TGG
+  channel_id: UC72PuhDwKtZ5MikpGNhPAtA
+  channel_url: https://www.youtube.com/channel/UC72PuhDwKtZ5MikpGNhPAtA
+  status: approved
+  found: '2026-11-19'
+  found_video: 1 Hour of GTA 6 Free-Roam Gameplay
+  permission: approved
+- name: IGN
+  channel_id: UCKy1dAqELo0zrOtPkf0eTMw
+  channel_url: https://www.youtube.com/channel/UCKy1dAqELo0zrOtPkf0eTMw
+  status: approved
+  found: '2026-11-19'
+  found_video: GTA 6 PS5 Pro Gameplay - 15 Minutes of The First Mission
+  permission: approved
+- name: Champs Network
+  channel_id: UCRU9vwwARx8jEACqNpi_KFA
+  channel_url: https://www.youtube.com/channel/UCRU9vwwARx8jEACqNpi_KFA
+  status: pending
+  found: '2026-11-20'
+  found_video: GTA 6 – CRAZY 5-Star Police Chase & Rampage at Vice Ocean Beach!
+  permission: ''
+- name: jackfrags
+  channel_id: UCw7FkXsC00lH2v2yB5LQoYA
+  channel_url: https://www.youtube.com/channel/UCw7FkXsC00lH2v2yB5LQoYA
+  status: pending
+  found: '2026-11-20'
+  found_video: Grand Theft Auto 6 Gameplay and Impressions...
+  permission: ''
+- name: MKIceAndFire
+  channel_id: UC1bwliGvJogr7cWK0nT2Eag
+  channel_url: https://www.youtube.com/channel/UC1bwliGvJogr7cWK0nT2Eag
+  status: pending
+  found: '2026-11-20'
+  found_video: GTA 6 Gameplay Walkthrough Part 2 FULL GAME [4K PS5 PRO] - No Commentary
+  permission: ''
+- name: GameV
+  channel_id: UCAvRtPIFFbnfLHswfRS6zhQ
+  channel_url: https://www.youtube.com/channel/UCAvRtPIFFbnfLHswfRS6zhQ
+  status: pending
+  found: '2026-11-20'
+  found_video: GTA 6 Open World Police Chase Gameplay – Chaos in the Leonida Keys! | INSANE Police Chase on PS5 Pro
+  permission: ''
+- name: World Of Ramayana
+  channel_id: UCE_2NIASLA2RH3BuV6YRv9A
+  channel_url: https://www.youtube.com/channel/UCE_2NIASLA2RH3BuV6YRv9A
+  status: pending
+  found: '2026-11-22'
+  found_video: Rama | Namit Malhotra’s Ramayana | Nitesh Tiwari | Ranbir, Yash, Hans Zimmer & A.R. Rahman
+  permission: ''
+- name: T-Series Telugu
+  channel_id: UCnJjcn5FrgrOEp5_N45ZLEQ
+  channel_url: https://www.youtube.com/channel/UCnJjcn5FrgrOEp5_N45ZLEQ
+  status: pending
+  found: '2026-11-22'
+  found_video: 'Ramayana: Rise of A Legend - New Trailer in Telugu | Ranbir Kapoor | Yash | Sai Pallavi | Sunny Deol'
+  permission: ''
+- name: MrBeast Gaming
+  channel_id: UCIPPMRA040LQr5QPyJEbmXA
+  channel_url: https://www.youtube.com/channel/UCIPPMRA040LQr5QPyJEbmXA
+  status: pending
+  found: '2026-11-22'
+  found_video: I Survived 100 Hours In GTA 6
+  permission: ''
+- name: Kai Cenat Live
+  channel_id: UCvCfpQXRXdJdL07pzTIA6Cw
+  channel_url: https://www.youtube.com/channel/UCvCfpQXRXdJdL07pzTIA6Cw
+  status: pending
+  found: '2026-11-22'
+  found_video: GTA 6 MARATHON | Official Trailer
+  permission: ''
+- name: ABV — AI · Books · Validation
+  channel_id: UCwivRjryrkmZ3bMHUmNtykg
+  channel_url: https://www.youtube.com/channel/UCwivRjryrkmZ3bMHUmNtykg
+  status: pending
+  found: '2026-11-22'
+  found_video: 'No Hands, No Controller: Neuralink''s Incredible GTA 6 Brain Implant Demo'
+  permission: ''
+- name: TecnoInfo Digital
+  channel_id: UCByjK4K7hGnPrmrPMP0E_kw
+  channel_url: https://www.youtube.com/channel/UCByjK4K7hGnPrmrPMP0E_kw
+  status: pending
+  found: '2026-11-22'
+  found_video: 'Jugar GTA 6 con la Mente: Cómo Funciona el Implante de Neuralink'
+  permission: ''
+- name: Game Changers of India
+  channel_id: UCVqaE0eSWy7Yt_TwXIVmgSw
+  channel_url: https://www.youtube.com/channel/UCVqaE0eSWy7Yt_TwXIVmgSw
+  status: pending
+  found: '2026-11-28'
+  found_video: Namit Malhotra on Global Cinema, Hollywood, & Ramayana | Game Changers with Komal Nahta Ep3
+  permission: ''
+- name: Movies bolt
+  channel_id: UC3_0SghtWdDi5faLpl2xgaQ
+  channel_url: https://www.youtube.com/channel/UC3_0SghtWdDi5faLpl2xgaQ
+  status: pending
+  found: '2026-11-28'
+  found_video: RAMAYANA TRAILER TOMORROW! Varanasi Gets 65,000 Screens? GTA 6 PC Release Date & More!
+  permission: ''
+- name: Clip That
+  channel_id: UCZQo4iD1ydiTolUrG2OHnFA
+  channel_url: https://www.youtube.com/channel/UCZQo4iD1ydiTolUrG2OHnFA
+  status: pending
+  found: '2026-11-28'
+  found_video: Valkyrae Thinks GTA 6 Revealed NickEh30's Evil Side..
+  permission: ''
+- name: Asmongold Clips
+  channel_id: UCMwJJL5FJFuTRT55ksbQ4GQ
+  channel_url: https://www.youtube.com/channel/UCMwJJL5FJFuTRT55ksbQ4GQ
+  status: pending
+  found: '2026-11-28'
+  found_video: GTA 6 just broke the entire internet..
+  permission: ''
+- name: ZYPHRO
+  channel_id: UCdTWGrakW4lPOPNH5ADWdgw
+  channel_url: https://www.youtube.com/channel/UCdTWGrakW4lPOPNH5ADWdgw
+  status: pending
+  found: '2026-11-28'
+  found_video: 🔴 PMGC 2026 GAUNTLET DAY 2 LIVE | Team SOUL & 4Thriv Qualification Battle | PUBG Mobile Esports
+  permission: ''
+- name: iFlicks
+  channel_id: UCCCRpX9dstISbEW51AVgqyQ
+  channel_url: https://www.youtube.com/channel/UCCCRpX9dstISbEW51AVgqyQ
+  status: pending
+  found: '2026-11-28'
+  found_video: iQoo Soul Top 6 to PMGC 2026 Sad NSR | Live with iFlicks
+  permission: ''
+- name: Perfect Score
+  channel_id: UCrCz0Ffd83Z_eJ57A2We-Lg
+  channel_url: https://www.youtube.com/channel/UCrCz0Ffd83Z_eJ57A2We-Lg
+  status: pending
+  found: '2026-11-28'
+  found_video: GTA 6 - Secret 'Red Hulk' Kyle McKittrick Questline (Complete Walkthrough)
+  permission: ''
+- name: Incredilags
+  channel_id: UCKcLpDoCUVUvsKe1AlJAgdA
+  channel_url: https://www.youtube.com/channel/UCKcLpDoCUVUvsKe1AlJAgdA
+  status: pending
+  found: '2026-11-28'
+  found_video: GTA 6 Kyle McKittrick Guide - McKittrick Farm Mission, Red Hulk, $50K Reward (Strangers and Freaks)
+  permission: ''
+- name: 'Nivu’s Journey '
+  channel_id: UCOuBl3xYJ3OHwSHhQEX6rZQ
+  channel_url: https://www.youtube.com/channel/UCOuBl3xYJ3OHwSHhQEX6rZQ
+  status: pending
+  found: '2026-11-30'
+  found_video: Bhuvan Bam & Sanjeeda Shaikh at Parul University! 🤩🔥 | The Lavari Show
+  permission: ''
+- name: News18 Gujarati
+  channel_id: UCqfX_f4rBbPhq_KESE4saCA
+  channel_url: https://www.youtube.com/channel/UCqfX_f4rBbPhq_KESE4saCA
+  status: pending
+  found: '2026-11-30'
+  found_video: The Lavari Show Bhuvan Bam Controversy LIVE | ગંદી વાતો અને ઈશારા, લવારીમાં મર્યાદા ભુલાઈ | Vadodara
+  permission: ''
+- name: xQc Clips
+  channel_id: UCGmOuk25_FgwkH2HRAJIfqQ
+  channel_url: https://www.youtube.com/channel/UCGmOuk25_FgwkH2HRAJIfqQ
+  status: pending
+  found: '2026-11-30'
+  found_video: xQc reacts to VALKYRAE claiming NICKEH30 is TOO VIOLENT in GTA 6 | xQc Reacts
+  permission: ''
+- name: StreamerTV
+  channel_id: UCnwp0iOA4LjPhubDdPXsHWQ
+  channel_url: https://www.youtube.com/channel/UCnwp0iOA4LjPhubDdPXsHWQ
+  status: pending
+  found: '2026-11-30'
+  found_video: NickEh30 Response to Valkyrae's REMARKS Over GTA 6 | Valkyrae Calls Out NickEh30 GTA 6 Behaviour
+  permission: ''
+- name: Free Fire Esports Official
+  channel_id: UCBT9wRDMPzL-Fp9Fw4DCIVg
+  channel_url: https://www.youtube.com/channel/UCBT9wRDMPzL-Fp9Fw4DCIVg
+  status: pending
+  found: '2026-11-30'
+  found_video: '[FFWS GF 2026] Booyah Map EP2'
+  permission: ''
+- name: Free Fire India Esports
+  channel_id: UCuYSf8EuD8cqeEFITmvHXYQ
+  channel_url: https://www.youtube.com/channel/UCuYSf8EuD8cqeEFITmvHXYQ
+  status: pending
+  found: '2026-11-30'
+  found_video: FFWS Weekly Vlog | Episode 2 ft. Team Apex Gaming, TSG Pros & Resurrection
+  permission: ''
+- name: Netflix
+  channel_id: UCWOA1ZGywLbqmigxE4Qlvuw
+  channel_url: https://www.youtube.com/channel/UCWOA1ZGywLbqmigxE4Qlvuw
+  status: pending
+  found: '2026-11-30'
+  found_video: Jo Bachay Hain Sang Samait Lo | Official Trailer | Netflix
+  permission: ''
+- name: OST ka Dhamaka
+  channel_id: UCTzbnYXN5qOSFmFajjy-1kQ
+  channel_url: https://www.youtube.com/channel/UCTzbnYXN5qOSFmFajjy-1kQ
+  status: pending
+  found: '2026-11-30'
+  found_video: Jo Bachay Hain Sang Samait Lo OST 2026 | Fawad Khan, Mahira Khan, Hania Aamir | Netflix Series
+  permission: ''
+- name: Cineconic Studio
+  channel_id: UCXAv0Oz0PmqNCCIRKS_ktUQ
+  channel_url: https://www.youtube.com/channel/UCXAv0Oz0PmqNCCIRKS_ktUQ
+  status: pending
+  found: '2026-12-01'
+  found_video: 'Star Wars: Starfighter - Teaser Trailer | Ryan Gosling, Matt Smith | Disney (MAY 2027)'
+  permission: ''
+- name: Skyesports
+  channel_id: UCrsY_XXxKmCI8AI8gRf-0uw
+  channel_url: https://www.youtube.com/channel/UCrsY_XXxKmCI8AI8gRf-0uw
+  status: pending
+  found: '2026-12-01'
+  found_video: '[HINDI] LCQ — CEGC 2025 BGMI Day 3 #cegc #BattleGroundsMobileIndia'
+  permission: ''
+- name: Live Insaan
+  channel_id: UCFwKgzKe-EdTz83r6wzhmOw
+  channel_url: https://www.youtube.com/channel/UCFwKgzKe-EdTz83r6wzhmOw
+  status: pending
+  found: '2026-12-02'
+  found_video: GTA 6 🛑 Welcome to Vice City (Day 1)
+  permission: ''
+- name: NextGenPlayz
+  channel_id: UC2mSVmNlBvp4_l20Atfn--w
+  channel_url: https://www.youtube.com/channel/UC2mSVmNlBvp4_l20Atfn--w
+  status: pending
+  found: '2026-12-02'
+  found_video: (GTA 6) 6 Star Wanted Level! INSANE Police Chase & CHAOS in Vice City [PS5 PRO] 4K 60FPS
+  permission: ''
+- name: Snax Gaming
+  channel_id: UCQfBN7Ut5TiZJAhMo_Rgfyw
+  channel_url: https://www.youtube.com/channel/UCQfBN7Ut5TiZJAhMo_Rgfyw
+  status: pending
+  found: '2026-12-02'
+  found_video: PMGC 2026 | GROUP GREEN DAY 2 - WATCHPARTY WITH SNAX
+  permission: ''
+- name: Ben Ben Zero
+  channel_id: UCGETajOYLTW1EGeRas3p0uw
+  channel_url: https://www.youtube.com/channel/UCGETajOYLTW1EGeRas3p0uw
+  status: pending
+  found: '2026-12-02'
+  found_video: Streamers REACTS to NickEh30 Most Insane GTA 6 Clips
+  permission: ''
+- name: Jynxzi Live
+  channel_id: UCyNzZ1wgkOWkzYE0zbs7zhA
+  channel_url: https://www.youtube.com/channel/UCyNzZ1wgkOWkzYE0zbs7zhA
+  status: pending
+  found: '2026-12-02'
+  found_video: The NickEh30 Situation Is Genuinely INSANE *JYNXZI REACTS*
+  permission: ''
+- name: Target siblings Gamerz
+  channel_id: UCB4PxBOJKtSNmztivrY6Nlg
+  channel_url: https://www.youtube.com/channel/UCB4PxBOJKtSNmztivrY6Nlg
+  status: pending
+  found: '2026-12-02'
+  found_video: SHERU BHAI New Wife Update😱 Secret Character
+  permission: ''
+- name: Sony Pictures Entertainment
+  channel_id: UCz97F7dMxBNOfGYu3rx8aCw
+  channel_url: https://www.youtube.com/channel/UCz97F7dMxBNOfGYu3rx8aCw
+  status: pending
+  found: '2026-12-02'
+  found_video: RAMAYANA - Official Trailer
+  permission: ''
+- name: T-Series
+  channel_id: UCq-Fj5jknLsUf-MWSy4_brA
+  channel_url: https://www.youtube.com/channel/UCq-Fj5jknLsUf-MWSy4_brA
+  status: pending
+  found: '2026-12-02'
+  found_video: 'RAMAYANA: RISE OF A LEGEND - NEW TRAILER IN HINDI | RANBIR KAPOOR | YASH | SAI PALLAVI | SUNNY DEOL'
+  permission: ''
+- name: Techno Gamerz
+  channel_id: UCX8pnu3DYUnx8qy8V_c6oHg
+  channel_url: https://www.youtube.com/channel/UCX8pnu3DYUnx8qy8V_c6oHg
+  status: pending
+  found: '2026-12-02'
+  found_video: 'MY FIRST MISSION WITH LUCIA | GTA 6 GAMEPLAY #5'
+  permission: ''
+- name: Free Fire India Official
+  channel_id: UC4AB0_ectRryjCF_ugD0U8w
+  channel_url: https://www.youtube.com/channel/UC4AB0_ectRryjCF_ugD0U8w
+  status: pending
+  found: '2026-12-02'
+  found_video: FREE FIRE INDIA IS HERE!
+  permission: ''
+- name: AngryJoeShow
+  channel_id: UCsgv2QHkT2ljEixyulzOnUQ
+  channel_url: https://www.youtube.com/channel/UCsgv2QHkT2ljEixyulzOnUQ
+  status: pending
+  found: '2026-12-04'
+  found_video: Marvel's Iron Man - ANGRYJOE GETS ANGRY! - ANGRY Trailer Reaction!
+  permission: ''
+- name: Salman Khan Films
+  channel_id: UCz3Mq_cS7AVRatrpGQi7QUQ
+  channel_url: https://www.youtube.com/channel/UCz3Mq_cS7AVRatrpGQi7QUQ
+  status: pending
+  found: '2026-12-04'
+  found_video: Maatrubhumi - Trailer | Salman Khan, Chitrangda Singh | Apoorva Lakhia | 4th December 2026
+  permission: ''
+- name: Prime Video India
+  channel_id: UC4zWG9LccdWGUlF77LZ8toA
+  channel_url: https://www.youtube.com/channel/UC4zWG9LccdWGUlF77LZ8toA
+  status: pending
+  found: '2026-12-04'
+  found_video: Panchayat Season 5 - Watch Now | Jitendra Kumar, Raghubir Yadav, Neena Gupta, Sanvikaa
+  permission: ''
+- name: Guddu Verse
+  channel_id: UCPJn8tUEaydGbUiHBleAJ5Q
+  channel_url: https://www.youtube.com/channel/UCPJn8tUEaydGbUiHBleAJ5Q
+  status: pending
+  found: '2026-12-06'
+  found_video: Double Eviction! 😱 Mahhi Vij और Uditi Singh OUT! Karan Johar ने SCOUT-GULLU की लगाई क्लास 🔥
+  permission: ''
+- name: Reel N Real - Orygnals
+  channel_id: UCffrWyJccXm3knw3tnAcvVg
+  channel_url: https://www.youtube.com/channel/UCffrWyJccXm3knw3tnAcvVg
+  status: pending
+  found: '2026-12-06'
+  found_video: 'Bigg Boss 20 Double Eviction: Mahhi Vij Out, Uditi Singh Next on Karan Johar''s Weekend Ka Vaar'
+  permission: ''
+- name: Ninja
+  channel_id: UCAW-NpUFkMyCNrvRSSGIvDQ
+  channel_url: https://www.youtube.com/channel/UCAW-NpUFkMyCNrvRSSGIvDQ
+  status: pending
+  found: '2026-12-06'
+  found_video: 32 Kill Solo Squads!! Fortnite Battle Royale Gameplay - Ninja
+  permission: ''
+- name: Maddock Films and Kathputli Creations
+  channel_id: UC-LOdiPoxninevJ0DkleCLg
+  channel_url: https://www.youtube.com/channel/UC-LOdiPoxninevJ0DkleCLg
+  status: pending
+  found: '2026-12-06'
+  found_video: Eetha | Official Trailer | Shraddha Kapoor | Randeep H | Dinesh V | Laxman U | In Cinemas Dec 4th
+  permission: ''
+- name: Prime Video and Sony Pictures Television
+  channel_id: UCQJWtTnAHhEG5w4uN0udnUQ
+  channel_url: https://www.youtube.com/channel/UCQJWtTnAHhEG5w4uN0udnUQ
+  status: pending
+  found: '2026-12-06'
+  found_video: Vought Rising – Official Trailer | Prime Video
+  permission: ''
+- name: FRESH Trailers
+  channel_id: UCbd7vzvz5wFe7r_KaW5tQUw
+  channel_url: https://www.youtube.com/channel/UCbd7vzvz5wFe7r_KaW5tQUw
+  status: pending
+  found: '2026-12-06'
+  found_video: VOUGHT RISING Official Trailer (2027) Jensen Ackles, Aya Cash, The Boys 4K
+  permission: ''
+- name: Anojatra
+  channel_id: UCXKdxZRxxEX6rahmEjWmAKQ
+  channel_url: https://www.youtube.com/channel/UCXKdxZRxxEX6rahmEjWmAKQ
+  status: pending
+  found: '2026-12-07'
+  found_video: Jaan Hai Tu Meri Teaser Review 🤩 | Vedang Raina & Naomika Saran | Maddock Films | Vishal Mishra
+  permission: ''
+- name: PUBG MOBILE Indonesia
+  channel_id: UCkB_AwGXxPAKdahxGHpeC4Q
+  channel_url: https://www.youtube.com/channel/UCkB_AwGXxPAKdahxGHpeC4Q
+  status: pending
+  found: '2026-12-07'
+  found_video: '[ID] 2026 PMGC League | Last Chance Day 2 | PUBG MOBILE Global Championship'
+  permission: ''
+- name: SlisTeaser
+  channel_id: UCDDi11mkTjjmn4QoQkeKYaQ
+  channel_url: https://www.youtube.com/channel/UCDDi11mkTjjmn4QoQkeKYaQ
+  status: pending
+  found: '2026-12-08'
+  found_video: 'Avengers: Doomsday | “Consequences” Trailer | Marvel Studios'
+  permission: ''
+- name: Marvel Entertainment
+  channel_id: UCvC4D8onUfXzvjTOM-dBfEA
+  channel_url: https://www.youtube.com/channel/UCvC4D8onUfXzvjTOM-dBfEA
+  status: pending
+  found: '2026-12-08'
+  found_video: 'Avengers: Doomsday | Final Trailer | In Theaters December 18'
+  permission: ''
+- name: AnuShubha Live
+  channel_id: UCz55WWbWPgp-5o-EDzRDGpw
+  channel_url: https://www.youtube.com/channel/UCz55WWbWPgp-5o-EDzRDGpw
+  status: pending
+  found: '2026-12-08'
+  found_video: 'BGMI LIVE KANNADA | BGMI 4.7 UPDATE | KANNADA BGMI LIVE #bgmi #shortslive #shortsfeed #pubg #short'
+  permission: ''
+- name: Komal YT Shorts
+  channel_id: UCnn3c3xrGSWtbG3nKZDiK9Q
+  channel_url: https://www.youtube.com/channel/UCnn3c3xrGSWtbG3nKZDiK9Q
+  status: pending
+  found: '2026-12-08'
+  found_video: 'BGMI LIVE ULTIMATE ROYAL RANK PUSH w KOMAL YT SHORTS #shorts #ytshorts #shortsfeed #shortslive'
+  permission: ''

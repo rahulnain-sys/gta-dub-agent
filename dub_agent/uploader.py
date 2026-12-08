@@ -157,7 +157,8 @@ def upload_dir(vdir: Path, cfg: dict, publish_at: dt.datetime | None = None, int
             "title": _clean_title(meta["title"]),
             "description": re.sub(r"[<>]", "", meta.get("description", ""))[:4900],
             "tags": _clean_tags(meta.get("tags", [])),
-            "categoryId": str(up.get("category_id", "20")),
+            # news videos say which category they are (Entertainment = 24); everything was filed under Gaming (20)
+            "categoryId": str(meta.get("category_id") or up.get("category_id", "20")),
             "defaultLanguage": up.get("language", "hi"),
             "defaultAudioLanguage": up.get("language", "hi"),
         },
@@ -191,10 +192,24 @@ def upload_dir(vdir: Path, cfg: dict, publish_at: dt.datetime | None = None, int
     vid = resp["id"]
     thumb = vdir / "thumbnail.jpg"
     if up.get("set_thumbnail", True) and thumb.exists():
-        try:
-            yt.thumbnails().set(videoId=vid, media_body=MediaFileUpload(str(thumb))).execute()
-        except Exception as e:  # noqa: BLE001
-            warn(f"Thumbnail not set ({str(e)[:120]}). Verify your channel (phone) to allow custom thumbnails.")
+        # A thumbnail sent while YouTube is still processing the upload is often rejected (always for Shorts),
+        # so wait and retry a few times instead of giving up after one try.
+        waits = [int(x) for x in (up.get("thumbnail_retry_seconds") or [0, 30, 60, 120])]
+        err = None
+        for w in waits:
+            if w:
+                time.sleep(w)
+            try:
+                yt.thumbnails().set(videoId=vid, media_body=MediaFileUpload(str(thumb))).execute()
+                err = None
+                break
+            except Exception as e:  # noqa: BLE001
+                err = e
+                if "forbidden" in str(e).lower() or "403" in str(e):
+                    break                      # channel not allowed to set custom thumbnails: retrying won't help
+        if err is not None:
+            warn(f"Thumbnail not set ({str(err)[:120]}). Set thumbnail.jpg by hand in YouTube Studio "
+                 "(Shorts: Content -> Shorts -> pencil -> Thumbnail).")
     record = {"video_id": vid, "url": f"https://youtu.be/{vid}", "kind": kind, "title": body["snippet"]["title"],
               "publish_at": publish_iso, "folder": str(vdir), "uploaded": dt.datetime.now().isoformat(timespec="seconds")}
     write_json(done_file, record)

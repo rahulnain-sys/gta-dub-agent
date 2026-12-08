@@ -62,38 +62,55 @@ def make_one(topic: dict, fmt: str, tdir: Path, cfg: dict, headlines: list[dict]
         script = read_json(tdir / "script.json")
     else:
         n = cfg.get("news", {})
-        target_s = minutes * 60 if fmt == "long" else float(n.get("short_seconds", 50))
-        min_s = float(n.get("long_min_seconds", 360)) if fmt == "long" else max(30.0, target_s - 15)
+        notes: list[str] = []
+        if fmt == "long":
+            target_s, speed = minutes * 60, float(n.get("speech_speed", 1.0))
+            min_s, max_s = float(n.get("long_min_seconds", 360)), target_s * 1.5
+        else:
+            target_s = float(n.get("short_seconds", 38))
+            speed = float(n.get("short_speech_speed", n.get("speech_speed", 1.0)))
+            min_s, max_s = max(18.0, target_s - 13), float(n.get("short_max_seconds", target_s + 12))
+        wps = WPS * speed
         script = write_script(topic, facts, items, fmt, cfg, minutes)
-        secs = _spoken_seconds(script, WPS)
+        secs = _spoken_seconds(script, wps)
         if secs < min_s:
             warn(f"   script is only ~{secs:.0f}s (need {min_s:.0f}s+) - asking for a fuller version")
             script = write_script(topic, facts, items, fmt, cfg, minutes, extra=(
                 f"IMPORTANT: your previous draft was only ~{secs:.0f} seconds. This one MUST be about "
-                f"{target_s:.0f} seconds ({int(target_s * WPS)} spoken words). Add the background, the proof, "
+                f"{target_s:.0f} seconds ({int(target_s * wps)} spoken words). Add the background, the proof, "
                 f"reactions and what is confirmed vs claimed."))
-            secs = _spoken_seconds(script, WPS)
+            secs = _spoken_seconds(script, wps)
+        elif secs > max_s and fmt == "short":
+            warn(f"   script is ~{secs:.0f}s (max {max_s:.0f}s) - asking for a tighter version")
+            script = write_script(topic, facts, items, fmt, cfg, minutes, extra=(
+                f"IMPORTANT: your previous draft was ~{secs:.0f} seconds - too long, viewers swipe away. This one MUST "
+                f"be {target_s:.0f} seconds or less ({int(target_s * wps)} spoken words MAXIMUM). One story, no side "
+                f"facts, max 6 beats."))
+            secs = _spoken_seconds(script, wps)
+            if secs > max_s:
+                from .writer import trim_to
+                script = trim_to(script, max_s, wps)
+                notes.append(f"script was too long ({secs:.0f}s) - middle beats were removed automatically, "
+                             f"check that the story still makes sense")
+                secs = _spoken_seconds(script, wps)
         if secs < min_s:
             raise RuntimeError(f"script too short ({secs:.0f}s, need {min_s:.0f}s) - not making a thin video. "
                                f"Try again later (Gemini quota) or pick a bigger topic with --topic.")
         if fmt == "short":
-            from .writer import review_packaging
-            script = review_packaging(script, topic, cfg)
+            from .writer import _LATIN, review_packaging, view_count_angle
+            script = review_packaging(script, topic, cfg, facts)
+            if view_count_angle(script):
+                notes.append("title/cover/hook is still built on a VIEW COUNT - rewrite it around what happened")
+            if any(b.get("speak") and _LATIN.search(b["speak"]) for b in script["beats"]):
+                notes.append("the Hindi voice text still has Latin letters - listen for mispronounced words")
+            if not any(b.get("role") == "take" for b in script["beats"]):
+                notes.append("no 'our take' line in this script - add one line of your own view if you can")
+        if not (facts.get("confirmed") or []):
+            notes.append("research returned NO confirmed facts - check every claim in this video by hand")
+        script["qa"] = notes
+        log(f"   script length: ~{secs:.0f}s spoken")
         write_json(tdir / "script.json", script)
-    # 4) HD only for the scenes the script uses
-    from .editor import _scene_lookup
-    refs = _scene_lookup(items)
-    need: dict[int, list] = {}
-    for b in script["beats"]:
-        r = refs.get(str(b.get("scene")))
-        if r:
-            est = max(3.0, len(b.get("narration", "").split()) / WPS) + 8
-            need.setdefault(r[0], []).append((r[1]["start"], r[1]["start"] + est + float(b.get("raw_seconds") or 0)))
-    for vi, it in enumerate(items):
-        if vi in need and not it.get("hd") and not it.get("sections"):
-            p = F.download_hd(it, need[vi], cfg, work)
-            if p and not it.get("sections"):
-                it["hd"] = str(p)
+    # 4) HD is fetched inside the editor now: it plans every shot first and downloads exactly those parts
     write_json(tdir / "footage.json", items)
     write_json(tdir / "meta.json", {"mode": "news", "format": fmt, "creators": _creators(items),
                                     "made": dt.datetime.now().isoformat(timespec="seconds")})

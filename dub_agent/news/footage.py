@@ -24,6 +24,15 @@ def _norm(t: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]+", " ", (t or "").lower())).strip()
 
 
+def video_id(url: str) -> str:
+    """Stable id for a footage URL: the 11-character YouTube id when there is one, else a safe slug of the URL."""
+    m = re.search(r"(?:[?&]v=|youtu\.be/|/shorts/|/live/|/embed/)([0-9A-Za-z_-]{11})", url or "")
+    if m:
+        return m.group(1)
+    slug = re.sub(r"^https?://(www\.)?", "", (url or "").strip())
+    return re.sub(r"\W+", "_", slug).strip("_")[-48:] or "video"
+
+
 def search_footage(topic: dict, cfg: dict, n_pick: int, extra_urls: list[str] | None = None) -> list[dict]:
     from .. import discover as D
 
@@ -70,10 +79,42 @@ def search_footage(topic: dict, cfg: dict, n_pick: int, extra_urls: list[str] | 
                           "channel_url": e.get("channel_url") or e.get("uploader_url") or "", "duration": dur,
                           "views": views, "score": score})
     cands.sort(key=lambda c: c["score"], reverse=True)
-    picks = cands[:n_pick]
-    for u in extra_urls or []:
-        picks.insert(0, {"id": re.sub(r"\W+", "_", u)[-40:], "url": u, "title": u, "channel": "", "channel_id": "",
-                         "channel_url": "", "duration": 0, "views": 0, "score": 99})
+    # Story videos handed over by the topic picker / --footage come first. They used to be added with a broken id
+    # ("ttps_www_youtube_com_watch_v_...") and no title/channel, so the SAME video was then found again by the search:
+    # downloaded twice, scanned twice (double AI cost), listed twice for the writer, and - because the copy had no
+    # channel - missing from the credits and from the creators.yaml permission check.
+    picks, have = [], set()
+    for u in list(dict.fromkeys(extra_urls or []))[: max(1, n_pick)]:
+        vid = video_id(u)
+        if vid in have:
+            continue
+        hit = next((c for c in cands if c["id"] == vid), None)
+        if not hit:
+            hit = {"id": vid, "url": u, "title": u, "channel": "", "channel_id": "", "channel_url": "",
+                   "duration": 0, "views": 0, "score": 99}
+            full = D._full(u) if "youtu" in u else None
+            if full:
+                rec = D._record(full)
+                hit.update({"title": rec["title"] or u, "channel": rec["channel"], "channel_id": rec["channel_id"],
+                            "channel_url": rec["channel_url"], "duration": rec["duration"], "views": rec["views"]})
+        hit = dict(hit, score=99, story_video=True)
+        picks.append(hit)
+        have.add(vid)
+    for c in cands:
+        if len(picks) >= max(n_pick, 1):
+            break
+        if c["id"] not in have:
+            picks.append(c)
+            have.add(c["id"])
+    for p_ in picks:        # search results of collab uploads come without a channel id: needed for credits + permission
+        if not (p_.get("channel_id") or p_.get("channel_url")) and "youtu" in p_["url"] and not p_.get("_looked_up"):
+            p_["_looked_up"] = True
+            full = D._full(p_["url"])
+            if full:
+                rec = D._record(full)
+                p_.update({k: rec[k] for k in ("channel_id", "channel_url") if rec.get(k)})
+                p_["channel"] = p_.get("channel") or rec["channel"]
+                p_["duration"] = p_.get("duration") or rec["duration"]
     D.report_youtube_errors("footage search")
     if n.get("auto_add_creators", True) and picks:
         from ..config import add_pending_creators
@@ -122,6 +163,46 @@ def local_scenes(proxy, media, item: dict, dur: float) -> list[dict]:
              "auto": True} for t in sorted(set(round(p, 1) for p in picks)) if t + 3 < dur]
 
 
+# always useless, whatever score the scan gave them
+_JUNK_HARD = ("black screen", "black frame", "end screen", "endscreen", "end card", "watch more", "subscribe button",
+              "loading screen", "music by", "a film by", "title card", "closing credits", "end credits")
+# useless unless the scan scored the scene as a strong visual
+_JUNK_SOFT = ("logo", "credits", "disclaimer", "rating card", "blank", "sponsor")
+
+
+def tidy_scenes(item: dict) -> dict:
+    """Mark the scenes that must never be shown on their own: black frames, logos, credits and YouTube end screens.
+
+    One sample Short showed a blue "WATCH MORE / SUBSCRIBE" end screen for ~20 seconds and another cut to a black
+    frame and a studio logo, because every logged scene was treated as usable. Marking (junk=True) instead of
+    deleting keeps the scene numbering of scripts that are already written."""
+    dur = float(item.get("duration") or 0)
+    scenes = item.get("scenes") or []
+    tail = min(22.0, dur * 0.09) if 0 < dur <= 20 * 60 else 0.0      # uploads end with an end screen; streams don't
+    for sc in scenes:
+        what = str(sc.get("what", "")).lower()
+        cat = str(sc.get("category", "")).lower()
+        score = float(sc.get("score", 5) or 0)
+        junk = cat in ("junk", "endscreen", "logo", "credits", "black") or score <= 2.5 \
+            or any(w in what for w in _JUNK_HARD) or (score <= 5 and any(w in what for w in _JUNK_SOFT))
+        if tail and not sc.get("auto") and float(sc.get("start", 0)) >= dur - tail:
+            junk = True
+        if dur and float(sc.get("start", 0)) >= dur - 0.5:
+            junk = True                     # a time past the end of the video (old scene logs): never usable
+        if junk:
+            sc["junk"] = True
+        else:
+            sc.pop("junk", None)
+    return item
+
+
+def usable_scenes(item: dict, min_score: float = 5.0) -> list[dict]:
+    """Scenes the editor may choose by itself (best first). Falls back to weaker ones rather than to nothing."""
+    scenes = [s for s in (item.get("scenes") or []) if not s.get("junk")]
+    good = [s for s in scenes if float(s.get("score", 5) or 0) >= min_score]
+    return sorted(good or scenes, key=lambda s: -float(s.get("score", 5) or 0))
+
+
 def prepare_and_scan(item: dict, cfg: dict, work: Path, topic: dict) -> dict:
     """Small preview download -> scene log (Gemini). Long streams: only the hottest windows are scanned."""
     from .. import brain, llm
@@ -129,12 +210,13 @@ def prepare_and_scan(item: dict, cfg: dict, work: Path, topic: dict) -> dict:
     from ..download import chunk_proxy, cut_segment, fetch_proxy, make_proxy
 
     media = ensure_dir(work / "news_media")
-    cache = media / f"{item['id']}_scenes.json"
+    # "_v2": scene logs made before Dec 2026 have wrong times (m:ss labels misread) and must not be reused
+    cache = media / f"{item['id']}_scenes_v2.json"
     if cache.exists():
         cached = read_json(cache)
         if cached.get("scenes"):
             item.update(cached)
-            return item
+            return tidy_scenes(item)
     lo = fetch_proxy(item["url"], media, item["id"])
     if not lo:
         import time
@@ -190,6 +272,7 @@ def prepare_and_scan(item: dict, cfg: dict, work: Path, topic: dict) -> dict:
     scenes.sort(key=lambda s: s["start"])
     item["scenes"] = scenes
     item["proxy"] = str(proxy)
+    tidy_scenes(item)
     write_json(cache, {"scenes": scenes, "duration": dur, "proxy": str(proxy)})
     log(f"   {item['channel'] or item['id']}: {len(scenes)} scene(s) logged")
     return item
@@ -197,70 +280,121 @@ def prepare_and_scan(item: dict, cfg: dict, work: Path, topic: dict) -> dict:
 
 # ------------------------------------------------------------------ HD only for what is used
 
-def download_hd(item: dict, ranges: list[tuple[float, float]], cfg: dict, work: Path) -> Path | None:
-    """Download HD (default 720p). Short videos: whole file. Long ones: only the needed ranges, joined into one file
-    whose timeline matches the original (gaps are skipped, so we return a time map too)."""
+_VIDEO_EXT = (".mp4", ".mkv", ".webm")
+
+
+def _merge(ranges: list[tuple[float, float]], dur: float, pad: float = 1.5, join: float = 6.0) -> list[list[float]]:
+    out: list[list[float]] = []
+    for a, b in sorted(ranges):
+        a, b = float(int(max(0.0, a - pad))), float(int(min(dur or b + pad, b + pad)) + 1)
+        if out and a <= out[-1][1] + join:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return out
+
+
+def _covered(item: dict, a: float, b: float) -> bool:
+    return any(s_["start"] <= a + 0.05 and b - 0.05 <= s_["end"] for s_ in item.get("sections") or [])
+
+
+def _section_file(media: Path, vid: str, start: float) -> Path | None:
+    """The file yt-dlp wrote for a section. Matched by the NUMBER in its name: the old prefix match ("_sec_14*")
+    also matched "_sec_140.0.mp4" and "_sec_1400.0.mp4"."""
+    best, gap = None, 0.75
+    for p_ in media.glob(f"{vid}_sec_*"):
+        if p_.suffix.lower() not in _VIDEO_EXT:
+            continue
+        m = re.search(r"_sec_(-?\d+(?:\.\d+)?)$", p_.stem)
+        if m and abs(float(m.group(1)) - start) < gap:
+            best, gap = p_, abs(float(m.group(1)) - start)
+    return best
+
+
+def ensure_hd(item: dict, ranges: list[tuple[float, float]], cfg: dict, work: Path) -> bool:
+    """Make sure HD footage exists for every (start, end) range of this video that the edit really uses.
+
+    Short videos: the whole file once (item["hd"]). Long ones (> 15 min): only the ranges, as section files
+    (item["sections"], each {start, end, file}); a later call adds the ranges that are still missing.
+    Returns True when every range is covered."""
+    if not ranges:
+        return True
+    media = ensure_dir(work / "news_media")
+    h = int(cfg.get("news", {}).get("footage_height", 1080))
+    full = media / f"{item['id']}_hd.mp4"
+    if item.get("hd") and Path(item["hd"]).exists():
+        return True
+    if full.exists():
+        item["hd"] = str(full)
+        return True
+    dur = float(item.get("duration") or 0)
+    if dur > 15 * 60 and all(_covered(item, max(0.0, a), min(dur, b)) for a, b in ranges) \
+            and all(Path(s_.get("file", "")).exists() for s_ in item.get("sections") or []):
+        return True                                   # everything needed is already on disk
     import yt_dlp
 
     from ..discover import cookie_opts
 
-    media = ensure_dir(work / "news_media")
-    h = int(cfg.get("news", {}).get("footage_height", 720))
-    full = media / f"{item['id']}_hd.mp4"
-    if full.exists():
-        return full
-    dur = item.get("duration") or 0
     base = {"quiet": True, "noplaylist": True, "merge_output_format": "mp4", "socket_timeout": 30, "retries": 5,
             "format": f"bv*[height<={h}][ext=mp4]+ba[ext=m4a]/b[height<={h}]/bv*[height<={h}]+ba/b",
             **cookie_opts()}
     try:
-        if dur and dur > 15 * 60 and ranges:
+        if dur > 15 * 60:
             from yt_dlp.utils import download_range_func
-            merged = []
-            for a, b in sorted(ranges):
-                a, b = max(0.0, a - 2), min(dur, b + 2)
-                if merged and a <= merged[-1][1] + 5:
-                    merged[-1][1] = max(merged[-1][1], b)
-                else:
-                    merged.append([a, b])
-            opts = dict(base, outtmpl=str(media / f"{item['id']}_sec_%(section_start)s.%(ext)s"),
-                        download_ranges=download_range_func(None, [tuple(m) for m in merged]),
-                        force_keyframes_at_cuts=True)
-            with yt_dlp.YoutubeDL(opts) as y:
-                y.download([item["url"]])
-            item["sections"] = []
-            for a, b in merged:
-                f = next((p for p in media.glob(f"{item['id']}_sec_{int(a)}*") if p.suffix in (".mp4", ".mkv", ".webm")),
-                         None) or next((p for p in media.glob(f"{item['id']}_sec_{a}*")), None)
-                if f:
-                    item["sections"].append({"start": a, "end": b, "file": str(f)})
-            if item["sections"]:
-                return Path(item["sections"][0]["file"])
+            item["sections"] = [s_ for s_ in item.get("sections") or [] if Path(s_.get("file", "")).exists()]
+            todo = [m for m in _merge(ranges, dur) if not _covered(item, m[0], m[1])]
+            if todo:
+                opts = dict(base, outtmpl=str(media / f"{item['id']}_sec_%(section_start)s.%(ext)s"),
+                            download_ranges=download_range_func(None, [tuple(m) for m in todo]),
+                            force_keyframes_at_cuts=True)
+                with yt_dlp.YoutubeDL(opts) as y:
+                    y.download([item["url"]])
+                for a, b in todo:
+                    f = _section_file(media, item["id"], a)
+                    if f:
+                        try:
+                            b = min(b, a + media_duration(f))      # what really arrived
+                        except Exception:  # noqa: BLE001
+                            pass
+                        item["sections"].append({"start": a, "end": b, "file": str(f)})
+                item["sections"].sort(key=lambda s_: s_["start"])
+            return all(_covered(item, max(0.0, a), min(dur, b)) for a, b in ranges)
         opts = dict(base, outtmpl=str(media / f"{item['id']}_hd.%(ext)s"))
         with yt_dlp.YoutubeDL(opts) as y:
             y.download([item["url"]])
         if not full.exists():
-            alt = next((p for p in media.glob(f"{item['id']}_hd.*")), None)
+            alt = next((p_ for p_ in media.glob(f"{item['id']}_hd.*") if p_.suffix.lower() in _VIDEO_EXT), None)
             if alt and alt.suffix != ".mp4":
                 run(["ffmpeg", "-y", "-v", "error", "-i", str(alt), "-c", "copy", str(full)])
             elif alt:
                 full = alt
-        return full if full.exists() else None
+        if full.exists():
+            item["hd"] = str(full)
+            return True
+        return False
     except Exception as e:  # noqa: BLE001
         warn(f"   HD download failed for {item['url']}: {str(e)[:150]}")
-        return None
+        return False
 
 
-def locate(item: dict, t: float) -> tuple[str, float] | None:
-    """Map an original-video time to (file, local time)."""
-    if item.get("sections"):
-        for s in item["sections"]:
-            if s["start"] <= t < s["end"]:
-                return s["file"], t - s["start"]
-        best = min(item["sections"], key=lambda s: min(abs(t - s["start"]), abs(t - s["end"])))
-        return best["file"], 0.0
+def download_hd(item: dict, ranges: list[tuple[float, float]], cfg: dict, work: Path) -> Path | None:
+    """Kept for older callers: returns the HD file (or the first section file)."""
+    ensure_hd(item, ranges, cfg, work)
     if item.get("hd"):
-        return item["hd"], t
-    if item.get("proxy"):
-        return item["proxy"], t
+        return Path(item["hd"])
+    return Path(item["sections"][0]["file"]) if item.get("sections") else None
+
+
+def locate(item: dict, t: float, need: float = 0.0, allow_proxy: bool = True) -> tuple[str, float, bool] | None:
+    """Map an original-video time to (file, local time, is_hd).
+
+    Returns None when HD sections exist but do not contain t (the old code silently returned the START of the
+    nearest section instead = footage from a completely different moment) and the preview copy may not be used."""
+    for s_ in item.get("sections") or []:
+        if s_["start"] - 0.05 <= t and t + need <= s_["end"] + 0.25 and Path(s_["file"]).exists():
+            return s_["file"], max(0.0, t - s_["start"]), True
+    if item.get("hd") and Path(item["hd"]).exists():
+        return item["hd"], t, True
+    if allow_proxy and item.get("proxy") and Path(item["proxy"]).exists():
+        return item["proxy"], t, False
     return None

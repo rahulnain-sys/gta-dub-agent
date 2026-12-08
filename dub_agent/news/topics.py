@@ -206,7 +206,7 @@ def scan_hype(cfg: dict, focus: str = "auto") -> list[dict]:
             if hours > 96:
                 continue
             out.append({"title": e["title"], "source": f"YouTube {h}", "group": g, "url": f"https://www.youtube.com/watch?v={e['id']}",
-                        "views": e.get("views", 0), "hours": hours, "is_short": e.get("is_short"),
+                        "views": e.get("views", 0), "hours": hours, "hours_exact": True, "is_short": e.get("is_short"),
                         "hype": e.get("views", 0) / hours ** 0.8, "published": e["timestamp"]})
         return out
     with ThreadPoolExecutor(max_workers=6) as ex:
@@ -230,7 +230,7 @@ def trend_digest(cfg: dict, focus: str, subject: str | None, headlines: list[dic
              "entertainment": "Indian entertainment: Bollywood, OTT, reality shows (Bigg Boss, Roadies, Splitsvilla, Shark Tank)",
              }.get(focus, "Indian + global gaming/esports/creators AND Indian entertainment (Bollywood, OTT, reality shows like Bigg Boss/Roadies)"))
     top = "\n".join(f"- {h['title']} ({h['source']})" for h in headlines[:40])
-    hot = "\n".join(f"- {x['title']} ({x['source']}, {x['views'] // 1000}K views in {x['hours']:.0f}h)" for x in hype[:15])
+    hot = "\n".join(f"- {x['title']} ({x['source']}, {hype_age(x)})" for x in hype[:15])
     prompt = f"""Today is {time.strftime('%d %B %Y')}. Use up to {n} web searches to find what is HOT in the last 48 hours in
 {what}. Prefer results, announcements, controversies, viral moments, milestones - things with a face or a visual.
 Headlines we already have (don't search for these again unless one needs a fact check):
@@ -239,15 +239,28 @@ Blowing up on YouTube right now:
 {hot or '(none)'}
 Return JSON: {{"stories": [{{"headline": "...", "category": "gaming|entertainment", "facts": ["short fact with number/date", "..."],
 "claims": ["unconfirmed claim"], "people": ["names"], "sources": [{{"title": "...", "url": "..."}}]}}]}}
-Give 12-20 stories, most interesting first. Facts must come from what you found; mark rumours as claims."""
+Give 10-14 stories, most interesting first, max 4 facts each (short). Facts must come from what you found; mark
+rumours as claims. The YouTube view numbers above are only a sign of interest: do NOT turn them into "facts" or
+"records" (no "X views in Y hours", no "broke the record") unless a news outlet you found reports exactly that.
+A YouTube search page or an RSS feed address is not a source - give article URLs only."""
     try:
         data, srcs = llm.ask_json(cfg, prompt, task="fast", web=n > 0, max_searches=max(1, n), key="stories",
-                                  max_tokens=5000, step="research digest")
+                                  max_tokens=9000, step="research digest")
+        data["stories"] = [st for st in (data.get("stories") or []) if isinstance(st, dict) and st.get("headline")]
         log(f"   research digest: {len(data.get('stories') or [])} stories, {len(srcs)} sources")
         return data
     except Exception as e:  # noqa: BLE001
         warn(f"Research digest failed ({str(e)[:120]}) - picking from headlines only")
         return {"stories": []}
+
+
+def hype_age(x: dict) -> str:
+    """How a hyped video is described to the AI. The age is only printed when it was really measured: search results
+    carry no upload time, and the old constant "12h" ended up in videos as a made-up fact."""
+    v = int(x.get("views") or 0)
+    if x.get("hours_exact", True) and x.get("hours"):
+        return f"{v:,} views, uploaded {float(x['hours']):.0f}h ago"
+    return f"{v:,} views, uploaded {x.get('age_label') or 'recently'} (exact time NOT known - never quote hours for it)"
 
 
 # ------------------------------------------------------------------ topic picker
@@ -267,7 +280,7 @@ gaming-news channels). Cover the WHOLE scene, not one game:
 - Entertainment: Bollywood/South/Hollywood box office, trailers, OTT releases, actors/artists' viral news.
 Never let one game take more than 1 of every 3 Shorts unless the user asked for that game.
 
-SHORTS (40-60 s): ONE story told as a mini story with a face or a visual you can SHOW. Curiosity-gap titles:
+SHORTS (30-45 s): ONE story told as a mini story with a face or a visual you can SHOW. Curiosity-gap titles:
   "IShowSpeed Said No GTA 6 Marathon. 17 Hours Later... 🎮", "Scout Begged Bigg Boss for 15 Minutes of GTA 6 🎮",
   "BMIC 2026: 4th Stays Home, 12th Goes to PMGC 🎮", "GodLike Owner Claims Jonathan Wanted Rs 25 Lakh a Month 🎮".
   End gaming titles with 🎮, entertainment titles with 🎬.
@@ -282,6 +295,14 @@ WHAT ACTUALLY GETS VIEWS (measured on a comparable channel, 42 Shorts):
   found, esports DRAMA or RESULTS with named players/teams (BMIC qualification 204K, Scout -> Bigg Boss 201K).
 - 32 / 49 / 193 views: dry SPECS and stats (file size, FPS, pre-orders, review scores). NEVER as Shorts.
 - If you can't picture the 1-second opening shot (a face, a trophy lift, a clutch play, a trailer moment), skip it.
+
+VIEW COUNTS ARE NOT A STORY:
+- "X got N views in H hours" is never the title, the hook, the cover or the angle. Everyone can see a view counter.
+  Views only tell US that people care - the video must be about WHAT HAPPENED: who did what, what was revealed,
+  who won, who said what, what changed. For a trailer/update: the single most surprising thing IN it.
+- Never call something a "record" or "fastest" unless a news outlet in the research says so.
+- OUR TAKE: every video carries one line of our own read on the story (why it matters / what happens next). A video
+  that only repeats what a clip or an article says is not worth making.
 """
 
 
@@ -293,11 +314,15 @@ Score every candidate 0-10 on each:
   VISUAL - can we show a face / a moment / a trophy / a trailer shot in the first second? (hype videos = yes)
   INDIA  - does an Indian Hindi-speaking audience care? (Indian creators, teams, shows, India release/price)
   NOVEL  - not in ALREADY MADE, not a story everyone covered days ago, a new angle
-  CLEAR  - can it be told in 45 s with a payoff (a number, a twist, a reveal)?
-Only pick a topic if TOTAL >= 40 and FRESH, VISUAL and NOVEL are all >= 5. Prefer one strong story over two weak ones.
+  CLEAR  - can it be told in 40 s with a payoff (a number, a twist, a reveal)?
+  STORY  - is there an actual event with a payoff (decision, result, reveal, conflict)? "a video has many views" = 0
+Only pick a topic if TOTAL (first six) >= 40, FRESH, VISUAL and NOVEL are all >= 5, and STORY >= 6.
+Prefer one strong story over two weak ones.
 Use OUR CHANNEL results: do more of what WORKED, avoid what FLOPPED. Learn title style from the benchmark.
-TITLE + HOOK CHECK before you output: a real name or number in the first 3 words, a curiosity gap (what happened /
-how much / who), max 70 characters, no clickbait lie, ends with 🎮 (gaming) or 🎬 (entertainment).
+TITLE + HOOK CHECK before you output: a real name in the first 3 words, a curiosity gap about the EVENT (what
+happened / who / how), max 60 characters, no view counts, no clickbait lie, ends with 🎮 (gaming) or 🎬 (entertainment).
+VARIETY: give the Shorts different "format" values and different title shapes - five videos built the same way make
+the channel look machine-made (and YouTube does not monetise templated channels).
 """
 
 
@@ -324,7 +349,7 @@ def pick_topics(headlines: list[dict], cfg: dict, n_shorts: int, n_long: int, fo
     hype = hype or []
     digest = digest or {}
     web_rule = ""
-    hype_txt = "\n".join(f"[Y{i}] {x['source']}: \"{x['title']}\" - {x['views']:,} views in {x['hours']:.0f}h"
+    hype_txt = "\n".join(f"[Y{i}] {x['source']}: \"{x['title']}\" - {hype_age(x)}"
                          f"{' (Short)' if x.get('is_short') else ''}" for i, x in enumerate(hype))
     dig_txt = "\n".join(f"[D{i}] ({st.get('category', '')}) {st.get('headline', '')} | facts: {'; '.join((st.get('facts') or [])[:4])}"
                         f"{' | claims: ' + '; '.join((st.get('claims') or [])[:2]) if st.get('claims') else ''}"
@@ -343,6 +368,8 @@ For each topic give:
 - angle: one line on the story we tell
 - hook: the first spoken line (Hinglish), must stop the scroll
 - subject: "creator", "visual", "drama", "result" (match/tournament outcome), "reveal" (trailer/update) or "spec"
+- format: how the Short is built - "story" (something happened to someone), "versus" (two sides), "three_things"
+  (a trailer/update with several details), "claim_check" (a rumour: sach ya dawa?), "timeline" (an escalation)
 - creator: the streamer/YouTuber/org whose OWN stream or video is the best footage (exact channel name), or ""
 - opening_shot: the exact visual for the first second
 - score: 1-10 predicted views (big names, drama, results and visual moments high; specs 1-2)
@@ -352,8 +379,10 @@ For each topic give:
 - based_on: the ids it comes from, e.g. ["D3", "Y5", "12"] (D = research digest, Y = YouTube hype list, number = headline)
 - stories: (long ROUNDUP only) list of 4-6 {{"headline": "...", "footage_queries": ["..."]}}
 - why_now: why this is hot today
-- scorecard: {{"hype": 0, "fresh": 0, "visual": 0, "india": 0, "novel": 0, "clear": 0, "total": 0}}
-Return JSON only: {{"long": [{{...}}], "shorts": [{{...}}], "rejected": [{{"title": "...", "reason": "why not"}}]}}
+- scorecard: {{"hype": 0, "fresh": 0, "visual": 0, "india": 0, "novel": 0, "clear": 0, "story": 0, "total": 0}}
+  (total = the first six added up)
+Keep every field short (angle and why_now max 25 words). Write "rejected" (max 4, one line each) BEFORE "shorts".
+Return JSON only: {{"long": [{{...}}], "rejected": [{{"title": "...", "reason": "why not"}}], "shorts": [{{...}}]}}
 
 RESEARCH DIGEST (fresh web research, facts checked):
 {dig_txt or "(none)"}
@@ -365,14 +394,27 @@ A hyped video here is often the best Short: tell its story and use that video as
 TODAY'S HEADLINES:
 {chr(10).join(lines) if lines else "(none fetched)"}
 """
-    data, _src = llm.ask_json(cfg, prompt, task="write", web=False, key="shorts", max_tokens=6000,
-                              system=STYLE + "\n" + EDITOR_RULES, step="topic picker")
+    info: dict = {}
+    # was max_tokens=6000: the sample run used exactly 6000 = the list was cut off (5 topics instead of 6, the last
+    # one without a scorecard, "rejected" lost)
+    data, _src = llm.ask_json(cfg, prompt, task="write", web=False, key="shorts", max_tokens=12000,
+                              system=STYLE + "\n" + EDITOR_RULES, step="topic picker", info=info)
     data.setdefault("long", [])
     data.setdefault("shorts", [])
+    data["long"] = [t for t in data["long"] if isinstance(t, dict) and t.get("title")]
+    data["shorts"] = [t for t in data["shorts"] if isinstance(t, dict) and t.get("title")]
+    if info.get("truncated") and data["shorts"]:
+        warn("   topic list was cut off - dropping the last (unfinished) candidate")
+        data["shorts"].pop()
+    # a candidate without a hook or a scorecard is an unfinished answer, not a topic
+    data["shorts"] = [t for t in data["shorts"] if t.get("hook") and isinstance(t.get("scorecard"), dict)] or data["shorts"]
     for t in data["long"] + data["shorts"]:
         t["category"] = "entertainment" if str(t.get("category", "")).lower().startswith("ent") else "gaming"
-        t.setdefault("footage_queries", [t.get("title", "")])
-        t.setdefault("names", [])
+        if not isinstance(t.get("footage_queries"), list) or not t["footage_queries"]:
+            t["footage_queries"] = [t.get("title", "")]
+        if not isinstance(t.get("names"), list):
+            t["names"] = []
+        t["format"] = str(t.get("format") or "story").lower().replace(" ", "_")
         for st in t.get("stories") or []:      # roundup: footage for every story
             t["footage_queries"] += [q for q in (st.get("footage_queries") or [])[:2] if q not in t["footage_queries"]]
     stories = digest.get("stories") or []
@@ -382,6 +424,11 @@ TODAY'S HEADLINES:
         t["footage_urls"] = [hype[int(x[1:])]["url"] for x in ids
                              if x.startswith("Y") and x[1:].isdigit() and int(x[1:]) < len(hype)]
     data["long"] = data["long"][:n_long]
+    def _view_count_title(t):
+        import re as _re
+        return bool(_re.search(r"\b\d[\d.,]*\s*(k|m|lakh|lac|crore|cr|million)?\+?\s*views?\b",
+                               str(t.get("title", "")) + " " + str(t.get("hook", "")), _re.I))
+
     def total(t):
         sc = t.get("scorecard") or {}
         try:
@@ -391,7 +438,8 @@ TODAY'S HEADLINES:
     def passes(t):
         sc = t.get("scorecard") or {}
         try:
-            return total(t) >= 40 and all(float(sc.get(k, 5)) >= 5 for k in ("fresh", "visual", "novel"))
+            return (total(t) >= 40 and all(float(sc.get(k, 5)) >= 5 for k in ("fresh", "visual", "novel"))
+                    and float(sc.get("story", 6)) >= 6 and not _view_count_title(t))
         except (TypeError, ValueError):
             return True
     cands = [t for t in data["shorts"] if str(t.get("subject", "")).lower() != "spec"] or data["shorts"]

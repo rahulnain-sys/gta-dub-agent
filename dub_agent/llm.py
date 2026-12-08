@@ -55,16 +55,23 @@ def _client():
     return _CLIENT
 
 
+_MODEL_IDS: list[str] | None = None      # fetched once per run (it used to be one extra API request per call)
+
+
 def _model_for(cfg: dict, task: str) -> list[str]:
+    global _MODEL_IDS
     a = _acfg(cfg)
     want = a["write_model"] if task == "write" else a["fast_model"]
     family = "sonnet" if task == "write" else "haiku"
     out = [m for m in [want] if m not in _BAD_MODELS]
-    try:  # newest model of the same family that this key can use, as a fallback
-        ids = [m.id for m in _client().models.list(limit=50)]
-        out += [m for m in ids if family in m and m not in out and m not in _BAD_MODELS][:2]
-    except Exception:  # noqa: BLE001
-        pass
+    if _MODEL_IDS is None:
+        try:  # newest model of the same family that this key can use, as a fallback
+            with _LOCK:
+                if _MODEL_IDS is None:
+                    _MODEL_IDS = [m.id for m in _client().models.list(limit=50)]
+        except Exception:  # noqa: BLE001
+            _MODEL_IDS = []
+    out += [m for m in (_MODEL_IDS or []) if family in m and m not in out and m not in _BAD_MODELS][:2]
     return out or [want]
 
 
@@ -145,17 +152,16 @@ def _anthropic_call(cfg: dict, content, task: str, web: bool, max_searches: int,
                                     if len(system) > 4000 else system)
                 if tools:
                     kw["tools"] = tools
-                blocks = []
+                blocks, cut = [], False
                 for _turn in range(4):          # server tools can pause a long turn - continue it
                     resp = _client().messages.create(**kw)
                     _add_usage(cfg, model, resp.usage, step)
                     blocks += list(resp.content)
-                    if resp.stop_reason == "max_tokens":
-                        warn(f"   {step}: answer hit the {max_tokens}-token limit (repairing what came back)")
+                    cut = resp.stop_reason == "max_tokens"
                     if resp.stop_reason != "pause_turn":
                         break
                     kw["messages"] = messages + [{"role": "assistant", "content": resp.content}]
-                return model, blocks
+                return model, blocks, cut
             except anthropic.NotFoundError as e:
                 warn(f"Claude model {model} not available to your key - trying another")
                 _BAD_MODELS.add(model)
@@ -197,9 +203,14 @@ def _sources_from(blocks) -> list[dict]:
 
 def ask_json(cfg: dict, prompt: str, task: str = "write", web: bool = False, max_searches: int = 4,
              max_tokens: int = 12000, system: str = "", key: str = "items", images: list[bytes] | None = None,
-             step: str = ""):
-    """Ask for JSON. Returns (dict, sources). With web=True the model searches the live web first."""
+             step: str = "", info: dict | None = None):
+    """Ask for JSON. Returns (dict, sources). With web=True the model searches the live web first.
+
+    info (optional dict) receives {"truncated": bool}: True when the answer was cut off at the token limit even
+    after one bigger retry - the caller must then treat the LAST item of any list as unfinished."""
     from .brain import as_obj
+    if info is not None:
+        info["truncated"] = False
     if provider(cfg) == "anthropic":
         content = []
         for img in images or []:
@@ -207,16 +218,29 @@ def ask_json(cfg: dict, prompt: str, task: str = "write", web: bool = False, max
                                                         "data": base64.b64encode(img).decode()}})
         content.append({"type": "text", "text": prompt + "\n\nReply with the JSON only (no markdown, no commentary)."})
         st = step or ("scan" if images else task)
-        model, blocks = _anthropic_call(cfg, content, task, web, max_searches, max_tokens, system, st)
+        model, blocks, cut = _anthropic_call(cfg, content, task, web, max_searches, max_tokens, system, st)
         text = "".join(getattr(b, "text", "") for b in blocks if getattr(b, "type", "") == "text")
+        if cut and not web:
+            # A cut-off answer used to be "repaired" and used as if complete (half sentences ended up in videos).
+            # Ask once more with double the room; only if that is cut off too do we fall back to the repair.
+            bigger = int(min(max_tokens * 2, 20000))
+            warn(f"   {st}: answer hit the {max_tokens}-token limit - asking again with {bigger}")
+            model, blocks, cut = _anthropic_call(cfg, content, task, False, 1, bigger, system, st)
+            text = "".join(getattr(b, "text", "") for b in blocks if getattr(b, "type", "") == "text")
+        if cut:
+            warn(f"   {st}: answer was cut off at the token limit - the last item may be incomplete")
+            if info is not None:
+                info["truncated"] = True
         data = _parse_any(text)
         if data is None:
             # one re-ask, without web search (the facts are already in the first answer)
             warn(f"   {st}: answer was not valid JSON - asking once more")
             content[-1] = {"type": "text", "text": prompt + "\n\nReply with VALID JSON only: escape every double quote inside "
                            "strings as \\\" (or use single quotes inside titles), no markdown, no commentary, keep it compact."}
-            model, blocks2 = _anthropic_call(cfg, content, task, False, 1, int(max_tokens * 1.3), system, st)
+            model, blocks2, cut2 = _anthropic_call(cfg, content, task, False, 1, int(max(max_tokens * 1.5, 1500)), system, st)
             data = _parse_any("".join(getattr(b, "text", "") for b in blocks2 if getattr(b, "type", "") == "text"))
+            if cut2 and info is not None:
+                info["truncated"] = True
             if data is None:
                 raise RuntimeError(f"{st}: Claude did not return readable JSON twice - try the command again")
         return as_obj(data, key), (_sources_from(blocks) if web else [])
@@ -278,8 +302,10 @@ def _sheet(frames: list[tuple[float, bytes]], cols: int = 3) -> bytes:
         im = Image.open(io.BytesIO(jpg)).convert("RGB")
         x, y = (i % cols) * w, (i // cols) * h
         sheet.paste(im, (x, y))
-        lab = f"{int(t // 60)}:{t % 60:04.1f}"
-        d.rectangle((x, y, x + 96, y + 34), fill=(0, 0, 0))
+        # plain SECONDS. The old "m:ss" labels were read back as one number by the model ("2:45" -> 245 s), so
+        # every scene after the first minute of a trailer pointed at the wrong moment, often past the end of the video
+        lab = f"{t:.0f}s"
+        d.rectangle((x, y, x + 22 + 15 * len(lab), y + 34), fill=(0, 0, 0))
         d.text((x + 6, y + 3), lab, fill=(255, 255, 0), font=font)
     buf = io.BytesIO()
     sheet.save(buf, "JPEG", quality=80)
@@ -295,35 +321,53 @@ def scan_video(path, start: float, length: float, cfg: dict, note: str = "") -> 
     per = int(a["frames_per_sheet"])
     n_frames = int(min(per * int(a["max_sheets"]), max(per * 2, length / 4)))   # ~1 frame / 4 s, 18-54 frames
     step = max(2.0, length / n_frames)
-    times = [start + step * (k + 0.5) for k in range(int(length / step))][:n_frames]
+    times = [float(round(start + step * (k + 0.5))) for k in range(int(length / step))][:n_frames]
     # the file given starts at `start` (chunk files begin at 0); labels show the real time in the source video
     frames = [(t, f) for t in times if (f := _frame(Path(path), t - start))]
     if not frames:
         return []
     sheets = [_sheet(frames[i:i + per]) for i in range(0, len(frames), per)]
     prompt = f"""These {len(sheets)} image(s) are contact sheets of frames from one video, {step:.1f} s apart.
-The yellow label on each frame is its time in the video (minutes:seconds).
+The yellow label on each frame is its time in the video in SECONDS (for example "125s" = 2 min 5 s).
+Use exactly those numbers for start/end - do not convert them.
 {note}
 Log the usable SCENES for a news video: group neighbouring frames that show the same moment into one scene.
-For each scene give start/end in SECONDS (from the labels; end = last frame time + {step:.0f}), what is on screen,
+For each scene give start/end in SECONDS (from the labels; end = last frame's label + {step:.0f}), what is on screen,
 how strong it is as a visual (score 1-10: faces/reactions, action, recognisable game/movie moments score high;
 menus, black screens, logos, static text score 1-3), where the main subject is horizontally (focus_x 0-1),
 and if a streamer webcam/facecam overlay is visible, its box as fractions [x, y, w, h], else null.
-JSON: {{"scenes": [{{"start": 0, "end": 0, "score": 0, "category": "reaction|action|gameplay|trailer|interview|text|other",
-"what": "...", "focus_x": 0.5, "facecam": null}}]}}"""
+NEVER usable (category "junk", score 1): black or near-black frames, studio/publisher logos, title cards, credits
+("music by", "a film by"), age-rating or disclaimer cards, YouTube END SCREENS (coloured panel with "watch more" /
+"subscribe" boxes), sponsor reads, loading screens. "face": true when a real person's face is clearly visible.
+Keep "what" under 20 words.
+JSON: {{"scenes": [{{"start": 0, "end": 0, "score": 0, "category": "reaction|action|gameplay|trailer|interview|text|junk",
+"what": "...", "focus_x": 0.5, "facecam": null, "face": false}}]}}"""
     try:
-        data, _ = ask_json(cfg, prompt, task="fast", key="scenes", images=sheets, max_tokens=3000, step="footage scan")
+        data, _ = ask_json(cfg, prompt, task="fast", key="scenes", images=sheets, max_tokens=6000, step="footage scan")
     except Exception as e:  # noqa: BLE001
         warn(f"   frame scan failed: {str(e)[:120]}")
         return []
-    out = []
+    out, bad = [], 0
+    lo, hi = start - 1.0, start + length
     for s in data.get("scenes") or []:
+        if not isinstance(s, dict):
+            continue
         try:
-            s0, s1 = float(s.get("start", 0)), float(s.get("end", 0))
+            s0, s1 = float(str(s.get("start", 0)).rstrip("s")), float(str(s.get("end", 0)).rstrip("s"))
         except (TypeError, ValueError):
             continue
+        if not (lo <= s0 < hi):             # a time that is not in this part of the video cannot be trusted
+            bad += 1
+            continue
+        s1 = min(s1, hi)
         if s1 - s0 < 1.5:
-            s1 = s0 + step
-        out.append({**s, "start": round(s0, 2), "end": round(s1, 2), "score": float(s.get("score") or 5)})
+            s1 = min(s0 + step, hi)
+        try:
+            score = float(s.get("score") or 5)
+        except (TypeError, ValueError):
+            score = 5.0
+        out.append({**s, "start": round(s0, 2), "end": round(s1, 2), "score": score})
+    if bad:
+        warn(f"     {bad} scene(s) had times outside this part of the video - ignored")
     log(f"     Claude logged {len(out)} scene(s) from {len(frames)} frames")
     return out
