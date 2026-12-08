@@ -235,3 +235,19 @@ Change models/limits in `config.yaml` under `anthropic:`. Without a Claude key t
 - **Packaging review:** a second pass scores title / cover / hook and rewrites anything under 8/10 before voicing.
 - **Clearer voice:** rumble cut, gentle compression and presence boost on the narration (`voice_polish`).
 - Memory lives in work/memory/ on your laptop (not uploaded).
+
+
+## v10 - one proven niche + moment mining
+
+Data (Dec 2026): our 26 Shorts mixed 6 topics (best 2.8K, Hollywood/OTT trailers 85-570 views); the benchmark's
+last 30 are ~all "Indian creator did X in GTA 6" (8K-842K). So:
+- **Default focus = gaming:** Indian gaming creators + the games they play + Indian esports. (`--focus entertainment`
+  still works - better on a second channel.)
+- **Moment mining:** for the hottest Indian creator videos/streams, the agent reads YouTube's "most replayed" graph,
+  downloads only those spots, and Claude describes what happens - each one becomes a Short with guaranteed footage.
+  Settings: `news: moment_videos: 5, moments_per_video: 2`.
+- **Watch list:** 29 Indian creators/orgs (Techno Gamerz, Total Gaming, Mythpat, Live Insaan, GamerFleet, BeastBoyShub,
+  Triggered Insaan, RawKnee, Desi Gamers, Rachitroo, Fukra Insaan, Antaryami, Chapati Hindustani Gamer, ShreeMan,
+  Joker Ki Haveli, RON Gaming, CarryMinati, Scout, Mortal, Jonathan, Payal, Gyan, Dynamo, Snax, 8bit Thug, S8UL,
+  GodLike, Team Apex) + whatever the scout learns.
+- **Titles:** English, creator name first, specific action, short twist ("...It Was a Robbery 🎮").

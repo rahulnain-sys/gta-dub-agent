@@ -129,6 +129,8 @@ def prepare_and_scan(item: dict, cfg: dict, work: Path, topic: dict) -> dict:
     from ..download import chunk_proxy, cut_segment, fetch_proxy, make_proxy
 
     media = ensure_dir(work / "news_media")
+    if item.get("prescanned") and item.get("scenes"):
+        return item
     cache = media / f"{item['id']}_scenes.json"
     if cache.exists():
         cached = read_json(cache)
@@ -263,4 +265,7 @@ def locate(item: dict, t: float) -> tuple[str, float] | None:
         return item["hd"], t
     if item.get("proxy"):
         return item["proxy"], t
+    for s in item.get("lowres_sections") or []:      # moment clip (360p) if the HD download failed
+        if s["start"] <= t < s["end"] and Path(s["file"]).exists():
+            return s["file"], t - s["start"]
     return None

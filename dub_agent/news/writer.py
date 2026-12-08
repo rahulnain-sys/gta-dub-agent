@@ -41,6 +41,8 @@ WRITING RULES:
 COVER (the first 1.5 seconds of a Short work as its thumbnail - this decides the swipe):
 - "cover_text": 3-7 words in caps-style Hinglish/English, the most shocking fact, with the 1-2 key words wrapped in
   *stars* for yellow highlight, e.g. "SPEED NE BOLA NO... *17 GHANTE* BAAD", "*₹25 LAKH* MAHINA?", "BIGG BOSS MEIN *SCOUT*?!"
+TITLE: English, the Indian creator's NAME FIRST, a specific concrete action (past tense), then a short twist sentence,
+  45-90 characters, ends with 🎮 - e.g. "Techno Gamerz Went for Breakfast in GTA 6. It Was a Robbery 🎮".
 - "cover_tag": 1-2 words badge: BREAKING / VIRAL / EXPOSED / RESULT / CONFIRMED / LEAK / DRAMA
 
 Return JSON only (no description/tags/Devanagari - a second step writes those):
@@ -171,9 +173,13 @@ FOOTAGE SCENES you can show (pick the scene that matches what the narration says
 
 CRITIC = """You are the toughest packaging editor of a viral Hindi gaming/entertainment Shorts channel.
 Judge this Short's packaging. A viewer decides in 1 second from the COVER and the first spoken line, and in search
-from the TITLE. Score 1-10 each: title, cover_text, hook. Rules: real name or number in the first 3 words, curiosity
-gap, max 70 characters for the title, max 7 words for the cover (key words in *stars*), hook max 8 spoken words
-that make you NEED the next sentence, no lies beyond the facts, gaming titles end with 🎮, entertainment with 🎬.
+from the TITLE. Score 1-10 each: title, cover_text, hook.
+TITLE formula that wins on this niche (benchmark: 842K "Ajjubhai Made GTA 6 Speak Hindi 🎮", 103K "Techno Gamerz Stole a
+Car in GTA 6, Then Registered It in His Name 🎮", 84K "Techno Gamerz Went for Breakfast in GTA 6. It Was a Robbery 🎮"):
+English, the Indian creator's NAME FIRST, a specific concrete action in past tense, then a short twist sentence,
+45-90 characters, ends with 🎮. No Hinglish, no view-count stats, no vague "shocking".
+COVER: max 7 words, key words in *stars*. HOOK: max 8 spoken Hinglish words that make you NEED the next sentence.
+No lies beyond the facts.
 If any score is below 8, rewrite that part (keep facts identical). The hook rewrite must come with "hook_speak":
 the same words in Devanagari as spoken (numbers as words).
 Return JSON only: {"scores": {"title": 0, "cover_text": 0, "hook": 0}, "title": "...", "cover_text": "...",

@@ -88,7 +88,7 @@ DEFAULTS: dict = {
         "max_queue_days": 2,          # don't make new videos if publish slots are already booked this far ahead
     },
     "news": {                         # python -m dub_agent make  (news & entertainment videos)
-        "focus": "auto",              # auto = mostly gaming/esports + the biggest entertainment news | gaming | entertainment
+        "focus": "gaming",            # gaming = Indian creators + games + esports (proven niche) | entertainment | auto
         "shorts_per_run": 4,          # python -m dub_agent shorts
         "cta": {"roman": "Aisi hi khabron ke liye Khabar Yaha Waha Ki ko subscribe karo!",
                 "speak": "ऐसी ही ख़बरों के लिए ख़बर यहाँ वहाँ की को सब्सक्राइब करो!"},

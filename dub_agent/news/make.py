@@ -52,7 +52,14 @@ def make_one(topic: dict, fmt: str, tdir: Path, cfg: dict, headlines: list[dict]
         n_pick = int(cfg.get("news", {}).get("videos_per_long" if fmt == "long" else "videos_per_short",
                                              3 if fmt == "long" else 2))
         urls = list(footage_urls or []) + [u for u in topic.get("footage_urls") or [] if u not in (footage_urls or [])]
-        items = F.search_footage(topic, cfg, n_pick, urls or None)
+        mo = topic.get("moment")
+        if mo:   # the most-replayed spot of the creator's own video = the main footage, already scanned
+            urls = [u for u in urls if u != mo["url"]]
+        items = F.search_footage(topic, cfg, n_pick - (1 if mo else 0), urls or None) if (not mo or n_pick > 1) else []
+        if mo:
+            items.insert(0, {"id": mo["id"], "url": mo["url"], "title": mo["title"], "channel": mo["creator"],
+                             "duration": mo["duration"], "scenes": mo["scenes"], "prescanned": True,
+                             "lowres_sections": [{"start": mo["start"], "end": mo["end"], "file": mo.get("clip", "")}]})
         with ThreadPoolExecutor(max_workers=2) as ex:
             items = list(ex.map(lambda it: F.prepare_and_scan(it, cfg, work, topic), items))
         items = [it for it in items if it.get("scenes")]
@@ -128,13 +135,22 @@ def run(cfg: dict, n_shorts: int = 4, n_long: int = 0, minutes: float = 10, focu
         hype = [x for x in sorted(hype, key=lambda x: -x["hype"]) if not (x["url"] in seen or seen.add(x["url"]))][:40]
     else:
         hype = discover_trending(cfg, "auto", [topic])[:15]
+    moments = []
+    if not topic and focus != "entertainment":
+        from .scout import mine_moments
+        try:
+            moments = mine_moments(cfg, hype, Path(cfg["work_dir"]))
+        except Exception as e:  # noqa: BLE001
+            warn(f"Moment miner skipped ({str(e)[:100]})")
+    write_json(batch / "moments.json", moments)
     digest = trend_digest(cfg, focus, topic, headlines, hype)
     brief = learning_brief(cfg)
     write_json(batch / "brief.txt.json", {"brief": brief})
     write_json(batch / "hype.json", hype)
     write_json(batch / "digest.json", digest)
     log("Choosing topics...")
-    plan = pick_topics(headlines, cfg, n_shorts, n_long, focus, topic, hype=hype, digest=digest, brief=brief)
+    plan = pick_topics(headlines, cfg, n_shorts, n_long, focus, topic, hype=hype, digest=digest, brief=brief,
+                       moments=moments)
     write_json(batch / "plan.json", plan)
     for t in plan["long"]:
         log(f"   LONG : {t.get('title')}  - {str(t.get('why_now', ''))[:90]}")

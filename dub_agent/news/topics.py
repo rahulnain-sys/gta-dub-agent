@@ -54,9 +54,12 @@ DEFAULT_REDDIT = ["gaming", "Games", "IndianGaming", "BGMI", "PUBGMobile", "espo
 # Channels whose newest videos/streams are checked for hype every run (free: YouTube RSS, no AI).
 # Edit in config.yaml -> news: watch_channels.  Handles checked on YouTube, Dec 2026.
 DEFAULT_WATCH = {
-    "gaming": ["@S8ULGG", "@GodLikeEsportss", "@Team.ApexGaming", "@TotalGaming093", "@TechnoGamerzOfficial",
-               "@CarryisLive", "@Mythpat", "@PAYALGAMING", "@JONATHANGAMINGYT", "@officialscoutop", "@MortaLyt",
-               "@8bitthug", "@DynamoGaming", "@GyanGaming", "@SnaxGaming"],
+    "gaming": ["@TechnoGamerzOfficial", "@TotalGaming093", "@Mythpat", "@liveinsaan", "@GamerFleet", "@BeastBoyShub",
+               "@thecasetoopapa", "@triggeredinsaan", "@TheRawKneeGames", "@DesiGamers_", "@theRachitroo",
+               "@FukraInsaan", "@AntaryamiGaming", "@ChapatiHindustaniGamer", "@shreemanlegendliveofficial",
+               "@Jokerkihavelii", "@RONGAMING72", "@CarryisLive", "@officialscoutop", "@MortaLyt", "@JONATHANGAMINGYT",
+               "@PAYALGAMING", "@GyanGaming", "@DynamoGaming", "@SnaxGaming", "@8bitthug",
+               "@S8ULGG", "@GodLikeEsportss", "@Team.ApexGaming"],
     "entertainment": ["@jiohotstarreality", "@colorstv", "@MTVIndiaa", "@SharkTankIndia"],
 }
 
@@ -253,57 +256,67 @@ Give 12-20 stories, most interesting first. Facts must come from what you found;
 # ------------------------------------------------------------------ topic picker
 
 STYLE = """
-CHANNEL: Khabar Yaha Waha Ki - Hindi/Hinglish gaming + entertainment NEWS with regular updates (like the big Indian
-gaming-news channels). Cover the WHOLE scene, not one game:
-- Indian esports: BGMI / PUBG Mobile tournaments (BGIS, BMPS, BGMS, PMGC, PMWC, EWC), Free Fire, Valorant India,
-  orgs (S8UL, GodLike, Soul, Team XSpark, Orangutan, Revenant, Global Esports, Gods Reign...), roster moves,
-  transfers, wins, prize money, player achievements, controversies, bans.
-- Global esports: Esports World Cup, Valorant Champions/Masters, CS2 Majors, LoL Worlds, Dota TI, foreign orgs
-  (Sentinels, Fnatic, T1, Team Liquid, Falcons...), Indian players abroad.
-- Creators/streamers: Indian (CarryMinati, Techno Gamerz, Scout, Mortal, Jonathan, Mythpat, Payal...) and global
-  (IShowSpeed, Kai Cenat, MrBeast, xQc...) viral moments, milestones, drama.
-- Games: big launches and updates (GTA 6 is ONE of many), trailers, release dates, India pricing, bans/unbans,
-  BGMI/PUBG updates and events, upcoming games.
-- Entertainment: Bollywood/South/Hollywood box office, trailers, OTT releases, actors/artists' viral news.
-Never let one game take more than 1 of every 3 Shorts unless the user asked for that game.
+CHANNEL: Khabar Yaha Waha Ki - Hindi voice-over Shorts about INDIAN GAMING CREATORS and the games they play
+(GTA 6 right now, BGMI/PUBG, Free Fire, Minecraft...), plus Indian esports drama. One niche, done better than anyone.
 
-SHORTS (40-60 s): ONE story told as a mini story with a face or a visual you can SHOW. Curiosity-gap titles:
-  "IShowSpeed Said No GTA 6 Marathon. 17 Hours Later... 🎮", "Scout Begged Bigg Boss for 15 Minutes of GTA 6 🎮",
-  "BMIC 2026: 4th Stays Home, 12th Goes to PMGC 🎮", "GodLike Owner Claims Jonathan Wanted Rs 25 Lakh a Month 🎮".
-  End gaming titles with 🎮, entertainment titles with 🎬.
-LONG VIDEO (8-12 min): either a deep dive ("<Name>: The Truth (<keywords>)", "<A> vs <B>: The Full Timeline
-  (What's Confirmed, What's Only Claimed)", "The Real Story Behind <X>") or a news ROUNDUP of the week's 4-6 biggest
-  stories ("Indian Esports This Week: <3 hooks>", "Gaming News Roundup: <3 hooks>") - pick whichever has the most
-  interest today. Indian angle preferred.
+PROVEN BY REAL DATA (Dec 2026):
+Benchmark channel (same format, 5.6K subs) - its last 30 Shorts:
+  842K "Ajjubhai Made GTA 6 Speak Hindi 🎮"
+  743K "Techno Gamerz Got 100 Million GTA 6 Views in 10 Days 🎮"
+  130K "GamerFleet Played GTA 6 for 66 Hours Until He Beat It 🎮"
+  103K "Techno Gamerz Stole a Car in GTA 6, Then Registered It in His Name 🎮"
+   84K "Techno Gamerz Went for Breakfast in GTA 6. It Was a Robbery 🎮"
+   48K "Mythpat Found a Rare Vice City Car in GTA 6. It Didn't Last 🎮"
+   46K "GTA 6 Hid the Ninja Turtles in a Sewer 🎮"        37K "GTA 6's New Patch Killed These Glitches. One Money Glitch Still Works 🎮"
+   27K "Live Insaan Wanted 6-Star Police in GTA 6. He Got This Far 🎮"
+   22K "Kai Cenat Robbed All 8 Big Banks in GTA 6 in One Run. Then He Counted the Cash 🎮"
+  Its weakest: 3.8K-9K = game trivia with no creator (album charts, radio ads, award nominations).
+OUR channel so far (27 subs): best 2.7-2.8K = Indian creator moments (Scout in Bigg Boss, Techno Gamerz in GTA 6,
+  Sheru bhai, PMGC watch party). WORST 85-570 = Hollywood/OTT trailers (Soldier Boy 336, Simpsons 570),
+  foreign streamers with no action (Ninja quit 85, Kai Cenat review 218), patch notes (BGMI 4.7 148), "X views in
+  Y hours" trailer stats.
+
+THE WINNING FORMATS (use these, in this order):
+  1) CREATOR MOMENT - an Indian creator did something specific/funny/crazy in a game:
+     "<Creator> <did specific thing> in <Game>. <Twist sentence>"  - footage = his own stream/video at that moment.
+  2) GAME SECRET - "<Game> Hid <famous thing> in <place>" / "<Game>'s Creepiest Room Needs a Code" - gameplay footage.
+  3) PATCH/GLITCH THAT MATTERS - "<Game>'s New Patch Killed X. One Y Still Works".
+  4) CREATOR RECORD - marathon hours, record views, money earned, by a BIG Indian creator.
+  5) ESPORTS DRAMA - Indian team/player result, rivalry, exit, transfer - with names and the clutch moment.
+  Gaming creators crossing into reality shows (Scout/streamer in Bigg Boss) count as CREATOR MOMENT.
+NEVER (on this channel): Hollywood/Bollywood trailers, OTT/series news, celebrity gossip with no gaming creator,
+  patch notes without a visual, view-count stats about trailers, foreign creators doing nothing visual.
+
+TITLES: English, 45-90 characters, the Indian creator's NAME FIRST, a specific concrete action, then a short
+  twist sentence ("It Was a Robbery.", "It Didn't Last.", "He Got This Far."). Past tense. Ends with 🎮.
+  No Hinglish in titles, no "X lakh views in Y hours" unless the number itself is historic.
+LONG VIDEO (8-12 min): the week's biggest Indian creator + game stories as a countdown/roundup, or one deep
+  creator/esports controversy timeline ("What's Confirmed, What's Only Claimed").
 Neutral and factual on controversies: separate confirmed facts from claims. Never invent facts.
-
-WHAT ACTUALLY GETS VIEWS (measured on a comparable channel, 42 Shorts):
-- 1.29M / 428K / 204K / 201K / 138K views: a NAMED CREATOR doing something surprising, a FUNNY/WEIRD visual players
-  found, esports DRAMA or RESULTS with named players/teams (BMIC qualification 204K, Scout -> Bigg Boss 201K).
-- 32 / 49 / 193 views: dry SPECS and stats (file size, FPS, pre-orders, review scores). NEVER as Shorts.
-- If you can't picture the 1-second opening shot (a face, a trophy lift, a clutch play, a trailer moment), skip it.
 """
 
 
 EDITOR_RULES = """
 EDITORIAL DECISION RULES - be strict, a weak pick wastes a day of uploads:
 Score every candidate 0-10 on each:
+  FORMAT - matches a WINNING FORMAT above (creator moment / game secret / patch-glitch / creator record / esports drama)
   HYPE   - proof people care RIGHT NOW (views per hour, several outlets, a trending video, comments)
   FRESH  - last 24 h = 10, 48 h = 6, older = 0 unless there is a new development today
   VISUAL - can we show a face / a moment / a trophy / a trailer shot in the first second? (hype videos = yes)
   INDIA  - does an Indian Hindi-speaking audience care? (Indian creators, teams, shows, India release/price)
   NOVEL  - not in ALREADY MADE, not a story everyone covered days ago, a new angle
   CLEAR  - can it be told in 45 s with a payoff (a number, a twist, a reveal)?
-Only pick a topic if TOTAL >= 40 and FRESH, VISUAL and NOVEL are all >= 5. Prefer one strong story over two weak ones.
+Only pick a topic if TOTAL >= 45 and FORMAT, FRESH, VISUAL and NOVEL are all >= 5. A MOMENT (M) from an Indian
+creator's video is usually the strongest pick - prefer them. Prefer one strong story over two weak ones.
 Use OUR CHANNEL results: do more of what WORKED, avoid what FLOPPED. Learn title style from the benchmark.
-TITLE + HOOK CHECK before you output: a real name or number in the first 3 words, a curiosity gap (what happened /
-how much / who), max 70 characters, no clickbait lie, ends with 🎮 (gaming) or 🎬 (entertainment).
+TITLE CHECK before you output: English, creator name first, specific action, short twist sentence, 45-90 characters,
+no clickbait lie, ends with 🎮 - exactly like the benchmark titles above.
 """
 
 
 def pick_topics(headlines: list[dict], cfg: dict, n_shorts: int, n_long: int, focus: str = "auto",
                 manual_topic: str | None = None, hype: list[dict] | None = None, digest: dict | None = None,
-                brief: str = "") -> dict:
+                brief: str = "", moments: list[dict] | None = None) -> dict:
     """Choose today's topics. manual_topic = the user's own question/topic (ask mode): everything is built on it."""
     from .. import llm
 
@@ -324,6 +337,10 @@ def pick_topics(headlines: list[dict], cfg: dict, n_shorts: int, n_long: int, fo
     hype = hype or []
     digest = digest or {}
     web_rule = ""
+    moments = moments or []
+    mom_txt = "\n".join(f"[M{i}] {m['creator']} - \"{m['title']}\" ({m['views']:,} views in {m['hours']:.0f}h) - "
+                        f"most-replayed moment at {int(m['start']) // 60}:{int(m['start']) % 60:02d}: {m['what']}"
+                        for i, m in enumerate(moments))
     hype_txt = "\n".join(f"[Y{i}] {x['source']}: \"{x['title']}\" - {x['views']:,} views in {x['hours']:.0f}h"
                          f"{' (Short)' if x.get('is_short') else ''}" for i, x in enumerate(hype))
     dig_txt = "\n".join(f"[D{i}] ({st.get('category', '')}) {st.get('headline', '')} | facts: {'; '.join((st.get('facts') or [])[:4])}"
@@ -349,11 +366,15 @@ For each topic give:
 - names: key people/teams/games/movies (used to search footage)
 - footage_queries: 3-5 YouTube searches that find REAL footage of this exact story (the creator's stream/VOD,
   the tournament broadcast/highlights, the official trailer, interviews). Specific: names + event + game/movie.
-- based_on: the ids it comes from, e.g. ["D3", "Y5", "12"] (D = research digest, Y = YouTube hype list, number = headline)
+- based_on: the ids it comes from, e.g. ["M1"], ["D3", "Y5"] (M = moment, D = research digest, Y = YouTube hype list, number = headline)
 - stories: (long ROUNDUP only) list of 4-6 {{"headline": "...", "footage_queries": ["..."]}}
 - why_now: why this is hot today
-- scorecard: {{"hype": 0, "fresh": 0, "visual": 0, "india": 0, "novel": 0, "clear": 0, "total": 0}}
+- scorecard: {{"format": 0, "hype": 0, "fresh": 0, "visual": 0, "india": 0, "novel": 0, "clear": 0, "total": 0}}
 Return JSON only: {{"long": [{{...}}], "shorts": [{{...}}], "rejected": [{{"title": "...", "reason": "why not"}}]}}
+
+MOMENTS - the most-replayed parts of today's hottest Indian creator videos (what viewers rewatch = the best Shorts;
+the clip is already downloaded and logged, so the footage is guaranteed):
+{mom_txt or "(none today)"}
 
 RESEARCH DIGEST (fresh web research, facts checked):
 {dig_txt or "(none)"}
@@ -381,17 +402,21 @@ TODAY'S HEADLINES:
         t["digest"] = [stories[int(x[1:])] for x in ids if x.startswith("D") and x[1:].isdigit() and int(x[1:]) < len(stories)]
         t["footage_urls"] = [hype[int(x[1:])]["url"] for x in ids
                              if x.startswith("Y") and x[1:].isdigit() and int(x[1:]) < len(hype)]
+        mom = [moments[int(x[1:])] for x in ids if x.startswith("M") and x[1:].isdigit() and int(x[1:]) < len(moments)]
+        if mom:
+            t["moment"] = mom[0]
+            t["footage_urls"] = [mom[0]["url"]] + [u for u in t["footage_urls"] if u != mom[0]["url"]]
     data["long"] = data["long"][:n_long]
     def total(t):
         sc = t.get("scorecard") or {}
         try:
-            return float(sc.get("total") or sum(float(sc.get(k) or 0) for k in ("hype", "fresh", "visual", "india", "novel", "clear")))
+            return float(sc.get("total") or sum(float(sc.get(k) or 0) for k in ("format", "hype", "fresh", "visual", "india", "novel", "clear")))
         except (TypeError, ValueError):
             return float(t.get("score") or 5) * 6
     def passes(t):
         sc = t.get("scorecard") or {}
         try:
-            return total(t) >= 40 and all(float(sc.get(k, 5)) >= 5 for k in ("fresh", "visual", "novel"))
+            return total(t) >= 45 and all(float(sc.get(k, 5)) >= 5 for k in ("format", "fresh", "visual", "novel"))
         except (TypeError, ValueError):
             return True
     cands = [t for t in data["shorts"] if str(t.get("subject", "")).lower() != "spec"] or data["shorts"]

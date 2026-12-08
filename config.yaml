@@ -105,6 +105,6 @@ anthropic:
 
 # ---------------- NEWS VIDEOS ----------------
 news:
-  focus: auto                        # auto = gaming/esports + biggest entertainment | gaming | entertainment
+  focus: gaming                      # gaming = Indian creators + games + esports (what works) | entertainment | auto
   shorts_per_run: 4                  # python -m dub_agent shorts
   long_minutes: 10                   # python -m dub_agent long

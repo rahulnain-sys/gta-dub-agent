@@ -368,7 +368,9 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
         it = footage[vi]
         if it.get("sections"):
             return any(s["start"] <= sc["start"] < s["end"] for s in it["sections"])
-        return bool(it.get("hd") or it.get("proxy"))
+        if it.get("hd") or it.get("proxy"):
+            return True
+        return any(s["start"] <= sc["start"] < s["end"] for s in it.get("lowres_sections") or [])
 
     spare = [r for r in refs.values() if _covered(*r)]
     spare.sort(key=lambda r: -float(r[1].get("score", 5) or 5))
