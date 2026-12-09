@@ -192,3 +192,53 @@ def spread(words: list[str], carrier: list[tuple[float, float]], carrier_words: 
         out.append((s0, max(e0, s0 + 0.03)))
         acc += w
     return out
+
+
+def transcribe(path, cfg: dict, start: float = 0.0, length: float | None = None, offset: float = 0.0,
+               max_chars: int = 1500) -> str:
+    """What is SAID in a source clip (creator's own words), as '[mm:ss] text' lines with times in the ORIGINAL video
+    (offset = where this file starts in the original). '' when faster-whisper is not installed or it fails.
+    Used so scripts tell what really happened and can quote it - the way the big channels do."""
+    if not available(cfg) or not cfg.get("news", {}).get("transcribe_sources", True):
+        return ""
+    path = Path(path)
+    cache = path.with_suffix(f".said_{int(start)}_{int(length or 0)}.json")
+    if cache.exists():
+        try:
+            return str(read_json(cache).get("text", ""))
+        except Exception:  # noqa: BLE001
+            pass
+    n = cfg.get("news") or {}
+    name = str(n.get("whisper_model", "small"))
+    try:
+        import subprocess
+        import tempfile
+        from faster_whisper import WhisperModel
+        if _MODEL["m"] is None or _MODEL["name"] != name:
+            log(f"   loading the '{name}' listening model (first run downloads it once)...")
+            _MODEL["m"] = WhisperModel(name, device=str(n.get("whisper_device", "auto")),
+                                       compute_type=str(n.get("whisper_compute", "int8")))
+            _MODEL["name"] = name
+        with tempfile.TemporaryDirectory() as td:
+            wav = Path(td) / "a.wav"
+            cmd = ["ffmpeg", "-v", "error", "-y", "-ss", f"{start:.2f}", "-i", str(path)]
+            if length:
+                cmd += ["-t", f"{length:.2f}"]
+            subprocess.run(cmd + ["-vn", "-ac", "1", "-ar", "16000", str(wav)], check=True, timeout=600)
+            segs, _info = _MODEL["m"].transcribe(str(wav), language=None, vad_filter=True, beam_size=3,
+                                                 condition_on_previous_text=False)
+            lines = []
+            for sg in segs:
+                t = offset + start + float(sg.start)
+                txt = str(sg.text).strip()
+                if txt:
+                    lines.append(f"[{int(t) // 60}:{int(t) % 60:02d}] {txt}")
+        text = "\n".join(lines)[:max_chars]
+    except Exception as e:  # noqa: BLE001
+        warn(f"   could not transcribe the source clip ({str(e)[:80]})")
+        return ""
+    try:
+        write_json(cache, {"text": text})
+    except Exception:  # noqa: BLE001
+        pass
+    return text

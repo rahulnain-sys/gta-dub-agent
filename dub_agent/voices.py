@@ -258,9 +258,9 @@ class SarvamEngine(BaseEngine):
         pace = float(self.scfg.get("pace", 1.0))
         s = (style or "").lower()
         if any(w in s for w in ("fast", "panic", "excited", "hurry", "angry", "shout")):
-            pace = min(pace + 0.15, 1.6)
+            pace = min(pace + 0.05, 1.3)
         elif any(w in s for w in ("slow", "lazy", "sad", "crying", "sleepy")):
-            pace = max(pace - 0.12, 0.7)
+            pace = max(pace - 0.05, 0.8)
         body = {
             "text": text,
             "target_language_code": self.scfg.get("language_code", "hi-IN"),

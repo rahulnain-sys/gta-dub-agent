@@ -338,10 +338,14 @@ menus, black screens, logos, static text score 1-3), where the main subject is h
 and if a streamer webcam/facecam overlay is visible, its box as fractions [x, y, w, h], else null.
 NEVER usable (category "junk", score 1): black or near-black frames, studio/publisher logos, title cards, credits
 ("music by", "a film by"), age-rating or disclaimer cards, YouTube END SCREENS (coloured panel with "watch more" /
-"subscribe" boxes), sponsor reads, loading screens. "face": true when a real person's face is clearly visible.
+"subscribe" boxes), sponsor reads, loading screens, an EMPTY room/chair or "starting soon"/"be right back" screen.
+Score 2-3 when sponsor banners, donation/chat boxes or ID/ticker strips cover a big part of the frame.
+"clean_box": when overlays (banners, chat, sponsor logos, webcam frame borders) sit on the edges, the box of the
+CLEAN picture without them as fractions [x, y, w, h]; null when the frame is already clean.
+"face": true when a real person's face is clearly visible.
 Keep "what" under 20 words.
 JSON: {{"scenes": [{{"start": 0, "end": 0, "score": 0, "category": "reaction|action|gameplay|trailer|interview|text|junk",
-"what": "...", "focus_x": 0.5, "facecam": null, "face": false}}]}}"""
+"what": "...", "focus_x": 0.5, "facecam": null, "clean_box": null, "face": false}}]}}"""
     try:
         data, _ = ask_json(cfg, prompt, task="fast", key="scenes", images=sheets, max_tokens=6000, step="footage scan")
     except Exception as e:  # noqa: BLE001

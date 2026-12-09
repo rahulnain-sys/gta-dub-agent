@@ -24,7 +24,7 @@ import numpy as np
 from .. import audio as A
 from ..captions import _esc, _ovr_color, _ts, build_ass
 from ..render import _filter_path, make_thumbnail
-from ..utils import (SAMPLE_RATE, ensure_dir, load_audio, log, media_duration, read_json, run, save_wav,
+from ..utils import (env, SAMPLE_RATE, ensure_dir, load_audio, log, media_duration, read_json, run, save_wav,
                      slugify, video_encoder_args, video_size, warn, write_json)
 from ..voices import synth_lines
 from . import footage as F
@@ -205,6 +205,14 @@ def _frame_chain(f, scene: dict, fmt: str, cfg: dict) -> tuple[str, bool]:
     cam = scene.get("facecam")
     pre = ""
     box = FX.content_box(f, sw, sh, _dur(f)) if cfg.get("news", {}).get("crop_black_bars", True) else None
+    cb = scene.get("clean_box")
+    if not box and cb and not cam:      # crop away sponsor banners / chat boxes / tickers on the edges
+        try:
+            x0, y0, w0, h0 = (float(v) for v in cb)
+            if 0.45 <= w0 * h0 < 0.97 and w0 > 0.3 and h0 > 0.3:
+                box = (int(w0 * sw) // 2 * 2, int(h0 * sh) // 2 * 2, int(x0 * sw), int(y0 * sh))
+        except Exception:  # noqa: BLE001
+            box = None
     if box:
         w, h, x, y = box
         pre = f"crop={w}:{h}:{x}:{y},"
@@ -805,7 +813,7 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
                                   "voice_type": "lively energetic commentator narrator"}], "lines": lines}
     if lines:
         log(f"Narration: {len(lines)} voice take(s) for {sum(1 for b in beats if not b.get('raw'))} beats")
-        engine = engine or n.get("voice_engine") or cfg["voice"]["engine"]
+        engine = engine or n.get("voice_engine") or ("sarvam" if env("SARVAM_API_KEY") else cfg["voice"]["engine"])
         synth_lines(tts_script, engine, vcfg, work / "tts_cache", {"narrator": nv[engine]} if nv.get(engine) else None)
     used_engine = str(tts_script.get("voice_engine") or engine or "")
     speed = float(n.get("short_speech_speed", n.get("speech_speed", 1.0)) if fmt == "short" else n.get("speech_speed", 1.0))
@@ -1088,14 +1096,14 @@ def write_pack(vdir: Path, script: dict, facts: dict, meta: dict, timeline, tota
     confirmed = "\n".join(f"✔ {x}" for x in (facts.get("confirmed") or [])[:4])
     claimed = "\n".join(f"? {x}" for x in (facts.get("claimed") or [])[:3])
     parts = [script.get("description", ""), ""]
-    if confirmed or claimed:
-        parts += ["Kya confirm hai / kya sirf dawa hai:", confirmed, claimed, ""]
+    if (confirmed or claimed) and fmt == "long":       # Shorts: the story paragraphs already say it cleanly
+        parts += ["What's confirmed / what's only claimed:", confirmed, claimed, ""]
     if chapters:
         parts += ["Chapters:", chapters, ""]
     if srcs:
         parts += ["Sources:", srcs, ""]
     if credits:
-        parts += ["Footage credits:", credits, ""]
+        parts += ["Gameplay / clips:", credits, "Clips used for commentary and news reporting.", ""]
     parts += ["Voice-over is AI-generated. Facts checked against the sources above."]
     footer = str(n.get("channel_footer") or "").strip()
     if footer:

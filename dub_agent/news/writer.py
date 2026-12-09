@@ -64,6 +64,15 @@ WRITER_RULES = """
 You are the head writer + video editor of a top Hindi/Hinglish YouTube channel (gaming + entertainment news).
 Write the narration for ONE video and choose the footage for every beat.
 
+STORY RULES (this is what separates a clean, informative Short from filler):
+- Tell ONE concrete event in order, like a friend who watched it: goal/setup -> what went wrong or surprising ->
+  the trick/turn -> the payoff with a real number, result or quote. Every line adds a NEW concrete detail.
+- "X went live", "fans rushed in", "a YouTuber reacted", "the internet is talking" are NOT stories - if the facts
+  don't contain a real event with a payoff, write the most concrete version the facts allow and keep it short.
+- Never say "claim:" / "dawa" mechanically; hedge naturally once ("reports ke mutabik", "abhi confirm nahi").
+- One line of OUR TAKE near the end that is useful to the viewer (who should care / what to do / what happens next).
+- The main source video (v1) is the backbone: use its scenes for most beats so the visuals tell one clear story.
+
 WRITING RULES:
 - Voice: one energetic storyteller, natural spoken Hinglish (Roman script, no Devanagari), like a friend telling a
   crazy story - short sentences, rhythm, suspense. No filler, no news-reader tone.
@@ -118,11 +127,14 @@ FINISHER = """You prepare a finished Hindi/Hinglish news video script for voicin
    Numbers as spoken words (52 -> बावन, 149 -> एक सौ उनचास, 1 crore -> एक करोड़, 14.4 million -> चौदह दशमलव चार मिलियन).
    Add commas where a speaker breathes; put "..." before a twist word for a tiny pause.
    Return it as a list of objects {"i": <line number>, "t": "<Devanagari>"} - one for every line number.
-2) "description": written for viewers and for search, NOT a research log.
-   Line 1 (max 140 characters): the story in one punchy Hinglish sentence with the main names.
-   Then 2 short English paragraphs with the real names, numbers and dates from the facts. Unconfirmed things get the
-   single word "Claim:" in front. Never write about what you could or could not check, never mention "headlines",
-   "search results", "sources reviewed" or "our research".
+2) "description": written for viewers and for search, NOT a research log - in clean ENGLISH, like this example:
+   "Kai Cenat set himself a GTA 6 challenge: hit all eight major banks in one run, aim for $1.2 million, and don't
+   get caught. / The first bank went wrong straight away... / Then he found the trick... / All eight banks done.
+   Then came the count: $356,000, another $178,000... in his words, "almost a millionaire.""
+   3-4 short paragraphs that retell the story IN ORDER with the real names, numbers, dates and one short quote if
+   there is one; then one line starting "My take:" that is useful to the viewer. Unconfirmed things are hedged
+   naturally in the sentence ("reportedly", "according to X") - never a "Claim:" label. Never mention headlines,
+   search results, sources reviewed, transcripts or "our research".
 3) "comment_question": one either/or question in Hinglish (max 12 words) for the pinned comment.
 4) "tags": 12-15 specific search phrases people type (names + game/show + event), no generic words, no channel name.
 5) "hashtags": 3-5 hashtags, most specific first (names, the game/show). No #gta6 unless the story is about GTA 6.
@@ -342,6 +354,7 @@ def write_script(topic: dict, facts: dict, footage: list[dict], fmt: str, cfg: d
     min_score = float(n.get("min_scene_score", 5))
     prompt = (extra + "\n" if extra else "") + f"""TOPIC: {topic.get('title')}
 ANGLE: {topic.get('angle', '')}
+STORY BEATS (the spine - tell these in order): {" -> ".join(str(b) for b in (topic.get("story") or []))}
 HOOK IDEA: {topic.get('hook', '')}
 COVER IDEA: {topic.get('opening_shot', '')}
 {length}
@@ -349,6 +362,10 @@ COVER IDEA: {topic.get('opening_shot', '')}
 
 VERIFIED RESEARCH (use only these facts; label claims as claims - "dawa hai", "abhi confirm nahi"):
 {facts_txt}
+
+{("WHAT IS SAID IN THE MAIN SOURCE VIDEO (auto-transcript, may have small errors) - build the story from these real"
+  " events in order, use their concrete details, and quote one short line if it is strong:" + chr(10) + facts["said"])
+ if facts.get("said") else ""}
 
 FOOTAGE SCENES you can show (pick the scene that matches what the narration says at that moment):
 {scene_catalog(footage, 14 if fmt == "short" else 40, min_score)}

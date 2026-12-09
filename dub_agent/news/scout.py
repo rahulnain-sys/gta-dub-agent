@@ -310,13 +310,17 @@ def mine_moments(cfg: dict, hype: list[dict], work: Path) -> list[dict]:
             note = (f"This is the MOST REPLAYED part of '{info.get('title', '')}' by {info.get('channel', '')}. "
                     f"Chapters: {chapters or 'n/a'}. Describe exactly what happens (who does what, what is funny/"
                     "surprising/emotional), so a writer can tell it as a 45-second story.")
+            from .sync import transcribe
+            said = transcribe(clip, cfg, 0.0, None, offset=a, max_chars=900)
+            if said:
+                note += "\nWhat is said in this part (auto-transcript): " + said[:600]
             scenes = llm.scan_video(clip, a, b - a, cfg, note)
             if not scenes:
                 continue
             moments.append({"clip": str(clip), "title": info.get("title", ""), "creator": info.get("channel", ""), "url": x["url"],
                             "views": x.get("views", 0), "hours": x.get("hours", 0), "replay": round(v, 2),
                             "start": a, "end": b, "duration": dur, "id": info["id"],
-                            "what": " / ".join(str(sc.get("what", "")) for sc in scenes[:4]),
+                            "what": " / ".join(str(sc.get("what", "")) for sc in scenes[:4]), "said": said,
                             "scenes": [dict(sc) for sc in scenes]})
     if moments:
         log(f"   {len(moments)} moments found: " + "; ".join(f"{m['creator']}: {m['what'][:50]}" for m in moments[:3]))

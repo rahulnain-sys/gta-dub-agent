@@ -29,6 +29,24 @@ def _creators(items: list[dict]) -> list[dict]:
     return out
 
 
+def _source_said(topic: dict, items: list[dict], cfg: dict) -> str:
+    """Transcript of the main source around its best scenes (moments come with theirs)."""
+    if topic.get("moment", {}).get("said"):
+        return topic["moment"]["said"]
+    try:
+        from .sync import transcribe
+        for it in items[:1]:
+            src = it.get("proxy") or it.get("hd")
+            if not src or not Path(src).exists() or not it.get("scenes"):
+                continue
+            best = max(it["scenes"], key=lambda s: float(s.get("score") or 0))
+            a = max(0.0, float(best["start"]) - 40)
+            return transcribe(src, cfg, a, 160, max_chars=1400)
+    except Exception:  # noqa: BLE001
+        pass
+    return ""
+
+
 def _spoken_seconds(script: dict, wps: float) -> float:
     words = sum(len(str(b.get("narration") or "").split()) for b in script.get("beats") or [])
     raw = sum(float(b.get("raw_seconds") or 0) for b in script.get("beats") or [] if b.get("raw"))
@@ -78,6 +96,9 @@ def make_one(topic: dict, fmt: str, tdir: Path, cfg: dict, headlines: list[dict]
             speed = float(n.get("short_speech_speed", n.get("speech_speed", 1.0)))
             min_s, max_s = max(18.0, target_s - 13), float(n.get("short_max_seconds", target_s + 12))
         wps = WPS * speed
+        if not facts.get("said"):          # what the creator actually says in the main clip = the real story
+            facts["said"] = _source_said(topic, items, cfg)
+            write_json(tdir / "facts.json", facts)
         script = write_script(topic, facts, items, fmt, cfg, minutes)
         secs = _spoken_seconds(script, wps)
         if secs < min_s:

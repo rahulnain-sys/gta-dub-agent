@@ -365,6 +365,7 @@ def pick_topics(headlines: list[dict], cfg: dict, n_shorts: int, n_long: int, fo
     moments = moments or []
     mom_txt = "\n".join(f"[M{i}] {m['creator']} - \"{m['title']}\" ({m['views']:,} views in {m['hours']:.0f}h) - "
                         f"most-replayed moment at {int(m['start']) // 60}:{int(m['start']) % 60:02d}: {m['what']}"
+                        + (f" | they say: {m['said'][:260]}" if m.get('said') else "")
                         for i, m in enumerate(moments))
     hype_txt = "\n".join(f"[Y{i}] {x['source']}: \"{x['title']}\" - {hype_age(x)}"
                          f"{' (Short)' if x.get('is_short') else ''}" for i, x in enumerate(hype))
@@ -396,6 +397,10 @@ For each topic give:
 - based_on: the ids it comes from, e.g. ["M1"], ["D3", "Y5"] (M = moment, D = research digest, Y = YouTube hype list, number = headline)
 - stories: (long ROUNDUP only) list of 4-6 {{"headline": "...", "footage_queries": ["..."]}}
 - why_now: why this is hot today
+- story: 4 short CONCRETE beats from the facts/moment: setup, what went wrong or surprised, the turn, the payoff
+  (a number, result, quote). If you cannot fill 4 concrete beats, the topic has no story - put it in "rejected".
+  Example: ["Kai set a goal: all 8 banks, $1.2M, no arrest", "Bank 1 failed: armored truck alerted",
+  "Trick: split Jason and Lucia, change clothes", "Counted ~$700-800K - 'almost a millionaire'"]
 - scorecard: {{"format": 0, "hype": 0, "fresh": 0, "visual": 0, "india": 0, "novel": 0, "clear": 0, "story": 0, "total": 0}}
   (total = format..clear added up, 7 scores)
 Keep every field short (angle and why_now max 25 words). Write "rejected" (max 4, one line each) BEFORE "shorts".
@@ -464,7 +469,8 @@ TODAY'S HEADLINES:
         sc = t.get("scorecard") or {}
         try:
             return (total(t) >= 50 and all(float(sc.get(k, 5)) >= 5 for k in ("format", "fresh", "visual", "novel"))
-                    and float(sc.get("story", 6)) >= 6 and not _view_count_title(t))
+                    and float(sc.get("story", 6)) >= 6 and not _view_count_title(t)
+                    and len([b for b in (t.get("story") or []) if len(str(b)) > 12]) >= 3)
         except (TypeError, ValueError):
             return True
     cands = [t for t in data["shorts"] if str(t.get("subject", "")).lower() != "spec"] or data["shorts"]
