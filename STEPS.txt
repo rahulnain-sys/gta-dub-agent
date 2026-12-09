@@ -1,0 +1,61 @@
+CLAUDE CODE TRIAL - Khabar Yaha Waha Ki   (nothing in the gta-dub-agent repo changes)
+==================================================================================
+
+What this is
+  run_cc.py  - runs your normal agent, but every AI step goes to Claude Code on your Claude subscription
+               (Opus writes, Sonnet researches/scans). Your Anthropic API key is never used by it.
+  CLAUDE.md  - turns a Claude Code session into the "editor-in-chief": it runs the agent, looks at every Short
+               (frames, cover, script, facts), scores it against the Flagrant standard, fixes weak ones,
+               re-renders them and writes REVIEW.md.
+
+1) Install Claude Code (once) - open PowerShell (not as admin):
+       irm https://claude.ai/install.ps1 | iex
+   Close and reopen the terminal, then check:   claude --version
+
+2) Get this folder next to the agent (CMD):
+       cd /d C:\clip-agent
+       git clone --branch cc-trial --single-branch https://github.com/rahulnain-sys/gta-dub-agent cc-trial
+   Result:
+       C:\clip-agent\gta-dub-agent      <- your agent (unchanged)
+       C:\clip-agent\cc-trial           <- these trial files
+   Later updates of the trial:   cd /d C:\clip-agent\cc-trial  &&  git pull
+
+3) Update the agent + optional listening model (CMD):
+       cd /d C:\clip-agent\gta-dub-agent
+       git pull
+       python -m pip install faster-whisper
+
+4) Log in to Claude Code with your Claude subscription (CMD):
+       cd /d C:\clip-agent\cc-trial
+       claude
+   Choose "Claude account with subscription". It opens a sign-in page / shows a link.
+   If you can't sign in to that Claude account on this laptop: copy the link, open it on the laptop where you
+   ARE signed in, approve, and paste the code it shows back into this terminal.
+   Check no API key is set system-wide (it would make Claude Code bill the API instead of your plan):
+       echo %ANTHROPIC_API_KEY%        -> must print  %ANTHROPIC_API_KEY%  (i.e. not set)
+   (The key inside the agent's .env file is fine - run_cc.py strips it before calling Claude Code.)
+   Type /exit to leave after logging in.
+
+5) Quick test (1-2 minutes):
+       cd /d C:\clip-agent\cc-trial
+       python run_cc.py check
+   It should end with "Claude: connected".
+
+6) The trial run - start Claude Code in this folder and give it the job:
+       cd /d C:\clip-agent\cc-trial
+       claude
+   then type:
+       make today's Shorts
+   When it asks to run commands (python, ffmpeg), choose "Yes, and don't ask again" for them.
+   It takes ~20-40 min: making 3 Shorts, then reviewing and fixing each. At the end you get a table in the chat
+   and REVIEW.md in the batch folder (C:\clip-agent\gta-dub-agent\output\<date>_shorts\).
+
+Or run only the factory (no editor review):
+       python run_cc.py shorts --count 3
+
+Good to know
+- Everything counts toward your Claude plan's usage limits (shared with claude.ai chats). If it says
+  "limit reached", wait for the reset. Pro has much less room than Max.
+- Models: set before running, e.g.   set CC_WRITE_MODEL=sonnet   (cheaper on limits; default opus)
+- Delete the cc-trial folder anytime - the normal agent (python -m dub_agent ...) is untouched.
+- Send me REVIEW.md + 2 of the Shorts afterwards and we compare with the API version.
