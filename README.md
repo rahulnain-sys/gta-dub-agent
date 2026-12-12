@@ -251,3 +251,36 @@ last 30 are ~all "Indian creator did X in GTA 6" (8K-842K). So:
   Joker Ki Haveli, RON Gaming, CarryMinati, Scout, Mortal, Jonathan, Payal, Gyan, Dynamo, Snax, 8bit Thug, S8UL,
   GodLike, Team Apex) + whatever the scout learns.
 - **Titles:** English, creator name first, specific action, short twist ("...It Was a Robbery 🎮").
+
+## v13 - you choose, it follows live events, Flagrant-style covers + graphics (12 Dec 2026)
+Built from a side-by-side of Flagrant Gaming's "GTA 6 Won Game of the Year" Short and ours on the same story.
+
+**New way to run (recommended):**
+```
+python -m dub_agent options            10 rated Short ideas (research only, ~4-5 cents, nothing rendered)
+python -m dub_agent pick 2 5           make the two you chose (numbers from the list)
+python -m dub_agent options "PMGC 2026"   ideas only about your subject
+python -m dub_agent shorts             no questions: the 2 strongest ideas, made straight away
+```
+The list is also saved as `output/<date>_options/OPTIONS.txt`. [EVENT] = a live/just-played esports event,
+[MOMENT] = a creator's most-replayed moment (footage guaranteed).
+
+**What changed**
+- Event radar: every run checks the official broadcasters (PUBG MOBILE Esports, PUBG Esports, Krafton India Esports,
+  BGMI, Free Fire, VCT, EWC, NODWIN) and the big Indian orgs (S8UL, GodLike, Scout, Jonathan, Mortal, Team Insane...)
+  for streams that are LIVE or finished in the last 48 h. A live major event (PMGC/PGC/BGIS/EWC...) always gets
+  an option (and a slot in `shorts`), the digest searches its latest result, and the broadcast's most-replayed
+  spots are mined as footage. Edit the list in config.yaml -> news: event_channels.
+- Covers like the benchmark: a dramatic AI scene (your GEMINI_API_KEY, newest "Nano Banana" image model, ~4 cents,
+  grounded on a real frame of our footage) + the subject in giant white Anton letters + a yellow hook banner + the
+  creator's facecam. No image access -> the sharpest real frame is used. `cover_ai: off` to turn it off.
+  For a clean face cut-out: `python -m pip install rembg onnxruntime` (optional).
+- On-screen graphics: one dark section pill per beat above the captions ("GTA 6 WINS GOTY", "MY TAKE", "+ FOLLOW"),
+  data cards at the top when the story has numbers (checklist that ticks, meter, scoreboard, versus poll at the end).
+  The old top chip is off.
+- Footage: 4 source videos per Short and a new picture on every cut (our GOTY Short sat on one podium shot for 30 s).
+  The log shows "shots: N cuts from K source video(s)"; one-source Shorts get a QA note.
+- Scripts: title = cover = hook = first shot (same promise); conflicting numbers are settled from the official source
+  and never shown as doubt ("10 ya 8?"); our take labelled MY TAKE; the last line is an either/or poll.
+- Fonts ship with the agent (assets/fonts: Anton, Montserrat - free OFL licence). Nothing to install.
+- Default is 2 Shorts per run.

@@ -22,12 +22,14 @@ from pathlib import Path
 import numpy as np
 
 from .. import audio as A
+from ..config import ROOT
 from ..captions import _esc, _ovr_color, _ts, build_ass
 from ..render import _filter_path, make_thumbnail
 from ..utils import (env, SAMPLE_RATE, ensure_dir, load_audio, log, media_duration, read_json, run, save_wav,
                      slugify, video_encoder_args, video_size, warn, write_json)
 from ..voices import synth_lines
 from . import footage as F
+from . import overlays as OV
 from . import fx as FX
 from . import sync as S
 
@@ -64,6 +66,9 @@ def _profile(cfg: dict, fmt: str) -> dict:
                               "title_margin": 210, "credit_margin": 120, "enabled": True, "show_credit": False})
         if n.get("caption_font"):
             c["captions"]["font"] = str(n["caption_font"])
+    bundled = ROOT / "assets" / "fonts"
+    if not c["captions"].get("fonts_dir") and bundled.exists():
+        c["captions"]["fonts_dir"] = str(bundled)      # Anton + Montserrat ship with the agent now
     return c
 
 
@@ -322,16 +327,27 @@ def _plan_shots(timeline, beats, footage, refs, cfg, fmt) -> list[dict]:
     def is_face(sc):
         return bool(sc.get("face") or sc.get("facecam") or str(sc.get("category", "")).lower() in ("reaction", "interview"))
 
-    def pick(avoid=(), face=False, same_vi=None):
+    def pick(avoid=(), face=False, same_vi=None, other_vi=None):
         cands = [vs for vs in pool if K(*vs) not in avoid]
         if same_vi is not None:
             cands = [vs for vs in cands if vs[0] == same_vi] or cands
+        if other_vi is not None:
+            cands = [vs for vs in cands if vs[0] != other_vi] or cands
         if not cands:
             return None
         return min(cands, key=lambda vs: (uses.get(K(*vs), 0),
                                           -(float(vs[1].get("score", 5) or 5) + (2.5 if face and is_face(vs[1]) else 0))))
 
     shots, prev = [], None
+    n_videos = len({vi for vi, _ in pool})
+    vary = fmt == "short" and n.get("short_vary_shots", True)
+    recent_vi: list = []                    # videos of the last shots: Shorts never sit on one source for long
+
+    def next_for_variety(cur_key, cur_vi):
+        stuck = n_videos > 1 and len(recent_vi) >= 2 and recent_vi[-1] == recent_vi[-2] == cur_vi
+        return pick(avoid=(cur_key,), other_vi=cur_vi if stuck else None,
+                    same_vi=None if stuck or n_videos > 1 else cur_vi)
+
     for bi, (j, s0, e0) in enumerate(timeline):
         b = beats[j]
         span = e0 - s0
@@ -346,6 +362,8 @@ def _plan_shots(timeline, beats, footage, refs, cfg, fmt) -> list[dict]:
             continue
         if ref and ref[1].get("junk"):
             ref = None                      # the script pointed at a logo / black frame / end screen
+        if ref and prev and K(*ref) == prev and vary:
+            ref = None                      # never the same scene across two beats
         if not ref:
             ref = pick(avoid=(prev,) if prev else (), face=b.get("role") in ("hook", "question"))
         count = max(1, math.ceil(span / max_shot - 1e-6))
@@ -361,6 +379,12 @@ def _plan_shots(timeline, beats, footage, refs, cfg, fmt) -> list[dict]:
                 continue
             vi, sc = cur
             key = K(vi, sc)
+            if vary and k > 0:              # a NEW picture every shot (the benchmark cuts every 2-3 s)
+                nxt = next_for_variety(key, vi)
+                if nxt:
+                    cur = nxt
+                    vi, sc = cur
+                    key = K(vi, sc)
             off = offs.get(key, 0.0)
             if off > 0 and off + d > length(sc) + 0.35:        # this scene is used up -> the next best one
                 nxt = pick(avoid=(key,), same_vi=vi)
@@ -377,6 +401,7 @@ def _plan_shots(timeline, beats, footage, refs, cfg, fmt) -> list[dict]:
             zoom = ((k % 2) if (bi % 2 == 0) else (2 if k % 2 == 0 else 1)) if fmt == "short" else None
             shots.append({"beat": j, "start": pos, "dur": d, "vi": vi, "scene": sc, "t_src": float(sc["start"]) + off,
                           "zoom": zoom, "raw": False, "first": k == 0})
+            recent_vi.append(vi)
             prev = key
             pos += d
     return shots
@@ -528,7 +553,7 @@ def _clean_word(w: str, upper: bool) -> str:
 
 
 def _ass_short(script: dict, beats: list[dict], timeline, wordt: dict, sw: dict, shots: list[dict], total: float,
-               pc: dict, cfg: dict, marks: dict) -> tuple[str, list[dict]]:
+               pc: dict, cfg: dict, marks: dict, cover_img: bool = False) -> tuple[str, list[dict]]:
     """The whole on-screen layer of a Short as one ASS file. Returns (text, logo_slots)."""
     n = cfg.get("news", {})
     W, H = 1080, 1920
@@ -540,8 +565,7 @@ def _ass_short(script: dict, beats: list[dict], timeline, wordt: dict, sw: dict,
     acc2 = _ovr_color(str(n.get("accent2", "#3CFFB4")))
     brand = _ovr_color(str(n.get("brand_color", "#E61A1A")))
     sty = lambda col: "&H00" + col[2:-1]                         # override colour -> style colour  # noqa: E731
-    cs = float(n.get("cover_seconds", 1.3))
-    cs = min(cs, max(0.6, total / 4))
+    cs = _cover_secs(n, total) if cover_img else min(float(n.get("cover_seconds", 1.3)), max(0.6, total / 4))
     upper = bool(n.get("caption_upper", True))
     cover = _bmp(script.get("cover_text") or script.get("thumbnail_text") or script.get("title", "")).upper()
     plain = cover.replace("*", "")
@@ -566,7 +590,7 @@ Style: Take,{cap_font},46,&H00101010,&H00FFFFFF,{sty(acc2)},&H00000000,-1,0,0,0,
 Style: Ask,{cap_font},58,&H00101010,&H00FFFFFF,&H00FFFFFF,&H00000000,-1,0,0,0,100,100,0,0,3,18,0,8,130,130,0,1
 Style: Btn,{cap_font},50,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,2,0,1,0,0,5,0,0,0,1
 Style: Fx,{cap_font},60,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
-
+{OV.styles(cap_font)}
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
@@ -579,7 +603,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                   f"\\clip(0,0,0,12)\\t(0,{int(total * 1000)},\\clip(0,0,{W},12))}}{rect(0, 0, W, 10)}{{\\p0}}")
 
     # --- cover: on screen from the very first frame (frame 0 is what YouTube shows before the video plays)
-    if cover:
+    if cover and not cover_img:          # cover_img = the designed cover picture is overlaid instead (ffmpeg)
         ev.append(f"Dialogue: 3,{_ts(0)},{_ts(cs)},Fx,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\1c&H000000&\\1a&H68&\\bord0\\shad0"
                   f"\\blur45\\fad(0,200)}}{rect(-80, 860, W + 160, 660)}{{\\p0}}")
         ev.append(f"Dialogue: 7,{_ts(0)},{_ts(cs)},Tag,,0,0,0,,{{\\pos({W // 2},868)\\fad(0,180)}}{_esc(tag)}")
@@ -635,19 +659,30 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 pop = "" if k else "{\\t(0,80,\\fscx106\\fscy106)\\t(80,160,\\fscx100\\fscy100)}"
                 ev.append(f"Dialogue: 4,{_ts(ws)},{_ts(we)},Cap,,0,0,0,,{pop}{' '.join(parts)}")
 
-    # --- cards, "our take" label, twist flash
-    for j, s0, e0 in timeline:
+    # --- section pills (one per beat, right above the captions), data cards (top), twist flash
+    pill_y = H - int(c["position_from_bottom"]) - int(c["size"]) - 58
+    starts = [s0 for _j, s0, _e in timeline] + [total]
+    has_vs = False
+    for k, (j, s0, e0) in enumerate(timeline):
         b = beats[j]
-        if b.get("card"):
-            a0 = max(s0, cs + 0.05)
-            a1 = min(max(e0, a0 + 1.2), a0 + 2.6, total)
-            y = 850 if stacked_beat.get(j) else 470
-            if a1 - a0 > 0.5:
-                ev.append(f"Dialogue: 5,{_ts(a0)},{_ts(a1)},Card,,0,0,0,,{{\\pos({W // 2},{y})\\frz-2\\fscx40\\fscy40"
-                          f"\\t(0,110,\\fscx108\\fscy108)\\t(110,190,\\fscx100\\fscy100)\\fad(0,140)}}"
-                          f"{_esc(_bmp(b['card']).upper())}")
+        nxt = starts[k + 1] if k + 1 < len(starts) else total
+        a0 = max(s0, cs + 0.05)
+        label = b.get("label") or (b.get("card") if b.get("card") else None)
+        if label and n.get("section_pills", True):
+            ev += OV.pill(_bmp(label), a0, min(nxt - 0.02, total), pill_y, cap_font, W, acc)
+            if k > 0:
                 marks.setdefault("pop", []).append(a0)
-        if b.get("role") == "take" and n.get("take_label", "HAMARI RAAY") and s0 >= cs:
+        dc = b.get("data_card")
+        if isinstance(dc, dict) and n.get("data_cards", True) and a0 < total - 0.8:
+            is_vs = str(dc.get("type", "")).lower() == "versus"
+            has_vs = has_vs or is_vs
+            # a card stays through the next beat too (the benchmark's checklist runs across 2-3 lines)
+            t1 = total if (is_vs or k + 2 >= len(starts)) else min(total, starts[min(len(starts) - 1, k + 2)] - 0.05)
+            if k + 1 < len(timeline) and isinstance(beats[timeline[k + 1][0]].get("data_card"), dict):
+                t1 = nxt - 0.05
+            ev += OV.data_card({kk: (_bmp(v) if isinstance(v, str) else v) for kk, v in dc.items()}, a0, t1, cap_font, W,
+                               top=230, accent=acc)
+        elif b.get("role") == "take" and not label and n.get("take_label", "HAMARI RAAY") and s0 >= cs:
             ev.append(f"Dialogue: 5,{_ts(s0)},{_ts(e0)},Take,,0,0,0,,{{\\pos({W // 2},1118)\\fad(120,120)}}"
                       f"{_esc(_bmp(n.get('take_label', 'HAMARI RAAY')).upper())}")
         if b.get("role") == "twist" and s0 > cs and n.get("twist_flash", True):
@@ -659,8 +694,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     last = timeline[-1] if timeline else (0, 0.0, total)
     e_start = max(cs + 1.5, min(last[1] + 0.25, total - 1.6), total - 2.8)
     if e_start < total - 0.8:
-        y0 = 400
-        if q and n.get("end_question", True):
+        y0 = 400 if not has_vs else 500                       # below the versus poll card
+        if q and n.get("end_question", True) and not has_vs:
             ev.append(f"Dialogue: 6,{_ts(e_start)},{_ts(total)},Ask,,0,0,0,,{{\\pos({W // 2},{y0})\\fad(160,0)}}"
                       f"{_esc(q)}")
             y0 = 640
@@ -881,6 +916,16 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
     # ---------------- 3) shots: plan -> HD for exactly those shots -> cut
     shots = _plan_shots(timeline, beats, footage, refs, cfg, fmt)
     _resolve_files(shots, footage, cfg, work, qa)
+    if fmt == "short" and shots:                     # self-check: the benchmark never sits on one picture for long
+        per_vid: dict = {}
+        for sh in shots:
+            if sh.get("vi") is not None:
+                per_vid[sh["vi"]] = per_vid.get(sh["vi"], 0.0) + float(sh["dur"])
+        top_share = max(per_vid.values()) / max(0.1, sum(per_vid.values())) if per_vid else 1.0
+        log(f"   shots: {len(shots)} cuts from {len(per_vid)} source video(s), main source {100 * top_share:.0f}% of the time")
+        if len(per_vid) < 2:
+            qa.append("all footage comes from ONE video - the benchmark mixes 3-6 sources; add footage URLs "
+                      "(ask ... --footage URL) or pick a topic with more coverage")
     try:
         write_json(vdir / "footage.json", footage)
     except Exception:  # noqa: BLE001
@@ -912,12 +957,19 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
     video = tmp / "video.mp4"
     run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", lst.name, "-c", "copy", video.name], cwd=tmp)
 
+    # ---------------- 3b) the cover (thumbnail.jpg) - also shown as the very first frames of a Short
+    logo = _logo_file(cfg)
+    cover_png = None
+    if fmt == "short":
+        cover_png = _short_thumbnail(vdir, video, script, shots, footage, refs, tmp, pc, cfg, logo, total, qa)
+    use_cover_img = bool(cover_png) and fmt == "short" and n.get("cover_in_video", True)
+
     # ---------------- 4) captions / graphics (before the audio: the graphics decide where sounds go)
     creators = meta.get("creators") or []
     credit = ("Clips: " + ", ".join(c.get("name", "") for c in creators[:3] if c.get("name"))) if creators else ""
     ass = vdir / "captions.ass"
     if fmt == "short":
-        txt, logo_slots = _ass_short(script, beats, timeline, wordt, sw, shots, total, pc, cfg, marks)
+        txt, logo_slots = _ass_short(script, beats, timeline, wordt, sw, shots, total, pc, cfg, marks, use_cover_img)
         ass.write_text(txt, encoding="utf-8")
     else:
         ass, logo_slots = _ass_long(script, beats, timeline, total, pc, cfg, vdir, credit)
@@ -948,7 +1000,7 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
             warn(f"   raw clip audio failed: {str(e)[:80]}")
     sv = float(n.get("sfx_volume", 0.2)) if fmt == "short" else 0.0
     if sv > 0:
-        cs = min(float(n.get("cover_seconds", 1.3)), max(0.6, total / 4))
+        cs = _cover_secs(n, total) if use_cover_img else min(float(n.get("cover_seconds", 1.3)), max(0.6, total / 4))
         _add(track, FX.sfx("impact", cfg), 0.0, sv * 1.1)                       # the hook lands with a thump
         _add(track, FX.sfx("whoosh", cfg), max(0.0, cs - 0.25), sv * 0.8)       # cover -> story
         for x in marks.get("pop", []):
@@ -968,7 +1020,6 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
     out = vdir / f"{title_slug}.mp4"
     for old in vdir.glob("*.mp4"):
         old.unlink(missing_ok=True)
-    logo = _logo_file(cfg)
     inputs = ["-i", str(video.resolve()), "-i", str(mix.resolve())]
     fonts_dir = pc["captions"].get("fonts_dir") or ""
     ass_f = f"ass='{_filter_path(ass, vdir)}'"
@@ -984,14 +1035,19 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
                       f";[{last}][l{k}]overlay={sl['x']}:{sl['y']}:enable='between(t,{sl['t0']:.2f},{sl['t1']:.2f})'"
                       f":shortest=1[v{k + 1}]")
             last = f"v{k + 1}"
+    if use_cover_img:
+        cv_s = _cover_secs(n, total)
+        idx = len([x for x in inputs if x == "-i"])
+        inputs += ["-loop", "1", "-t", f"{cv_s + 0.1:.2f}", "-i", str(Path(cover_png).resolve())]
+        graph += (f";[{idx}:v]scale=1080:1920,setsar=1,format=rgba,fade=t=out:st={max(0.0, cv_s - 0.18):.2f}:d=0.18:alpha=1[cvr]"
+                  f";[{last}][cvr]overlay=0:0:eof_action=pass:enable='lte(t,{cv_s:.2f})'[vcv]")
+        last = "vcv"
     run(["ffmpeg", "-y", "-v", "error", *inputs, "-filter_complex", graph, "-map", f"[{last}]", "-map", "1:a",
          "-t", f"{total:.3f}", *video_encoder_args(cfg, int(n.get('final_crf', 18))),
          "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out.name], cwd=vdir)
 
-    # ---------------- 7) thumbnail
-    if fmt == "short":
-        _short_thumbnail(vdir, out, script, shots, footage, refs, tmp, pc, cfg, logo, total, qa)
-    else:
+    # ---------------- 7) thumbnail (a Short's was made in step 3b)
+    if fmt != "short":
         hook_t = timeline[0][1] + 0.5 if timeline else 0.5
         thumb_text = _bmp(script.get("thumbnail_text") or script.get("title", ""))
         make_thumbnail(out, min(hook_t + 2, total - 0.3), thumb_text, vdir / "thumbnail.jpg", pc)
@@ -1000,17 +1056,32 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
     return out
 
 
-def _short_thumbnail(vdir, video, script, shots, footage, refs, tmp, pc, cfg, logo, total, qa) -> None:
-    """thumbnail.jpg = the sharpest frame of the cover scene, laid out like the video, with the cover headline."""
-    cover = _bmp(script.get("cover_text") or script.get("thumbnail_text") or script.get("title", ""))
-    tag = _bmp(script.get("cover_tag") or "")
+def _cover_secs(n: dict, total: float) -> float:
+    return min(float(n.get("cover_image_seconds", 0.7)), max(0.4, total / 6))
+
+
+def _grab(f, t: float, out: Path, chain: str = "") -> Path:
+    args = ["ffmpeg", "-y", "-v", "error", "-ss", f"{max(0.0, t):.3f}", "-i", str(f), "-frames:v", "1"]
+    if chain:
+        args += ["-filter_complex", f"[0:v]{chain}[v]", "-map", "[v]"]
+    run(args + [str(out)])
+    return out
+
+
+def _short_thumbnail(vdir, video, script, shots, footage, refs, tmp, pc, cfg, logo, total, qa):
+    """thumbnail.jpg like the benchmark: a dramatic scene (AI image grounded on our footage, or the sharpest real
+    frame) + the subject in giant letters + a yellow hook banner + the creator's face when the story is about them.
+    Returns the path (it is also laid over the first frames of the Short), or None."""
+    from . import cover as CV
+    n = cfg.get("news", {})
+    subject, hook = CV.split_cover(script)
     bg = tmp / "thumb_bg.png"
     made = False
     cand = []
     ref = refs.get(str(script.get("cover_scene")))
     if ref and not ref[1].get("junk"):
         cand.append(ref)
-    cand += [(sh["vi"], sh["scene"]) for sh in shots if sh.get("file") and sh.get("first")][:2]
+    cand += [(sh["vi"], sh["scene"]) for sh in shots if sh.get("file") and sh.get("first") and sh.get("vi") is not None][:3]
     for vi, sc in cand:
         try:
             loc = F.locate(footage[vi], float(sc["start"]), allow_proxy=True)
@@ -1020,24 +1091,62 @@ def _short_thumbnail(vdir, video, script, shots, footage, refs, tmp, pc, cfg, lo
             length = max(0.5, min(float(sc["end"]) - float(sc["start"]), 8.0, _dur(f) - lt - 0.1))
             chain, _ = _frame_chain(f, sc, "short", cfg)
             tb = FX.best_frame_time(f, lt, lt + length, 6)
-            run(["ffmpeg", "-y", "-v", "error", "-ss", f"{tb:.3f}", "-i", str(f), "-frames:v", "1",
-                 "-filter_complex", f"[0:v]{chain}[v]", "-map", "[v]", str(bg)])
+            _grab(f, tb, bg, chain)
             made = True
             break
         except Exception:  # noqa: BLE001
             continue
     if not made:
-        cs = min(float(cfg.get("news", {}).get("cover_seconds", 1.3)), max(0.6, total / 4))
-        run(["ffmpeg", "-y", "-v", "error", "-ss", f"{min(cs + 0.4, total - 0.2):.2f}", "-i", str(video), "-frames:v", "1",
-             str(bg)])
+        _grab(video, min(1.2, total - 0.2), bg)
+    # 1) the scene: AI picture grounded on 1-2 real frames, else the real frame
+    scene = bg
+    prompt = str(script.get("cover_scene_prompt") or "").strip()
+    if prompt:
+        refs_img = [bg]
+        try:
+            from PIL import Image
+            Image.open(bg).convert("RGB").save(tmp / "cover_ref.jpg", quality=85)
+            refs_img = [tmp / "cover_ref.jpg"]
+        except Exception:  # noqa: BLE001
+            pass
+        ai = CV.ai_background(prompt, tmp / "cover_ai.png", cfg, refs_img)
+        if ai:
+            scene = ai
+        else:
+            qa.append("cover uses a real footage frame (no AI cover image: set GEMINI_API_KEY with image access, "
+                      "or news.cover_ai: off to silence this)")
+    # 2) the creator's face, when the story is about them and a facecam was detected
+    face = None
+    if script.get("cover_face", True) and n.get("cover_face", True):
+        for vi, it in enumerate(footage):
+            cams = [sc for sc in (it.get("scenes") or []) if sc.get("facecam") and not sc.get("junk")]
+            if not cams:
+                continue
+            sc = max(cams, key=lambda x: float(x.get("score") or 0))
+            loc = F.locate(it, float(sc["start"]) + 0.5, allow_proxy=True)
+            if not loc:
+                continue
+            try:
+                raw = _grab(loc[0], loc[1], tmp / "cover_cam.png")
+                face = CV.face_cutout(raw, sc["facecam"], tmp / "cover_face.png")
+            except Exception:  # noqa: BLE001
+                face = None
+            if face:
+                break
     try:
-        FX.make_short_thumbnail(bg, cover, tag, vdir / "thumbnail.jpg", pc, logo,
-                                accent=_rgb(str(cfg.get("news", {}).get("accent", "#FFE600"))))
+        out = CV.compose(scene, subject, hook, vdir / "thumbnail.jpg", face, logo,
+                         accent=_rgb(str(n.get("accent", "#FFE600"))))
+        return out
     except Exception as e:  # noqa: BLE001
-        warn(f"   designed thumbnail failed ({str(e)[:100]}) - saving the cover frame instead")
-        qa.append("thumbnail.jpg is a plain video frame (designed thumbnail failed)")
-        run(["ffmpeg", "-y", "-v", "error", "-ss", "0.6", "-i", str(video), "-frames:v", "1", "-q:v", "2",
-             str(vdir / "thumbnail.jpg")])
+        warn(f"   designed cover failed ({str(e)[:100]}) - using the older layout")
+        qa.append("thumbnail.jpg uses the older layout (designed cover failed)")
+    try:
+        cover = _bmp(script.get("cover_text") or script.get("thumbnail_text") or script.get("title", ""))
+        FX.make_short_thumbnail(bg, cover, _bmp(script.get("cover_tag") or ""), vdir / "thumbnail.jpg", pc, logo,
+                                accent=_rgb(str(n.get("accent", "#FFE600"))))
+    except Exception:  # noqa: BLE001
+        run(["ffmpeg", "-y", "-v", "error", "-i", str(bg), "-q:v", "2", str(vdir / "thumbnail.jpg")])
+    return None
 
 
 def _rgb(hex_color: str) -> tuple[int, int, int]:

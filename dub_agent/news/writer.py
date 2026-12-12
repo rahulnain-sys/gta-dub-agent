@@ -71,7 +71,16 @@ STORY RULES (this is what separates a clean, informative Short from filler):
   don't contain a real event with a payoff, write the most concrete version the facts allow and keep it short.
 - Never say "claim:" / "dawa" mechanically; hedge naturally once ("reports ke mutabik", "abhi confirm nahi").
 - One line of OUR TAKE near the end that is useful to the viewer (who should care / what to do / what happens next).
-- The main source video (v1) is the backbone: use its scenes for most beats so the visuals tell one clear story.
+- PROMISE = PAYOFF: the title, the cover, the hook line and the FIRST shot are about the same thing. If the title
+  is about Lucia's actor winning, beat 1 says it and shows it - not a different angle first.
+- SAY IT WITH CONFIDENCE: when sources give different numbers (10 vs 8 awards), use the most official one (the
+  organiser, the official broadcast, the published winners list) and state it plainly. NEVER put the doubt on screen
+  or in the hook ("10 ya 8?", "abhi confirm nahi kitne") - a Short that doubts itself loses the viewer. If a number
+  truly cannot be settled, leave it out and tell the parts that are certain.
+- VISUAL VARIETY (the benchmark cuts to a NEW, relevant picture every 2-3 seconds): use scenes from as many
+  different videos as fit the words - the event clip for the result, the game trailer for the game, the reaction
+  for the reaction. Never two beats in a row on the same scene. The hook shows the PEAK picture (the trophy, the
+  winning circle, the face at the moment), not a presenter walking in.
 
 WRITING RULES:
 - Voice: one energetic storyteller, natural spoken Hinglish (Roman script, no Devanagari), like a friend telling a
@@ -93,8 +102,20 @@ WRITING RULES:
 - "raw": true on a beat = play that scene's ORIGINAL audio (a streamer's reaction/quote) for max 10 seconds with NO
   narration (narration ""). Use 0-3 raw beats in a long video, 0-1 in a Short (2-4 s, right after the hook works
   best), only when the original sound is the point. Give "raw_seconds" (2-10).
-- "card": on-screen text for the beat (a number, a name, "CONFIRMED", "SIRF DAWA", a date) - max 4 words, and it
-  must ADD something the voice does not say word for word. null when there is nothing worth showing.
+- "label": the SECTION LABEL shown in a small dark pill above the captions for the whole beat, like a chapter of
+  the story - 2-4 words, CAPS, English or simple Hinglish: "GTA 6 WINS GOTY", "ONE WENT TO ZELDA", "FIRST OUT IN 1998",
+  "LOST: ART DIRECTION", "DAY 1 LEADER", "INDIA'S BEST", "THE CLUTCH", "MY TAKE" (the take beat), "+ FOLLOW" (the
+  last beat). It adds context the voice doesn't say word for word. Every beat gets one.
+- "data_card": a small animated info card at the top of the screen, ONLY when the story has real numbers/lists
+  (max 2 per Short, never invented, null otherwise). One of:
+    {"type": "checklist", "title": "GTA 6 WON", "items": ["GAME DIRECTION", "NARRATIVE", "SCORE & MUSIC"], "total": 8}
+        (items tick in one by one while the beat plays; total = how many in all)
+    {"type": "meter", "title": "MOST WINS IN ONE NIGHT", "rows": [{"label": "CLAIR OBSCUR", "value": 9},
+        {"label": "GTA 6", "value": 8}]}
+    {"type": "scoreboard", "title": "PMGC GRAND FINALS - DAY 1", "rows": [{"label": "TEAM A", "value": "86 PTS"},
+        {"label": "TEAM B", "value": "71 PTS"}]}   (max 5 rows - standings, prize money, kills)
+    {"type": "versus", "title": "BEST ART DIRECTION?", "a": "GTA 6", "b": "ZELDA"}   (on the QUESTION beat: the
+        either/or poll people answer in the comments)
 - "emph": 1-3 words from that beat's narration (exact spelling) that should pop on screen: the number, the name,
   the verdict.
 - Scenes: only use the refs listed. Prefer FACE scenes for the hook and the question (faces stop the scroll). Never
@@ -103,20 +124,29 @@ WRITING RULES:
 - Facts only from the research. No slurs, no insults, neutral on controversies. If the research does not support a
   number, leave the number out - never round up, never invent a "record".
 
-COVER (the first second of a Short is its thumbnail - this decides the swipe):
-- "cover_text": 3-6 words in caps-style Hinglish/English = the stake or the shock, NOT a view count, with the 1-2 key
-  words wrapped in *stars* for the highlight, e.g. "SPEED NE BOLA NO... *17 GHANTE* BAAD", "*₹25 LAKH* MAHINA?",
-  "BIGG BOSS MEIN *SCOUT*?!"
-- "cover_tag": 1-2 words badge: BREAKING / VIRAL / EXPOSED / RESULT / CONFIRMED / LEAK / DRAMA / FACT CHECK
-- "cover_scene": the ref of the single best frame for the thumbnail (a clear face or the most striking image).
+COVER / THUMBNAIL (built like the benchmark: a dramatic scene + the subject in giant white letters + a yellow
+hook banner + the creator's face when a creator is the story):
+- "cover_subject": 1-3 words, the game / event / creator people recognise: "GTA 6", "PMGC 2026", "SCOUT", "BGMI".
+- "cover_hook": 2-4 words in the yellow banner = the stake or the shock, NOT a view count: "8 OUT OF 9",
+  "RED HULK?!", "THE BIG ONE", "INDIA NO. 1?", "8 BANKS ROBBED", "REAL OR MOD?". English or simple Hinglish.
+- "cover_scene_prompt": ONE vivid English sentence describing a single cinematic picture of the story for an image
+  generator, e.g. "a golden trophy standing on a wet neon Vice City street at sunset, with an old 1998 game
+  cartridge circled in red at its base" / "a polar bear and a tiger walking through a luxury jewellery store, the
+  bear circled in yellow". Show the story's key object; a red/yellow circle around the detail is welcome. No text,
+  no logos, no real identifiable people.
+- "cover_face": true when the creator/player's own reaction is part of the story (their facecam goes on the cover).
+- "cover_text": the same idea as one line (used where only one line fits): "GTA 6 *8 OUT OF 9*".
+- "cover_tag": 1-2 words badge: BREAKING / RESULT / CONFIRMED / LEAK / DRAMA / FACT CHECK
+- "cover_scene": the ref of the single best real frame for the cover (a clear face or the most striking image).
 TITLE: English, the Indian creator's NAME FIRST, a specific concrete action (past tense), then a short twist sentence,
   45-90 characters, ends with 🎮 - e.g. "Techno Gamerz Went for Breakfast in GTA 6. It Was a Robbery 🎮".
 
 Return JSON only (no description/tags/Devanagari - a second step writes those):
-{"title": "...", "format": "story", "thumbnail_text": "2-4 words", "cover_text": "...", "cover_tag": "VIRAL",
- "cover_scene": "v1#3", "comment_question": "the either/or question in Hinglish, max 10 words",
+{"title": "...", "format": "story", "thumbnail_text": "2-4 words", "cover_subject": "GTA 6", "cover_hook": "8 OUT OF 9",
+ "cover_scene_prompt": "...", "cover_face": false, "cover_text": "...", "cover_tag": "RESULT", "cover_scene": "v1#3",
+ "comment_question": "the either/or question in Hinglish, max 10 words",
  "beats": [{"role": "hook", "chapter": "Chapter name (long only)", "narration": "...", "scene": "v1#3", "raw": false,
-            "raw_seconds": 0, "card": null, "emph": ["..."]}]}
+            "raw_seconds": 0, "label": "GTA 6 WINS GOTY", "data_card": null, "emph": ["..."]}]}
 """
 
 
@@ -134,7 +164,8 @@ FINISHER = """You prepare a finished Hindi/Hinglish news video script for voicin
    3-4 short paragraphs that retell the story IN ORDER with the real names, numbers, dates and one short quote if
    there is one; then one line starting "My take:" that is useful to the viewer. Unconfirmed things are hedged
    naturally in the sentence ("reportedly", "according to X") - never a "Claim:" label. Never mention headlines,
-   search results, sources reviewed, transcripts or "our research".
+   search results, sources reviewed, transcripts or "our research". State the confirmed number plainly; never write
+   that outlets disagree or that a count "is still unresolved" - that belongs in our notes, not the description.
 3) "comment_question": one either/or question in Hinglish (max 12 words) for the pinned comment.
 4) "tags": 12-15 specific search phrases people type (names + game/show + event), no generic words, no channel name.
 5) "hashtags": 3-5 hashtags, most specific first (names, the game/show). No #gta6 unless the story is about GTA 6.
@@ -281,10 +312,14 @@ def clean_beats(raw_beats: list, truncated: bool = False) -> tuple[list[dict], b
             rs = 4.0 if raw else 0
         card = b.get("card")
         card = re.sub(r"\s+", " ", str(card)).strip()[:40] if card not in (None, "", "null") else None
+        label = re.sub(r"\s+", " ", str(b.get("label") or "")).strip().upper()[:28] or None
+        dc = b.get("data_card") if isinstance(b.get("data_card"), dict) else None
+        if dc and str(dc.get("type", "")).lower() not in ("checklist", "meter", "scoreboard", "versus"):
+            dc = None
         emph = [str(w).strip() for w in (b.get("emph") or []) if str(w).strip()][:3] if isinstance(b.get("emph"), list) else []
         beats.append({"role": role if role in ROLES else "", "chapter": b.get("chapter") or "", "narration": narr,
                       "speak": str(b.get("speak") or "").strip(), "scene": b.get("scene") or None,
-                      "raw": raw, "raw_seconds": rs, "card": card, "emph": emph})
+                      "raw": raw, "raw_seconds": rs, "card": card, "emph": emph, "label": label, "data_card": dc})
     dropped = False
     while beats and not beats[-1]["raw"]:
         if truncated or not _finished(beats[-1]["narration"]):
@@ -387,7 +422,8 @@ FOOTAGE SCENES you can show (pick the scene that matches what the narration says
             (str(cta.get("question_speak") or "आपकी क्या राय है?") + " " + str(cta.get("speak", "")).strip()).strip()
         prev = next((b["scene"] for b in beats if b["role"] == "hook" and b["scene"]), beats[-1]["scene"])
         beats.append({"role": "question", "chapter": beats[-1]["chapter"], "narration": tail, "speak": speak,
-                      "scene": prev, "raw": False, "raw_seconds": 0, "card": None, "emph": []})
+                      "scene": prev, "raw": False, "raw_seconds": 0, "card": None, "emph": [], "label": "+ FOLLOW",
+                      "data_card": None})
     if beats and beats[-1]["role"] != "question" and not beats[-1]["raw"]:
         beats[-1]["role"] = "question"
     data["beats"] = beats
@@ -439,13 +475,16 @@ TITLE formula that wins on this niche (benchmark: 842K "Ajjubhai Made GTA 6 Spea
 Car in GTA 6, Then Registered It in His Name 🎮", 84K "Techno Gamerz Went for Breakfast in GTA 6. It Was a Robbery 🎮"):
 English, the Indian creator's NAME FIRST, a specific concrete action in past tense, then a short twist sentence,
 45-90 characters, ends with 🎮 (🎬 for entertainment). No Hinglish, no vague "shocking".
-COVER: max 6 words, key words in *stars*. HOOK: max 8 spoken Hinglish words that make you NEED the next sentence.
+COVER: a big SUBJECT (1-3 words: the game/event/creator) + a yellow HOOK banner (2-4 words: the stake, e.g. "8 OUT OF
+9", "RED HULK?!", "8 BANKS ROBBED"); cover_text = the same as one line with key words in *stars*. HOOK: max 8 spoken Hinglish words that make you NEED the next sentence.
 A title, cover or hook built on a VIEW COUNT ("14 Million Views in 12 Hours", "72 Lakh Views") scores 3 at most:
 rewrite it around the event itself, using only the facts given. Nothing beyond the facts.
 If any score is below 8, rewrite that part (keep facts identical). A hook rewrite must come with "hook_speak": the
 same words in Devanagari as spoken (numbers as words, no Latin letters).
+Also check PROMISE = PAYOFF: title, cover and hook must be about the same event. A hook or cover that shows doubt
+("10 ya 8?", "confirm nahi") scores 4 at most.
 Return compact JSON only: {"scores": {"title": 0, "cover_text": 0, "hook": 0}, "title": "...", "cover_text": "...",
-"cover_tag": "...", "hook": "...", "hook_speak": "...", "why": "max 12 words"}"""
+"cover_subject": "...", "cover_hook": "...", "cover_tag": "...", "hook": "...", "hook_speak": "...", "why": "max 12 words"}"""
 
 
 def review_packaging(script: dict, topic: dict, cfg: dict, facts: dict | None = None) -> dict:
@@ -458,6 +497,7 @@ def review_packaging(script: dict, topic: dict, cfg: dict, facts: dict | None = 
     facts = facts or {}
     prompt = (f"STORY: {topic.get('angle', '')}\nFACTS: {'; '.join((facts.get('confirmed') or [])[:6])}"
               f"\nTITLE: {script.get('title', '')}\nCOVER: {script.get('cover_text', '')}"
+              f"\nCOVER SUBJECT: {script.get('cover_subject', '')} | COVER HOOK BANNER: {script.get('cover_hook', '')}"
               f"\nCOVER TAG: {script.get('cover_tag', '')}\nHOOK (first spoken line): {first.get('narration', '')}\n"
               f"SECOND LINE: {script['beats'][1]['narration'] if len(script['beats']) > 1 else ''}\nCATEGORY: {topic.get('category')}"
               + ("\nNOTE: this packaging is built on a view count - rewrite title, cover and hook around what happened."
@@ -484,6 +524,9 @@ def review_packaging(script: dict, topic: dict, cfg: dict, facts: dict | None = 
     if low("cover_text") and r.get("cover_text"):
         script["cover_text"] = str(r["cover_text"]).strip()
         script["cover_tag"] = str(r.get("cover_tag") or script.get("cover_tag", "")).strip()
+        for k in ("cover_subject", "cover_hook"):
+            if 1 <= len(str(r.get(k) or "").split()) <= 4:
+                script[k] = str(r[k]).strip()
     hook, hs = str(r.get("hook") or "").strip(), str(r.get("hook_speak") or "").strip()
     if low("hook") and hook and hs and _finished(hook) and not _LATIN.search(hs):
         first["narration"], first["speak"] = hook, hs

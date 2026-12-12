@@ -89,7 +89,7 @@ DEFAULTS: dict = {
     },
     "news": {                         # python -m dub_agent make  (news & entertainment videos)
         "focus": "gaming",            # gaming = Indian creators + games + esports (proven niche) | entertainment | auto
-        "shorts_per_run": 4,          # python -m dub_agent shorts
+        "shorts_per_run": 2,          # python -m dub_agent shorts (or: options -> pick)
         # spoken sign-off, used only when the script has none. Keep it SHORT: the last 3 seconds decide whether the
         # Short is watched to the end (the old 10-word line was dead air that viewers swiped away from)
         "cta": {"roman": "Roz ki khabar ke liye subscribe karo!",
@@ -111,13 +111,24 @@ DEFAULTS: dict = {
         "motion": True,               # slow zoom / punch-in on every shot
         "grade": True,                # light contrast + saturation + sharpening
         "progress_bar": True,         # thin line that fills up along the top
-        "short_header": "chip",       # chip = small tag + 2-4 word label at the top | off
+        "short_header": "off",        # chip = small tag + 2-4 word label at the top | off
+        "section_pills": True,        # dark pill with a yellow 2-4 word label above the captions, one per beat
+        "data_cards": True,           # checklist / meter / scoreboard / versus cards at the top
+        "short_vary_shots": True,     # a new picture every shot (the benchmark cuts every 2-3 s)
+        "cover_ai": "auto",           # AI cover scene (Gemini image model) | off
+        "cover_image_model": "",
+        "cover_in_video": True,       # designed cover = the first 0.7 s of the Short
+        "cover_image_seconds": 0.7,
+        "cover_face": True,
+        "event_radar": True,          # official esports broadcasters + Indian orgs: live / finished events
+        "event_channels": {},         # {} = built-in list (news/events.py)
+        "moment_videos": 6,
         "caption_upper": True,
         "short_caption_size": 100,
         "short_caption_bottom": 590,  # px from the bottom (keeps clear of the Shorts title/buttons)
         "short_caption_words": 2,
-        "caption_font": "",           # "" = captions.font. e.g. "Montserrat ExtraBold" (put the .ttf in captions.fonts_dir)
-        "cover_font": "",             # "" = caption font. "Anton" (free, Google Fonts) looks like the big news channels
+        "caption_font": "Montserrat Black",   # bundled in assets/fonts
+        "cover_font": "Anton",                # bundled in assets/fonts
         "accent": "#FFE600",          # spoken word / cards / progress bar
         "accent2": "#3CFFB4",         # numbers and key words
         "brand_color": "#E61A1A",     # tag badge + subscribe pill
@@ -141,7 +152,7 @@ DEFAULTS: dict = {
         "learned_watch_max": 40,
         "packaging_review": True,     # second look at title / cover / hook before voicing (~0.5 cent)
         "voice_polish": True,         # clarity EQ + compression on the narration
-        "shorts_per_day": 4,
+        "shorts_per_day": 2,
         "long_enabled": False,        # long videos off until you pass --long (a too-short "long" video hurts the channel)
         "long_min_seconds": 360,      # a long video under 6 min is not made
         "extra_hashtags_gaming": ["#gamingnews", "#shorts"],   # "#gta6" is added only when the story is about GTA
@@ -150,7 +161,7 @@ DEFAULTS: dict = {
         "long_minutes": 10,
         "short_seconds": 38,          # target length of a Short (was 50; one sample came out at 77 s)
         "videos_per_long": 3,         # footage videos searched per long video
-        "videos_per_short": 2,
+        "videos_per_short": 4,
         "footage_height": 1080,       # sharper Shorts (a 9:16 crop of 720p looks blurry)
         "footage_search_depth": 12,
         "footage_min_seconds": 20,

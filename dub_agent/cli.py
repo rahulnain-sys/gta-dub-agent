@@ -54,8 +54,20 @@ def cmd_make(a, cfg):
 def cmd_shorts(a, cfg):
     from .news.make import run
     n = cfg["news"]
-    run(cfg, n_shorts=max(1, a.count or int(n.get("shorts_per_run", 4))), n_long=0,
+    run(cfg, n_shorts=max(1, a.count or int(n.get("shorts_per_run", 2))), n_long=0,
         focus=a.focus or n.get("focus", "auto"), engine=a.engine, label="shorts")
+
+
+def cmd_options(a, cfg):
+    from .news.make import options
+    n = cfg["news"]
+    topic = " ".join(a.subject).strip() if a.subject else None
+    options(cfg, count=max(3, a.count or 10), focus=a.focus or n.get("focus", "auto"), topic=topic)
+
+
+def cmd_pick(a, cfg):
+    from .news.make import pick
+    pick(cfg, [int(x) for x in a.numbers], a.from_dir, a.engine)
 
 
 def cmd_long(a, cfg):
@@ -73,7 +85,7 @@ def cmd_ask(a, cfg):
         raise SystemExit('Give your topic or question, e.g.  python -m dub_agent ask "BGMI Masters Series 2026 final"')
     want_long = a.format in ("long", "both")
     want_shorts = a.format in ("shorts", "both")
-    run(cfg, n_shorts=(a.count or int(n.get("shorts_per_run", 4))) if want_shorts else 0, n_long=1 if want_long else 0,
+    run(cfg, n_shorts=(a.count or int(n.get("shorts_per_run", 2))) if want_shorts else 0, n_long=1 if want_long else 0,
         minutes=a.minutes or float(n["long_minutes"]), focus="auto", topic=q, footage_urls=a.footage,
         engine=a.engine, label="ask")
 
@@ -412,11 +424,23 @@ def main(argv=None):
     mk.set_defaults(func=cmd_make)
 
     engines = ["gemini", "sarvam", "elevenlabs", "edge", "dummy"]
-    so = sub.add_parser("shorts", help="research today's gaming/esports/entertainment news -> 3-4 Shorts")
-    so.add_argument("--count", type=int, help="how many Shorts (default 4)")
+    so = sub.add_parser("shorts", help="research today's news -> the 2 strongest Shorts (no questions asked)")
+    so.add_argument("--count", type=int, help="how many Shorts (default 2)")
     so.add_argument("--focus", choices=["auto", "gaming", "entertainment"])
     so.add_argument("--engine", choices=engines, help="voice engine (default: gemini, falls back to edge)")
     so.set_defaults(func=cmd_shorts)
+
+    op = sub.add_parser("options", help="research today's news -> 10 rated Short ideas to choose from (nothing rendered)")
+    op.add_argument("subject", nargs="*", help='optional: limit the ideas to your subject, e.g. "PMGC 2026"')
+    op.add_argument("--count", type=int, help="how many options (default 10)")
+    op.add_argument("--focus", choices=["auto", "gaming", "entertainment"])
+    op.set_defaults(func=cmd_options)
+
+    pk = sub.add_parser("pick", help="make the Shorts you chose from the last options list, e.g.  pick 2 5")
+    pk.add_argument("numbers", nargs="+", help="option numbers as printed by 'options'")
+    pk.add_argument("--from", dest="from_dir", help="an older options folder (default: the latest)")
+    pk.add_argument("--engine", choices=engines)
+    pk.set_defaults(func=cmd_pick)
 
     lo = sub.add_parser("long", help="research today's trends -> 1 long video (deep dive or weekly roundup)")
     lo.add_argument("--minutes", type=float, help="length (default 10)")
@@ -433,7 +457,7 @@ def main(argv=None):
     ak = sub.add_parser("ask", help='your topic/question -> research online -> Shorts and/or long video')
     ak.add_argument("subject", nargs="+", help='e.g. "Why did GodLike lose BGIS 2026?"')
     ak.add_argument("--format", choices=["shorts", "long", "both"], default="shorts")
-    ak.add_argument("--count", type=int, help="how many Shorts (default 4)")
+    ak.add_argument("--count", type=int, help="how many Shorts (default 2)")
     ak.add_argument("--minutes", type=float, help="long video length (default 10)")
     ak.add_argument("--footage", nargs="*", help="footage URLs you want used")
     ak.add_argument("--engine", choices=engines)

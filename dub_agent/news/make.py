@@ -152,74 +152,55 @@ def make_one(topic: dict, fmt: str, tdir: Path, cfg: dict, headlines: list[dict]
     return out
 
 
-def run(cfg: dict, n_shorts: int = 4, n_long: int = 0, minutes: float = 10, focus: str = "auto",
-        topic: str | None = None, footage_urls: list[str] | None = None, engine: str | None = None,
-        label: str = "daily") -> list[Path]:
-    """Research -> pick topics -> make n_long long video(s) + n_shorts Shorts. topic = the user's own subject (ask)."""
-    from .. import llm
-    stamp = dt.datetime.now().strftime("%Y%m%d_%H%M")
-    batch = ensure_dir(Path(cfg["output_dir"]) / f"{stamp}_{label}")
-    log(f"Brain: {'Claude (Anthropic API)' if llm.provider(cfg) == 'anthropic' else 'Gemini'}"
-        + (f"  |  your subject: {topic}" if topic else ""))
+def _research_and_pick(cfg: dict, batch: Path, n_shorts: int, n_long: int, focus: str, topic: str | None) -> tuple[dict, list]:
+    """Everything before the videos: feeds, event radar, trend scout, moment miner, digest, learning, topic picker."""
     headlines = gather_headlines(cfg) if not topic else []
     if topic:
         log("Ask mode: researching your subject (today's feeds skipped)")
     write_json(batch / "headlines.json", headlines)
     from .topics import scan_hype, trend_digest
     from .scout import discover_trending, learning_brief
+    from . import events as E
+    ev_rows, events = [], []
+    if not topic and focus != "entertainment":
+        try:
+            ev_rows = E.scan_events(cfg)
+            events = E.group_events(ev_rows)
+        except Exception as e:  # noqa: BLE001
+            warn(f"Event radar skipped ({str(e)[:100]})")
+    write_json(batch / "events.json", events)
     if not topic:
-        hype = scan_hype(cfg, focus) + discover_trending(cfg, focus)
+        hype = E.as_hype(ev_rows) + scan_hype(cfg, focus) + discover_trending(cfg, focus, [e["name"] for e in events[:3]])
         seen = set()
-        hype = [x for x in sorted(hype, key=lambda x: -x["hype"]) if not (x["url"] in seen or seen.add(x["url"]))][:40]
+        hype = [x for x in sorted(hype, key=lambda x: -x["hype"]) if not (x["url"] in seen or seen.add(x["url"]))][:45]
     else:
         hype = discover_trending(cfg, "auto", [topic])[:15]
     moments = []
     if not topic and focus != "entertainment":
         from .scout import mine_moments
         try:
-            moments = mine_moments(cfg, hype, Path(cfg["work_dir"]))
+            # event broadcasts first: their most-replayed spots ARE the clutch / the winning circle / the trophy
+            pool = [x for x in hype if x.get("event")] + [x for x in hype if not x.get("event")]
+            moments = mine_moments(cfg, pool, Path(cfg["work_dir"]))
         except Exception as e:  # noqa: BLE001
             warn(f"Moment miner skipped ({str(e)[:100]})")
     write_json(batch / "moments.json", moments)
-    digest = trend_digest(cfg, focus, topic, headlines, hype)
+    digest = trend_digest(cfg, focus, topic, headlines, hype, events)
     brief = learning_brief(cfg)
     write_json(batch / "brief.txt.json", {"brief": brief})
     write_json(batch / "hype.json", hype)
     write_json(batch / "digest.json", digest)
     log("Choosing topics...")
     plan = pick_topics(headlines, cfg, n_shorts, n_long, focus, topic, hype=hype, digest=digest, brief=brief,
-                       moments=moments)
+                       moments=moments, events=events)
     write_json(batch / "plan.json", plan)
-    for t in plan["long"]:
-        log(f"   LONG : {t.get('title')}  - {str(t.get('why_now', ''))[:90]}")
-    for k, t in enumerate(plan["shorts"]):
-        log(f"   {'SHORT' if k < n_shorts else 'spare'}: {t.get('title')}  - {str(t.get('why_now', ''))[:80]}")
-    results = []
+    return plan, headlines
 
-    def attempt(fmt, t, d):
-        ensure_dir(d)
-        try:
-            r = make_one(t, fmt, d, cfg, headlines, minutes, engine, footage_urls if fmt == "long" else None)
-            (d / "FAILED.txt").unlink(missing_ok=True)
-            results.append(r)
-            return True
-        except Exception as e:  # noqa: BLE001
-            (d / "FAILED.txt").write_text(f"Not finished: {e}\nRetry this one:  python -m dub_agent rerender \"{d}\"\n",
-                                          encoding="utf-8")
-            warn(f"{d.name} FAILED: {str(e)[:200]}")
-            return False
 
-    for i, t in enumerate(plan["long"]):
-        attempt("long", t, batch / f"long_{i + 1:02d}")
-    made, k = 0, 0
-    for t in plan["shorts"]:                    # keep going through the spares until we have n_shorts
-        if made >= n_shorts:
-            break
-        k += 1
-        if k > n_shorts:
-            log(f"   using a spare topic to reach {n_shorts} Shorts")
-        made += attempt("short", t, batch / f"short_{k:02d}")
-    log(f"\nDone. {len(results)} video(s) in {batch}")
+def _finish_batch(batch: Path, results: list[Path], videos: bool = True) -> None:
+    from .. import llm
+    if videos:
+        log(f"\nDone. {len(results)} video(s) in {batch}")
     for r in results:
         log(f"   OK      {r.parent.name}/{r.name}")
     for f in sorted(batch.glob("*/FAILED.txt")):
@@ -228,5 +209,115 @@ def run(cfg: dict, n_shorts: int = 4, n_long: int = 0, minutes: float = 10, focu
     if rep:
         log(rep)
         llm.save_usage(batch / "cost.json")
-    log("Watch them, then upload by hand using each folder's upload.txt (title, description, tags, IG caption).")
+    if videos:
+        log("Watch them, then upload by hand using each folder's upload.txt (title, description, tags, IG caption).")
+
+
+def _attempt(fmt, t, d, cfg, headlines, minutes, engine, footage_urls, results) -> bool:
+    ensure_dir(d)
+    try:
+        r = make_one(t, fmt, d, cfg, headlines, minutes, engine, footage_urls if fmt == "long" else None)
+        (d / "FAILED.txt").unlink(missing_ok=True)
+        results.append(r)
+        return True
+    except Exception as e:  # noqa: BLE001
+        (d / "FAILED.txt").write_text(f"Not finished: {e}\nRetry this one:  python -m dub_agent rerender \"{d}\"\n",
+                                      encoding="utf-8")
+        warn(f"{d.name} FAILED: {str(e)[:200]}")
+        return False
+
+
+def run(cfg: dict, n_shorts: int = 2, n_long: int = 0, minutes: float = 10, focus: str = "auto",
+        topic: str | None = None, footage_urls: list[str] | None = None, engine: str | None = None,
+        label: str = "daily") -> list[Path]:
+    """Research -> pick topics -> make n_long long video(s) + n_shorts Shorts. topic = the user's own subject (ask)."""
+    from .. import llm
+    stamp = dt.datetime.now().strftime("%Y%m%d_%H%M")
+    batch = ensure_dir(Path(cfg["output_dir"]) / f"{stamp}_{label}")
+    log(f"Brain: {'Claude (Anthropic API)' if llm.provider(cfg) == 'anthropic' else 'Gemini'}"
+        + (f"  |  your subject: {topic}" if topic else ""))
+    plan, headlines = _research_and_pick(cfg, batch, n_shorts, n_long, focus, topic)
+    for t in plan["long"]:
+        log(f"   LONG : {t.get('title')}  - {str(t.get('why_now', ''))[:90]}")
+    for k, t in enumerate(plan["shorts"]):
+        log(f"   {'SHORT' if k < n_shorts else 'spare'}: {t.get('title')}  - {str(t.get('why_now', ''))[:80]}")
+    results: list[Path] = []
+    for i, t in enumerate(plan["long"]):
+        _attempt("long", t, batch / f"long_{i + 1:02d}", cfg, headlines, minutes, engine, footage_urls, results)
+    made, k = 0, 0
+    for t in plan["shorts"]:                    # keep going through the spares until we have n_shorts
+        if made >= n_shorts:
+            break
+        k += 1
+        if k > n_shorts:
+            log(f"   using a spare topic to reach {n_shorts} Shorts")
+        made += _attempt("short", t, batch / f"short_{k:02d}", cfg, headlines, minutes, engine, None, results)
+    _finish_batch(batch, results)
+    return results
+
+
+# ------------------------------------------------------------------ options -> you choose -> make
+OPTIONS_FILE = "options.json"
+
+
+def _score(t: dict) -> float:
+    sc = t.get("scorecard") or {}
+    try:
+        return float(sc.get("total") or sum(float(sc.get(k) or 0) for k in ("format", "hype", "fresh", "visual", "india",
+                                                                             "novel", "clear")))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def options(cfg: dict, count: int = 10, focus: str = "auto", topic: str | None = None) -> Path:
+    """Research everything, then show `count` rated Short ideas. Nothing is voiced or rendered (cost ~3-5 cents).
+    You choose:   python -m dub_agent pick 2 5"""
+    from .. import llm
+    stamp = dt.datetime.now().strftime("%Y%m%d_%H%M")
+    batch = ensure_dir(Path(cfg["output_dir"]) / f"{stamp}_options")
+    log(f"Brain: {'Claude (Anthropic API)' if llm.provider(cfg) == 'anthropic' else 'Gemini'} - finding {count} options")
+    plan, headlines = _research_and_pick(cfg, batch, max(1, count - 2), 0, focus, topic)
+    opts = plan["shorts"][:count]
+    write_json(batch / OPTIONS_FILE, {"made": stamp, "focus": focus, "options": opts, "headlines": headlines})
+    write_json(Path(cfg["work_dir"]) / "memory" / "last_options.json", {"dir": str(batch)})
+    lines = [f"\n{'#':>2}  {'SCORE':>5}  {'FMT':<4} {'FRESH':>5} {'STORY':>5} {'INDIA':>5} {'VIS':>3}  TITLE / why now"]
+    for i, t in enumerate(opts, 1):
+        sc = t.get("scorecard") or {}
+        tag = " [EVENT]" if t.get("event") else " [MOMENT]" if t.get("moment") else ""
+        lines.append(f"{i:>2}  {_score(t):>5.0f}  {str(sc.get('format', '-')):<4} {str(sc.get('fresh', '-')):>5} "
+                     f"{str(sc.get('story', '-')):>5} {str(sc.get('india', '-')):>5} {str(sc.get('visual', '-')):>3}  "
+                     f"{t.get('title', '')}{tag}")
+        lines.append(f"{'':>17}{str(t.get('why_now', ''))[:110]}")
+        if t.get("story"):
+            lines.append(f"{'':>17}story: " + " -> ".join(str(b)[:40] for b in t["story"][:4]))
+    lines.append("\nScore = 7 scores out of 70 (50+ = strong). Make your two:   python -m dub_agent pick 1 3")
+    txt = "\n".join(lines)
+    (batch / "OPTIONS.txt").write_text(txt, encoding="utf-8")
+    print(txt)
+    _finish_batch(batch, [], videos=False)
+    return batch
+
+
+def pick(cfg: dict, numbers: list[int], from_dir: str | None = None, engine: str | None = None) -> list[Path]:
+    """Make the Shorts you chose from the last `options` list (numbers as printed)."""
+    src = Path(from_dir) if from_dir else None
+    if not src:
+        last = Path(cfg["work_dir"]) / "memory" / "last_options.json"
+        if not last.exists():
+            raise SystemExit("No options list yet. Run first:   python -m dub_agent options")
+        src = Path(read_json(last)["dir"])
+    data = read_json(src / OPTIONS_FILE)
+    opts = data["options"]
+    bad = [n for n in numbers if not 1 <= n <= len(opts)]
+    if bad:
+        raise SystemExit(f"Option number(s) {bad} not in the list (1-{len(opts)}). See {src / 'OPTIONS.txt'}")
+    age_h = (dt.datetime.now() - dt.datetime.strptime(data["made"], "%Y%m%d_%H%M")).total_seconds() / 3600
+    if age_h > 12:
+        warn(f"These options are {age_h:.0f} hours old - news moves fast. Consider:  python -m dub_agent options")
+    results: list[Path] = []
+    for n_ in numbers:
+        t = opts[n_ - 1]
+        log(f"   making option {n_}: {t.get('title')}")
+        _attempt("short", t, src / f"short_{n_:02d}", cfg, data.get("headlines") or [], 10, engine, None, results)
+    _finish_batch(src, results)
     return results

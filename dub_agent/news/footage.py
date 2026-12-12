@@ -212,6 +212,12 @@ def prepare_and_scan(item: dict, cfg: dict, work: Path, topic: dict) -> dict:
     media = ensure_dir(work / "news_media")
     if item.get("prescanned") and item.get("scenes"):
         return item                                   # a mined moment: already scanned
+    max_h = float(cfg.get("news", {}).get("footage_max_hours", 6))
+    if float(item.get("duration") or 0) > max_h * 3600:
+        warn(f"   skipped {item.get('title', item['url'])[:50]} - a {float(item['duration']) / 3600:.0f} h broadcast is "
+             f"too long to download (its best moments come from the moment miner instead)")
+        item["scenes"] = []
+        return item
     # "_v2": scene logs made before Dec 2026 have wrong times (m:ss labels misread) and must not be reused
     cache = media / f"{item['id']}_scenes_v2.json"
     if cache.exists():

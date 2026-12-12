@@ -48,6 +48,10 @@ Separate CONFIRMED facts (reported by reliable outlets / official statements / o
 (rumours, allegations, one-sided statements). Never invent. If something is unclear, say so.
 A YouTube view count is not a news fact: do not write "N views in H hours" or "record" under confirmed unless an
 outlet reports it. A fact you only saw in a headline goes under claimed. Keep every item under 25 words.
+CONFLICTING NUMBERS (e.g. "10 trophies" vs "8 awards"): settle them. The organiser's own page / the official
+broadcast / the published winners list / Wikipedia's results table wins - put THAT number under confirmed with its
+source, and the other one under claimed as "wrong count reported by X". Never leave a headline number unresolved.
+For esports results give the exact standings/points/prize from the official tournament page or Liquipedia.
 Sources must be article/official page URLs (no YouTube search pages, no RSS feed addresses).
 Return JSON only (no markdown):
 {{"summary": "3-4 sentences", "confirmed": ["fact (outlet)"], "claimed": ["claim (who claims it)"],

@@ -106,7 +106,7 @@ anthropic:
 # ---------------- NEWS VIDEOS ----------------
 news:
   focus: gaming                      # gaming = Indian creators + games + esports (what works) | entertainment | auto
-  shorts_per_run: 4                  # python -m dub_agent shorts
+  shorts_per_run: 2                  # python -m dub_agent shorts  (2 strong Shorts beat 4 average ones)
   long_minutes: 10                   # python -m dub_agent long
 
   # ---- Shorts (Dec 2026 rebuild). Every line below is optional: delete it and the default in config.py applies. ----
@@ -120,17 +120,28 @@ news:
   stack_facecam: true                # streamer face on top + game below, only when a facecam was really found
   motion: true                       # slow zoom / punch-in on every shot
   progress_bar: true                 # thin line along the top that fills up
-  short_header: chip                 # chip | off
+  short_header: "off"                # chip | off  (the benchmark keeps the top clean)
+  section_pills: true                # small dark pill with a yellow 2-4 word label above the captions, one per beat
+  data_cards: true                   # checklist / meter / scoreboard / versus poll cards at the top (when the story has numbers)
+  short_vary_shots: true             # a new picture every shot, never long on one source
+  videos_per_short: 4                # footage videos per Short (more sources = more visual variety)
+  cover_ai: auto                     # auto = AI cover scene via your GEMINI_API_KEY (~4 cents) | off = sharpest real frame
+  cover_image_model: ""              # "" = newest Nano Banana model your key can use
+  cover_in_video: true               # the designed cover is also the first 0.7 s of the Short
+  cover_image_seconds: 0.7
+  cover_face: true                   # creator's facecam cut-out on the cover (pip install rembg onnxruntime for a clean cut-out)
+  event_radar: true                  # check official esports broadcasters + Indian orgs for live / finished events
+  moment_videos: 6                   # hot videos/broadcasts whose 'most replayed' spots are mined
   twist_pause: 0.28                  # silence + riser right before the twist line (0 = off)
-  take_label: "HAMARI RAAY"          # label on the "our take" line ("" = off)
+  take_label: "HAMARI RAAY"          # label on the "our take" line when the script gave it no section label ("" = off)
   end_question: true                 # comment question on screen during the last line
   end_subscribe: true                # subscribe pill during the last line
   logo_watermark: true               # small logo top-left (file: assets/brand/logo.png)
   sfx_volume: 0.2                    # built-in whoosh / pop / riser / impact (0 = off)
   word_sync: auto                    # exact caption timing when faster-whisper is installed (pip install faster-whisper)
   whisper_model: small
-  cover_font: ""                     # e.g. "Anton" - put Anton-Regular.ttf in a folder and set captions.fonts_dir to it
-  caption_font: ""                   # "" = captions.font below
+  cover_font: "Anton"                # bundled in assets/fonts (free, OFL)
+  caption_font: "Montserrat Black"   # bundled in assets/fonts; "" = captions.font below
   accent: "#FFE600"
   accent2: "#3CFFB4"
   brand_color: "#E61A1A"

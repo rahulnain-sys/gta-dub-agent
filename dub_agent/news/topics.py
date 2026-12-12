@@ -59,7 +59,8 @@ DEFAULT_WATCH = {
                "@FukraInsaan", "@AntaryamiGaming", "@ChapatiHindustaniGamer", "@shreemanlegendliveofficial",
                "@Jokerkihavelii", "@RONGAMING72", "@CarryisLive", "@officialscoutop", "@MortaLyt", "@JONATHANGAMINGYT",
                "@PAYALGAMING", "@GyanGaming", "@DynamoGaming", "@SnaxGaming", "@8bitthug",
-               "@S8ULGG", "@GodLikeEsportss", "@Team.ApexGaming"],
+               "@S8ULGG", "@GodLikeEsportss", "@KRAFTONINDIAESPORTS", "@PUBGMOBILEEsports", "@PUBGEsports",
+               "@TeamInsaneEsports", "@Goblin_Official", "@ClutchGodYT", "@SpowerYT", "@NODWINGaming"],
     "entertainment": ["@jiohotstarreality", "@colorstv", "@MTVIndiaa", "@SharkTankIndia"],
 }
 
@@ -220,26 +221,32 @@ def scan_hype(cfg: dict, focus: str = "auto") -> list[dict]:
     return items[:30]
 
 
-def trend_digest(cfg: dict, focus: str, subject: str | None, headlines: list[dict], hype: list[dict]) -> dict:
+def trend_digest(cfg: dict, focus: str, subject: str | None, headlines: list[dict], hype: list[dict],
+                 events: list[dict] | None = None) -> dict:
     """ONE cheap research pass (Haiku + up to 3 web searches) for the whole run.
     Returns a compact digest the topic picker and every Short reuse - instead of 4 searches per Short."""
     from .. import llm
     if llm.provider(cfg) != "anthropic":
         return {"stories": []}
     a = llm._acfg(cfg)
-    n = int(a.get("digest_searches", 1))
+    n = int(a.get("digest_searches", 1)) + (1 if events else 0)      # one extra search for today's results
     what = (f"the user's subject: \"{subject}\"" if subject else
             {"gaming": "Indian + global gaming, esports (BGMI, PUBG, Free Fire, Valorant, EWC), Indian creators/streamers",
              "entertainment": "Indian entertainment: Bollywood, OTT, reality shows (Bigg Boss, Roadies, Splitsvilla, Shark Tank)",
              }.get(focus, "Indian + global gaming/esports/creators AND Indian entertainment (Bollywood, OTT, reality shows like Bigg Boss/Roadies)"))
     top = "\n".join(f"- {h['title']} ({h['source']})" for h in headlines[:40])
     hot = "\n".join(f"- {x['title']} ({x['source']}, {hype_age(x)})" for x in hype[:15])
+    evs = "\n".join(f"- {e['name']} ({'LIVE NOW' if e['live'] else 'finished/played in the last 48 h'})"
+                    for e in (events or [])[:5])
     prompt = f"""Today is {time.strftime('%d %B %Y')}. Use up to {n} web searches to find what is HOT in the last 48 hours in
 {what}. Prefer results, announcements, controversies, viral moments, milestones - things with a face or a visual.
 Headlines we already have (don't search for these again unless one needs a fact check):
 {top or '(none)'}
 Blowing up on YouTube right now:
 {hot or '(none)'}
+ESPORTS EVENTS LIVE / JUST PLAYED (use one search for the latest RESULT of the biggest one: standings after today,
+who won the day/match, the Indian team's position, prize pool, MVP):
+{evs or '(none)'}
 Return JSON: {{"stories": [{{"headline": "...", "category": "gaming|entertainment", "facts": ["short fact with number/date", "..."],
 "claims": ["unconfirmed claim"], "people": ["names"], "sources": [{{"title": "...", "url": "..."}}]}}]}}
 Give 10-14 stories, most interesting first, max 4 facts each (short). Facts must come from what you found; mark
@@ -295,7 +302,12 @@ THE WINNING FORMATS (use these, in this order):
   2) GAME SECRET - "<Game> Hid <famous thing> in <place>" / "<Game>'s Creepiest Room Needs a Code" - gameplay footage.
   3) PATCH/GLITCH THAT MATTERS - "<Game>'s New Patch Killed X. One Y Still Works".
   4) CREATOR RECORD - marathon hours, record views, money earned, by a BIG Indian creator.
-  5) ESPORTS DRAMA - Indian team/player result, rivalry, exit, transfer - with names and the clutch moment.
+  5) ESPORTS RESULT / DRAMA - a big event (PMGC, PGC, BGIS, BMPS, EWC, VCT, FFWS) result, an Indian team's run,
+     the clutch that decided it, the trophy lift, prize money, a rivalry, exit, transfer - with names and numbers.
+     The benchmark covered "How GodLike Won BMPS 2026 From Dead Last" and "Jonathan vs GodLike"; when PMGC/PGC finals
+     are on, a Short about them on the SAME DAY beats any evergreen topic.
+  6) BIG GAME NEWS WITH A TWIST - only the biggest (GTA 6 GOTY, a release date, a ban/unban) told as one surprising
+     fact: benchmark "GTA 6 Won Game of the Year. One Award Went to a 1998 Game" (posted ~10 h after the show).
   Gaming creators crossing into reality shows (Scout/streamer in Bigg Boss) count as CREATOR MOMENT.
 NEVER (on this channel): Hollywood/Bollywood trailers, OTT/series news, celebrity gossip with no gaming creator,
   patch notes without a visual, view-count stats about trailers, foreign creators doing nothing visual.
@@ -306,6 +318,7 @@ TITLES: English, 45-90 characters, the Indian creator's NAME FIRST, a specific c
 LONG VIDEO (8-12 min): the week's biggest Indian creator + game stories as a countdown/roundup, or one deep
   creator/esports controversy timeline ("What's Confirmed, What's Only Claimed").
 Neutral and factual on controversies: separate confirmed facts from claims. Never invent facts.
+SPEED: the benchmark posts within hours of the event. A story we cover a day late is worth half - FRESH matters.
 
 VIEW COUNTS ARE NOT A STORY:
 - "X got N views in H hours" is never the title, the hook, the cover or the angle. Everyone can see a view counter.
@@ -330,6 +343,11 @@ Score every candidate 0-10 on each:
   STORY  - is there an actual event with a payoff (decision, result, reveal, conflict)? "a video has many views" = 0
 Only pick a topic if TOTAL (format..clear, 7 scores) >= 50, FORMAT, FRESH, VISUAL and NOVEL are all >= 5, and
 STORY >= 6. A MOMENT (M) from an Indian creator's video is usually the strongest pick - prefer them.
+LIVE EVENTS (E): when a major esports event is live or was played in the last 24 h (PMGC, PGC, BGIS, BMPS, EWC,
+VCT, FFWS...), at least ONE candidate MUST be about it - the day's result, the Indian team's run, the clutch / chicken
+dinner that decided the day, the trophy lift, prize money or MVP - built on facts from the digest and the event's
+most-replayed moment (M) when there is one. FRESH = 10 for these. Never skip a live major event because it is
+"not a creator moment": for an Indian audience it IS the news of the day.
 Prefer one strong story over two weak ones.
 Use OUR CHANNEL results: do more of what WORKED, avoid what FLOPPED. Learn title style from the benchmark.
 TITLE CHECK before you output: English, creator name first, specific action, short twist sentence, 45-90 characters,
@@ -341,7 +359,7 @@ the same way make the channel look machine-made (and YouTube does not monetise t
 
 def pick_topics(headlines: list[dict], cfg: dict, n_shorts: int, n_long: int, focus: str = "auto",
                 manual_topic: str | None = None, hype: list[dict] | None = None, digest: dict | None = None,
-                brief: str = "", moments: list[dict] | None = None) -> dict:
+                brief: str = "", moments: list[dict] | None = None, events: list[dict] | None = None) -> dict:
     """Choose today's topics. manual_topic = the user's own question/topic (ask mode): everything is built on it."""
     from .. import llm
 
@@ -372,6 +390,9 @@ def pick_topics(headlines: list[dict], cfg: dict, n_shorts: int, n_long: int, fo
     dig_txt = "\n".join(f"[D{i}] ({st.get('category', '')}) {st.get('headline', '')} | facts: {'; '.join((st.get('facts') or [])[:4])}"
                         f"{' | claims: ' + '; '.join((st.get('claims') or [])[:2]) if st.get('claims') else ''}"
                         for i, st in enumerate(digest.get("stories") or []))
+    events = events or []
+    from .events import events_text
+    ev_txt = events_text(events)
     prompt = f"""
 Today is {time.strftime('%A %d %B %Y')}.
 You run content strategy for a fast-growing Hindi/Hinglish YouTube channel about gaming + entertainment news.
@@ -394,7 +415,8 @@ For each topic give:
 - names: key people/teams/games/movies (used to search footage)
 - footage_queries: 3-5 YouTube searches that find REAL footage of this exact story (the creator's stream/VOD,
   the tournament broadcast/highlights, the official trailer, interviews). Specific: names + event + game/movie.
-- based_on: the ids it comes from, e.g. ["M1"], ["D3", "Y5"] (M = moment, D = research digest, Y = YouTube hype list, number = headline)
+- based_on: the ids it comes from, e.g. ["M1"], ["E0", "D3"], ["D3", "Y5"] (M = moment, E = live/finished esports
+  event, D = research digest, Y = YouTube hype list, number = headline)
 - stories: (long ROUNDUP only) list of 4-6 {{"headline": "...", "footage_queries": ["..."]}}
 - why_now: why this is hot today
 - story: 4 short CONCRETE beats from the facts/moment: setup, what went wrong or surprised, the turn, the payoff
@@ -405,6 +427,9 @@ For each topic give:
   (total = format..clear added up, 7 scores)
 Keep every field short (angle and why_now max 25 words). Write "rejected" (max 4, one line each) BEFORE "shorts".
 Return JSON only: {{"long": [{{...}}], "rejected": [{{"title": "...", "reason": "why not"}}], "shorts": [{{...}}]}}
+
+ESPORTS EVENTS LIVE NOW / PLAYED IN THE LAST 48 H (official broadcasts + Indian orgs; at least one candidate if any):
+{ev_txt or "(none today)"}
 
 MOMENTS - the most-replayed parts of today's hottest Indian creator videos (what viewers rewatch = the best Shorts;
 the clip is already downloaded and logged, so the footage is guaranteed):
@@ -423,7 +448,7 @@ TODAY'S HEADLINES:
     info: dict = {}
     # was max_tokens=6000: the sample run used exactly 6000 = the list was cut off (5 topics instead of 6, the last
     # one without a scorecard, "rejected" lost)
-    data, _src = llm.ask_json(cfg, prompt, task="write", web=False, key="shorts", max_tokens=12000,
+    data, _src = llm.ask_json(cfg, prompt, task="write", web=False, key="shorts", max_tokens=16000 if n_shorts > 4 else 12000,
                               system=STYLE + "\n" + EDITOR_RULES, step="topic picker", info=info)
     data.setdefault("long", [])
     data.setdefault("shorts", [])
@@ -449,6 +474,10 @@ TODAY'S HEADLINES:
         t["digest"] = [stories[int(x[1:])] for x in ids if x.startswith("D") and x[1:].isdigit() and int(x[1:]) < len(stories)]
         t["footage_urls"] = [hype[int(x[1:])]["url"] for x in ids
                              if x.startswith("Y") and x[1:].isdigit() and int(x[1:]) < len(hype)]
+        evs = [events[int(x[1:])] for x in ids if x.startswith("E") and x[1:].isdigit() and int(x[1:]) < len(events)]
+        if evs:
+            t["event"] = evs[0]["name"]
+            t["footage_queries"] = list(dict.fromkeys(t["footage_queries"] + [f"{evs[0]['name']} highlights"]))
         mom = [moments[int(x[1:])] for x in ids if x.startswith("M") and x[1:].isdigit() and int(x[1:]) < len(moments)]
         if mom:
             t["moment"] = mom[0]
@@ -477,6 +506,10 @@ TODAY'S HEADLINES:
     strong = [t for t in cands if passes(t)]
     shorts = strong + [t for t in cands if t not in strong]      # weak ones only as last-resort spares
     shorts.sort(key=lambda t: (t not in strong, -total(t)))
+    ev_c = [t for t in shorts if t.get("event")]
+    if events and ev_c and n_shorts and ev_c[0] not in shorts[:n_shorts]:
+        shorts.remove(ev_c[0])                  # a live/just-played major event always gets one of today's slots
+        shorts.insert(max(0, n_shorts - 1), ev_c[0])
     for r in (data.get("rejected") or [])[:6]:
         log(f"   rejected: {str(r.get('title', ''))[:60]} - {str(r.get('reason', ''))[:70]}")
     for t in shorts:
