@@ -442,7 +442,11 @@ FOOTAGE SCENES you can show (pick the scene that matches what the narration says
     if dropped:
         warn("   the script's last line was unfinished - removed it and rebuilt the ending")
     cta = n.get("cta", {})
-    if beats and (dropped or not _has_cta(beats)):
+    has_question = bool(beats) and ("?" in beats[-1]["narration"] or (len(beats) > 1 and "?" in beats[-2]["narration"]
+                                                                       and beats[-1]["role"] == "question"))
+    # add a question line ONLY when the script has none (v13.1 added a 2nd question when the writer's line had no
+    # 'subscribe' in it -> "Soul upar jaayegi ya neeche?" asked twice)
+    if beats and (dropped or not (has_question or _has_cta(beats))):
         q = str(data.get("comment_question") or "").strip()
         q = q if (q and _finished(q)) else str(cta.get("question_roman") or "Aapki kya raay hai?")
         tail = (q + " " + str(cta.get("roman", "")).strip()).strip()

@@ -96,7 +96,10 @@ DEFAULTS: dict = {
                 "speak": "गेमिंग और एंटरटेनमेंट की ख़बर सबसे पहले? सब्सक्राइब करो ख़बर यहाँ वहाँ की!",
                 "question_roman": "Aapki kya raay hai?", "question_speak": "आपकी क्या राय है?"},
         "fixed_signoff": True,        # every video ends with the cta line above (the writer's own nudge is removed)
-        "fact_check": True,           # numbers/ranks/prizes checked on official sites first, then big outlets
+        "fact_check": True,
+        "final_review": True,         # last read before voicing: duplicate lines/questions, contradictions, flow
+        "broadcast_standings": True,  # esports: read the standings screen at the end of the organiser's own VOD
+        "standings_tail_minutes": 20,           # numbers/ranks/prizes checked on official sites first, then big outlets
         "official_domains": {},       # extra official sites per kind: {"esports": ["..."], "gaming": [...]}
         "trusted_outlets": [],        # extra outlets for the 2nd pass
         "channel_name": "Khabar Yaha Waha Ki",
@@ -188,6 +191,7 @@ DEFAULTS: dict = {
     "anthropic": {
         "factcheck_searches": 3,      # per pass (official sites, then big outlets) - about 1-2 cents per video
         "factcheck_task": "fast",
+        "review_task_final": "write",          # final review with Sonnet (catches duplicates/contradictions)
         "write_model": "claude-sonnet-5-5",   # topic choice + scripts (quality matters)
         "fast_model": "claude-haiku-5-5",     # research summaries + footage scans (cheap)
         "research_task": "fast",               # "write" = research with Sonnet too (better, ~3x cost)

@@ -61,6 +61,13 @@ def make_one(topic: dict, fmt: str, tdir: Path, cfg: dict, headlines: list[dict]
     log(f"\n=== {('LONG' if fmt == 'long' else 'SHORT')}: {topic.get('title')}  [{topic.get('category')}]")
     # 1) research
     facts = read_json(tdir / "facts.json") if (tdir / "facts.json").exists() else research(topic, cfg, headlines)
+    if topic.get("event_vods") and "official_standings" not in facts:
+        from .factcheck import official_standings      # the organiser's own standings screen beats every website
+        facts["official_standings"] = official_standings(topic, cfg)
+        if facts["official_standings"]:
+            facts.setdefault("confirmed", []).insert(
+                0, "OFFICIAL STANDINGS from the organiser's broadcast: " + facts["official_standings"].replace("\n", "; "))
+        write_json(tdir / "facts.json", facts)
     write_json(tdir / "facts.json", facts)
     # 2) footage + scene logs
     items = read_json(tdir / "footage.json") if (tdir / "footage.json").exists() else []
@@ -136,10 +143,17 @@ def make_one(topic: dict, fmt: str, tdir: Path, cfg: dict, headlines: list[dict]
         # numbers / ranks / prizes checked against OFFICIAL sources first, then big outlets + the creator's words
         from .factcheck import check as fact_check
         fc = fact_check(script, topic, facts, cfg)
-        if fc["changed"]:
+        # the last read before anything is voiced: duplicates, contradictions, flow (Sonnet, ~1 cent)
+        from .factcheck import final_review
+        fr = final_review(script, topic, facts, cfg)
+        if fc["changed"] or fr["changed"]:
             from .writer import finish_script
-            script = finish_script(script, facts, cfg)          # new Hindi voice text for the corrected lines
+            script = finish_script(script, facts, cfg)          # new Hindi voice text for the changed lines
             secs = _spoken_seconds(script, wps)
+        if fr.get("issues"):
+            facts["final_review"] = fr["issues"]
+        if fr.get("left"):
+            notes.append("final review could not fix: " + "; ".join(fr["left"]))
         if fc["checks"]:
             facts["fact_check"] = fc["checks"]
             write_json(tdir / "facts.json", facts)

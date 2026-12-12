@@ -479,6 +479,7 @@ TODAY'S HEADLINES:
         evs = [events[int(x[1:])] for x in ids if x.startswith("E") and x[1:].isdigit() and int(x[1:]) < len(events)]
         if evs:
             t["event"] = evs[0]["name"]
+            t["event_vods"] = evs[0].get("vods") or []      # the official broadcast: its standings screen = the truth
             t["footage_queries"] = list(dict.fromkeys(t["footage_queries"] + [f"{evs[0]['name']} highlights"]))
         mom = [moments[int(x[1:])] for x in ids if x.startswith("M") and x[1:].isdigit() and int(x[1:]) < len(moments)]
         if mom:

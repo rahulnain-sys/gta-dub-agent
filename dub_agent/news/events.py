@@ -219,6 +219,8 @@ def group_events(items: list[dict]) -> list[dict]:
         e["views"] += int(x.get("views") or 0)
         e["watching"] += int(x.get("watching") or 0)
         e["urls"].append(x["url"])
+        e.setdefault("vods", []).append({"url": x["url"], "title": x["title"], "live": bool(x["live"]),
+                                         "hours": float(x.get("hours") or 0.0), "channel": x["channel"]})
         e["titles"].append(x["title"])
         if x["channel"] not in e["channels"]:
             e["channels"].append(x["channel"])

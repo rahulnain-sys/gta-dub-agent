@@ -41,14 +41,21 @@ RULES = """You are the fact checker of a Hindi gaming/esports news channel. A wr
 the worst mistake we can make. Search ONLY the allowed sites. Check every claim below that contains a number, rank,
 position, points, kills, prize, count, date or a winner, against the FINAL, most recent official result (not a
 mid-day or preview article: if a day/match is over, use the end-of-day standings).
-For each claim decide: ok (a source confirms it), wrong (a source gives a different value - give the correct one),
-or unverified (nothing found on the allowed sites).
-Then write fixes ONLY for wrong claims, and - when told FINAL PASS - also for unverified ones: rewrite that line so
+For each claim decide:
+  ok         - the OFFICIAL BROADCAST STANDINGS below or an official site confirms it, or at least TWO independent
+               outlets give exactly this value and none gives another
+  wrong      - the official broadcast/site gives a different value (give the correct one)
+  disputed   - sources disagree (e.g. one says 9th, another 10th, another 11th - common when teams are TIED on points
+               and the tiebreak decides the rank). Never pick one: rewrite without the disputed value and say only
+               what all agree on ("28 points ke saath neeche ke half mein")
+  unverified - nothing found
+A single outlet is NOT enough for a rank. Mid-day / "live" / "after game 4" articles are not end-of-day results.
+Then write fixes for wrong and disputed claims, and - when told FINAL PASS - also for unverified ones: rewrite that line so
 it no longer states the unverified number (keep it natural Hinglish, about the same length, keep the story flow).
 A fix replaces the whole field. Keep labels 2-4 words CAPS; keep data_card JSON shape; keep cover_hook 2-4 words.
 Return JSON only:
 {"checks": [{"where": "beat 3" | "title" | "cover_hook" | "cover_text" | "label 3" | "card 3",
-             "claim": "...", "verdict": "ok|wrong|unverified", "correct": "the right value or ''",
+             "claim": "...", "verdict": "ok|wrong|disputed|unverified", "correct": "the right value or ''",
              "source": "https://... or ''"}],
  "fixes": {"beats": [{"i": 3, "narration": "...", "label": "...", "data_card": {...}}],
            "title": "", "cover_hook": "", "cover_text": ""},
@@ -124,8 +131,11 @@ def check(script: dict, topic: dict, facts: dict, cfg: dict) -> dict:
     a = cfg.get("anthropic", {})
     searches = int(a.get("factcheck_searches", 3))
     said = str(facts.get("said") or "")[:2500]
+    off = str(facts.get("official_standings") or "")
     base = (f"STORY: {topic.get('title', '')}\nEVENT: {topic.get('event', '')}\n"
-            f"CLAIMS TO CHECK:\n" + "\n".join(f"- {c}" for c in claims))
+            + (f"OFFICIAL BROADCAST STANDINGS (read from the organiser's own stream - this beats every website):\n{off}\n"
+               if off else "")
+            + "CLAIMS TO CHECK:\n" + "\n".join(f"- {c}" for c in claims))
     log(f"   fact check: {len(claims)} claim(s) with numbers/ranks -> official sites first ({kind})")
     passes = [("official", official, False, ""), ("big outlets + the creator's own words", outlets, True,
                (f"\nWHAT THE CREATOR / CASTER SAYS IN THE SOURCE VIDEO (evidence too - a creator talking about his "
@@ -154,10 +164,11 @@ def check(script: dict, topic: dict, facts: dict, cfg: dict) -> dict:
             for s_ in src[:4]:
                 if s_.get("url") and all(s_["url"] != x.get("url") for x in facts.setdefault("sources", [])):
                     facts["sources"].insert(0, s_)
-        wrong = [c for c in checks if str(c.get("verdict")).lower() == "wrong"]
+        wrong = [c for c in checks if str(c.get("verdict")).lower() in ("wrong", "disputed")]
         res["wrong"] += len(wrong)
         for c in wrong:
-            log(f"     FIXED ({name}): {str(c.get('claim'))[:70]} -> {str(c.get('correct'))[:50]}")
+            log(f"     {'FIXED' if c.get('verdict') == 'wrong' else 'DISPUTED, removed'} ({name}): "
+                f"{str(c.get('claim'))[:70]} -> {str(c.get('correct') or 'not stated')[:50]}")
         unv = [c for c in checks if str(c.get("verdict")).lower() == "unverified"]
         if not unv:
             break
@@ -169,4 +180,194 @@ def check(script: dict, topic: dict, facts: dict, cfg: dict) -> dict:
         keys = {str(c.get("where", "")).lower() for c in unv}
         pending = [c for c in claims if c.split(":")[0].lower() in keys] or [str(c.get("claim")) for c in unv]
     res["changed"] = sorted(set(res["changed"]))
+    return res
+
+
+# ------------------------------------------------------------------------- official broadcast standings
+READ_SHEET = """These are numbered frames (every {step}s) from the END of an official esports broadcast: {title}.
+Which frames show an OVERALL STANDINGS / POINTS TABLE (team names with total points)? Prefer the LAST full table
+shown after the final match. Return JSON: {{"frames": [numbers, best first, max 2], "note": "..."}}"""
+READ_TABLE = """This is the official broadcast of {title}. Read the overall standings table in the image(s) exactly:
+every visible row: rank, team, total points (and WWCD/kills if shown). Copy names as written. If two images show
+different tables, use the one that is later / says "overall" / "after match N" with the highest N.
+Return JSON: {{"table": [{{"rank": 1, "team": "...", "points": 0}}], "title_on_screen": "...", "after": "e.g. after
+match 6 / end of day 1"}}"""
+
+
+def official_standings(topic: dict, cfg: dict) -> str:
+    """For an esports event: download the last minutes of the organiser's own broadcast VOD, find the overall
+    standings screen and read it. That table is what the fact check trusts above every website."""
+    vods = [v for v in (topic.get("event_vods") or []) if not v.get("live")]
+    if not vods or not cfg.get("news", {}).get("broadcast_standings", True):
+        return ""
+    vods.sort(key=lambda v: ("[map]" in v["title"].lower(), float(v.get("hours") or 0)))
+    import subprocess
+    from pathlib import Path
+
+    import yt_dlp
+    from yt_dlp.utils import download_range_func
+
+    from .. import llm
+    from ..discover import cookie_opts
+    from ..utils import ensure_dir
+    media = ensure_dir(Path(cfg["work_dir"]) / "news_media")
+    tail = float(cfg.get("news", {}).get("standings_tail_minutes", 20)) * 60
+    for v in vods[:2]:
+        try:
+            with yt_dlp.YoutubeDL({"quiet": True, "skip_download": True, "noplaylist": True, **cookie_opts()}) as y:
+                info = y.extract_info(v["url"], download=False)
+            dur = float(info.get("duration") or 0)
+            if dur < 600:
+                continue
+            clip = media / f"{info['id']}_tail.mp4"
+            if not clip.exists():
+                opts = {"quiet": True, "noplaylist": True, "format": "bv*[height<=720]+ba/b[height<=720]/b",
+                        "merge_output_format": "mp4", "outtmpl": str(media / f"{info['id']}_tail.%(ext)s"),
+                        "download_ranges": download_range_func(None, [(max(0.0, dur - tail), dur)]),
+                        "force_keyframes_at_cuts": True, **cookie_opts()}
+                with yt_dlp.YoutubeDL(opts) as y:
+                    y.download([v["url"]])
+            if not clip.exists():
+                continue
+            log(f"   official standings: reading the end of '{v['title'][:60]}'")
+            step = 10
+            fdir = ensure_dir(media / f"{info['id']}_tailframes")
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(clip), "-vf", f"fps=1/{step},scale=1280:-2",
+                            str(fdir / "f%03d.jpg")], check=True)
+            frames = sorted(fdir.glob("f*.jpg"))
+            if not frames:
+                continue
+            from PIL import Image, ImageDraw
+            sheets, per = [], 12
+            for k in range(0, len(frames), per):
+                sh = Image.new("RGB", (4 * 480, 3 * 270))
+                for j, f in enumerate(frames[k:k + per]):
+                    im = Image.open(f).convert("RGB").resize((480, 270))
+                    ImageDraw.Draw(im).rectangle((0, 0, 58, 30), fill=(0, 0, 0))
+                    ImageDraw.Draw(im).text((6, 6), str(k + j + 1), fill=(255, 255, 0))
+                    sh.paste(im, ((j % 4) * 480, (j // 4) * 270))
+                import io
+                b = io.BytesIO()
+                sh.save(b, "JPEG", quality=80)
+                sheets.append(b.getvalue())
+            best = []
+            for k in range(len(sheets) - 1, -1, -1):           # from the end: the last table is the final one
+                r, _ = llm.ask_json(cfg, READ_SHEET.format(step=step, title=v["title"]), task="fast",
+                                    images=[sheets[k]], key="frames", max_tokens=400, step="official standings")
+                best = [int(x) for x in (r.get("frames") or []) if str(x).isdigit() and 0 < int(x) <= len(frames)]
+                if best:
+                    break
+            if not best:
+                continue
+            imgs = [frames[i - 1].read_bytes() for i in best[:2]]
+            r, _ = llm.ask_json(cfg, READ_TABLE.format(title=v["title"]), task="fast", images=imgs, key="table",
+                                max_tokens=1500, step="official standings")
+            rows = [x for x in (r.get("table") or []) if isinstance(x, dict) and x.get("team")]
+            if len(rows) < 3:
+                continue
+            txt = (f"{v['title']} ({r.get('title_on_screen', '')}, {r.get('after', 'end of stream')}):\n"
+                   + "\n".join(f"{x.get('rank')}. {x.get('team')} - {x.get('points')} pts" for x in rows[:20]))
+            log("   official standings read: " + "; ".join(f"{x.get('rank')}. {x.get('team')} {x.get('points')}"
+                                                       for x in rows[:5]))
+            return txt
+        except Exception as e:  # noqa: BLE001
+            warn(f"   could not read the official standings from {v['url']} ({str(e)[:80]})")
+    return ""
+
+
+# ------------------------------------------------------------------------- final review (before any rendering)
+REVIEW = """You are the editor-in-chief doing the LAST read of a Hindi/Hinglish YouTube Short script before it is
+voiced and rendered. Nothing goes out with a silly mistake. Read it as the viewer will hear and see it, and fix:
+  1. DUPLICATES - the same question asked twice (e.g. "upar jaayegi ya neeche?" in two lines), the same fact or idea
+     said twice, two sign-offs, two "comment karo". Keep ONE (the last line keeps the question + sign-off).
+  2. CONTRADICTIONS - a number/rank/name that differs between the narration, a section label, a data card, the
+     title, the cover (e.g. label "11TH PLACE" but narration "9th"). The VERIFIED FACTS win; if a value is not in
+     them, remove it everywhere rather than guess.
+  3. PROMISE - title, cover and the first line are about the same thing.
+  4. FLOW - every line follows from the one before; no line that makes no sense, no half sentence, no filler.
+  5. The LAST line = one either/or question + the channel's fixed sign-off "{signoff}" exactly once. Do not change
+     the sign-off's words.
+Change as little as possible; keep each line's length and the Hinglish style. To delete a line, give "delete": true.
+Return JSON only:
+{{"issues": ["short description of each problem found"],
+ "fixes": {{"beats": [{{"i": 3, "narration": "...", "label": "...", "data_card": {{...}} or null, "delete": false}}],
+           "title": "", "cover_subject": "", "cover_hook": "", "cover_text": ""}}}}
+Leave out anything that does not change. If the script is clean, return {{"issues": [], "fixes": {{}}}}."""
+
+
+def _norm(t: str) -> set:
+    return {w for w in re.sub(r"[^a-z0-9 ]", " ", (t or "").lower()).split() if len(w) > 2}
+
+
+def lint(script: dict, signoff: str = "") -> list[str]:
+    """Cheap rule checks that need no AI: repeated questions/lines, more than one sign-off."""
+    beats = [b for b in script.get("beats") or [] if b.get("narration")]
+    issues = []
+    body = [b["narration"].replace(signoff, "") if signoff else b["narration"] for b in beats]
+    qs = [(k, q.strip()) for k, t in enumerate(body) for q in re.findall(r"[^.!?]*\?", t) if len(q.split()) >= 3]
+    if len(qs) > 1:
+        issues.append("more than one question: " + " | ".join(q for _, q in qs[:3]))
+    for i in range(len(body)):
+        for j in range(i + 1, len(body)):
+            a, b = _norm(body[i]), _norm(body[j])
+            if a and b and len(a & b) / max(1, min(len(a), len(b))) > 0.7:
+                issues.append(f"lines {i + 1} and {j + 1} say nearly the same thing")
+    text = " ".join(b["narration"].lower() for b in beats)
+    if text.count("subscribe") > 1:
+        issues.append("'subscribe' is said more than once")
+    return issues
+
+
+def final_review(script: dict, topic: dict, facts: dict, cfg: dict) -> dict:
+    """Last read before voicing: duplicates, contradictions, flow. Fixes in place; returns {"issues", "changed"}."""
+    from .. import llm
+    n = cfg.get("news", {})
+    signoff = str((n.get("cta") or {}).get("roman") or "").strip()
+    res = {"issues": [], "changed": []}
+    if not n.get("final_review", True) or not script.get("beats"):
+        return res
+    found = lint(script, signoff)
+    beats = script["beats"]
+    lines = []
+    for i, b in enumerate(beats, 1):
+        dc = json.dumps(b["data_card"], ensure_ascii=False) if isinstance(b.get("data_card"), dict) else "-"
+        lines.append(f"{i}. [{b.get('role', '')}] LABEL: {b.get('label') or '-'} | CARD: {dc}\n   {b.get('narration', '')}")
+    verified = [x for x in facts.get("confirmed") or []][:14]
+    prompt = (f"TITLE: {script.get('title', '')}\nCOVER: {script.get('cover_subject', '')} / {script.get('cover_hook', '')}"
+              f" / {script.get('cover_text', '')}\nVERIFIED FACTS:\n" + "\n".join(f"- {x}" for x in verified)
+              + (f"\nOFFICIAL STANDINGS:\n{facts['official_standings']}" if facts.get("official_standings") else "")
+              + ("\nRULE CHECKS ALREADY FOUND: " + "; ".join(found) if found else "")
+              + "\n\nSCRIPT:\n" + "\n".join(lines))
+    try:
+        r, _ = llm.ask_json(cfg, prompt, task=str(cfg.get("anthropic", {}).get("review_task_final", "write")),
+                            key="issues", max_tokens=5000, system=REVIEW.format(signoff=signoff), step="final review")
+    except Exception as e:  # noqa: BLE001
+        warn(f"   final review failed ({str(e)[:80]}) - rule checks only")
+        res["issues"] = found
+        return res
+    fixes = r.get("fixes") or {}
+    dels = sorted({int(f["i"]) - 1 for f in (fixes.get("beats") or []) if isinstance(f, dict) and f.get("delete")
+                   and str(f.get("i", "")).isdigit()}, reverse=True)
+    keep = {k: v for k, v in fixes.items() if k != "beats"}
+    keep["beats"] = [f for f in (fixes.get("beats") or []) if isinstance(f, dict) and not f.get("delete")]
+    res["changed"] = _apply(script, keep)
+    for k in ("cover_subject",):
+        v = str(fixes.get(k) or "").strip()
+        if v:
+            script[k] = v
+    for i in dels:
+        if 0 <= i < len(script["beats"]) - 1 and len(script["beats"]) > 3:   # never delete the last line
+            del script["beats"][i]
+            res["changed"].append(-1)
+    res["issues"] = [str(x) for x in (r.get("issues") or []) if str(x).strip()]
+    if signoff:
+        from .writer import _sign_off
+        _sign_off(script["beats"], (n.get("cta") or {}))   # the sign-off stays exactly once, at the end
+    left = lint(script, signoff)
+    for x in res["issues"]:
+        log(f"     review fixed: {x[:110]}")
+    if left:
+        res["left"] = left
+        for x in left:
+            warn(f"     still: {x}")
     return res

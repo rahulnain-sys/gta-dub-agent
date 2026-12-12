@@ -294,3 +294,14 @@ The list is also saved as `output/<date>_options/OPTIONS.txt`. [EVENT] = a live/
   Add sites in config: news.official_domains / news.trusted_outlets.
 - Every video now ends with: "Gaming aur entertainment ki khabar sabse pehle? Subscribe karo Khabar Yaha Waha Ki!"
   (change it in config: news.cta). The writer only asks the either/or question before it.
+
+### v13.2 - official standings from the broadcast + a final review before voicing
+- Esports: the agent downloads the last 20 minutes of the organiser's own broadcast VOD (e.g. PUBG MOBILE Esports
+  "PMGC Grand Finals Day 1"), finds the overall standings screen and reads it. That table beats every website.
+  Why: on 12 Dec the sites disagreed (9th / 10th / 11th - three teams were tied on 28 points), and the checker
+  took one outlet's 11th. Now a rank needs the official table, an official site, or two outlets that agree;
+  disagreeing sources = the rank is not said at all.
+- Final review (last step before the voice): rule checks for a question asked twice, repeated lines and a double
+  sign-off, then an editor-in-chief read (Sonnet, ~1-2 cents) that fixes duplicates, contradictions between
+  narration / labels / cards / cover / title, and broken flow. Log lines: "review fixed: ...".
+- Bug fixed: v13.1 appended a second question line when the writer's own question had no "subscribe" in it.
