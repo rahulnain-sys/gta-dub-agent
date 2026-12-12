@@ -284,3 +284,13 @@ The list is also saved as `output/<date>_options/OPTIONS.txt`. [EVENT] = a live/
   and never shown as doubt ("10 ya 8?"); our take labelled MY TAKE; the last line is an either/or poll.
 - Fonts ship with the agent (assets/fonts: Anton, Montserrat - free OFL licence). Nothing to install.
 - Default is 2 Shorts per run.
+
+### v13.1 - official fact check + the channel's own sign-off
+- Every number, rank, score, prize and count in the narration, labels, data cards, title and cover is checked
+  after the script is written: first ONLY on official sites (Liquipedia, pubgmobile.com, pubg.com, Krafton/BGMI,
+  EWC, VCT, Rockstar, The Game Awards, Wikipedia...), then on big outlets (AFK Gaming, Sportskeeda, Dexerto, IGN...)
+  plus what the creator says in the source video. Wrong ones are corrected, unverifiable ones are taken out, the
+  log shows "FIXED: 11th -> 9th", and facts.json -> fact_check lists every check with its source (~2-3 cents).
+  Add sites in config: news.official_domains / news.trusted_outlets.
+- Every video now ends with: "Gaming aur entertainment ki khabar sabse pehle? Subscribe karo Khabar Yaha Waha Ki!"
+  (change it in config: news.cta). The writer only asks the either/or question before it.

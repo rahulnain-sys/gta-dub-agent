@@ -92,9 +92,13 @@ DEFAULTS: dict = {
         "shorts_per_run": 2,          # python -m dub_agent shorts (or: options -> pick)
         # spoken sign-off, used only when the script has none. Keep it SHORT: the last 3 seconds decide whether the
         # Short is watched to the end (the old 10-word line was dead air that viewers swiped away from)
-        "cta": {"roman": "Roz ki khabar ke liye subscribe karo!",
-                "speak": "रोज़ की ख़बर के लिए सब्सक्राइब करो!",
+        "cta": {"roman": "Gaming aur entertainment ki khabar sabse pehle? Subscribe karo Khabar Yaha Waha Ki!",
+                "speak": "गेमिंग और एंटरटेनमेंट की ख़बर सबसे पहले? सब्सक्राइब करो ख़बर यहाँ वहाँ की!",
                 "question_roman": "Aapki kya raay hai?", "question_speak": "आपकी क्या राय है?"},
+        "fixed_signoff": True,        # every video ends with the cta line above (the writer's own nudge is removed)
+        "fact_check": True,           # numbers/ranks/prizes checked on official sites first, then big outlets
+        "official_domains": {},       # extra official sites per kind: {"esports": ["..."], "gaming": [...]}
+        "trusted_outlets": [],        # extra outlets for the 2nd pass
         "channel_name": "Khabar Yaha Waha Ki",
         "cover_seconds": 1.3,         # cover headline at the start of every Short (on screen from frame 0)
         "endcard_seconds": 2.8,       # LONG videos only: animated SUBSCRIBE end card (Shorts end on moving footage)
@@ -182,6 +186,8 @@ DEFAULTS: dict = {
         "extra_hashtags": ["#gamingnews", "#hindi", "#shorts"],
     },
     "anthropic": {
+        "factcheck_searches": 3,      # per pass (official sites, then big outlets) - about 1-2 cents per video
+        "factcheck_task": "fast",
         "write_model": "claude-sonnet-5-5",   # topic choice + scripts (quality matters)
         "fast_model": "claude-haiku-5-5",     # research summaries + footage scans (cheap)
         "research_task": "fast",               # "write" = research with Sonnet too (better, ~3x cost)

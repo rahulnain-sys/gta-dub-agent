@@ -138,9 +138,11 @@ def _parse_any(text: str):
 
 
 def _anthropic_call(cfg: dict, content, task: str, web: bool, max_searches: int, max_tokens: int, system: str,
-                    step: str = "other"):
+                    step: str = "other", domains: list[str] | None = None):
     import anthropic
     tools = [{"type": "web_search_20250305", "name": "web_search", "max_uses": int(max_searches)}] if web else []
+    if tools and domains:
+        tools[0]["allowed_domains"] = list(domains)      # search ONLY these sites (official sources first)
     last = None
     for model in _model_for(cfg, task):
         messages = [{"role": "user", "content": content}]
@@ -203,7 +205,7 @@ def _sources_from(blocks) -> list[dict]:
 
 def ask_json(cfg: dict, prompt: str, task: str = "write", web: bool = False, max_searches: int = 4,
              max_tokens: int = 12000, system: str = "", key: str = "items", images: list[bytes] | None = None,
-             step: str = "", info: dict | None = None):
+             step: str = "", info: dict | None = None, domains: list[str] | None = None):
     """Ask for JSON. Returns (dict, sources). With web=True the model searches the live web first.
 
     info (optional dict) receives {"truncated": bool}: True when the answer was cut off at the token limit even
@@ -218,7 +220,7 @@ def ask_json(cfg: dict, prompt: str, task: str = "write", web: bool = False, max
                                                         "data": base64.b64encode(img).decode()}})
         content.append({"type": "text", "text": prompt + "\n\nReply with the JSON only (no markdown, no commentary)."})
         st = step or ("scan" if images else task)
-        model, blocks, cut = _anthropic_call(cfg, content, task, web, max_searches, max_tokens, system, st)
+        model, blocks, cut = _anthropic_call(cfg, content, task, web, max_searches, max_tokens, system, st, domains)
         text = "".join(getattr(b, "text", "") for b in blocks if getattr(b, "type", "") == "text")
         if cut and not web:
             # A cut-off answer used to be "repaired" and used as if complete (half sentences ended up in videos).

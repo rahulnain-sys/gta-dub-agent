@@ -97,14 +97,15 @@ WRITING RULES:
     twist    = the one detail nobody expected. Start it with a turn ("Par...", "Ab suno...", "Asli baat ye hai...").
     take     = OUR OWN one-line read on it: why it matters, who wins, what it means next. An opinion with a reason,
                clearly ours ("Hamari raay..."/"Seedhi baat..."). This is what makes the video ours - never skip it.
-    question = last beat: a specific either/or question people can answer in one word ("Team A ya Team B?"),
-               then a 3-5 word subscribe nudge. Total max 16 words. No long sign-off.
+    question = last beat: ONLY a specific either/or question people can answer in one word ("Team A ya Team B?
+               Comment karo!"), max 9 words. Do NOT write any subscribe/follow line - the channel's fixed
+               sign-off is added after your question automatically.
 - "raw": true on a beat = play that scene's ORIGINAL audio (a streamer's reaction/quote) for max 10 seconds with NO
   narration (narration ""). Use 0-3 raw beats in a long video, 0-1 in a Short (2-4 s, right after the hook works
   best), only when the original sound is the point. Give "raw_seconds" (2-10).
 - "label": the SECTION LABEL shown in a small dark pill above the captions for the whole beat, like a chapter of
   the story - 2-4 words, CAPS, English or simple Hinglish: "GTA 6 WINS GOTY", "ONE WENT TO ZELDA", "FIRST OUT IN 1998",
-  "LOST: ART DIRECTION", "DAY 1 LEADER", "INDIA'S BEST", "THE CLUTCH", "MY TAKE" (the take beat), "+ FOLLOW" (the
+  "LOST: ART DIRECTION", "DAY 1 LEADER", "INDIA'S BEST", "THE CLUTCH", "MY TAKE" (the take beat), "+ SUBSCRIBE" (the
   last beat). It adds context the voice doesn't say word for word. Every beat gets one.
 - "data_card": a small animated info card at the top of the screen, ONLY when the story has real numbers/lists
   (max 2 per Short, never invented, null otherwise). One of:
@@ -259,7 +260,10 @@ def finish_script(data: dict, facts: dict, cfg: dict) -> dict:
     """Cheap step (Haiku): Devanagari voice text for every line + description + tags + hashtags."""
     from .. import llm
     from ..utils import warn
-    lines = [b["narration"] for b in data["beats"]]
+    def _body(b):                          # the fixed sign-off is not re-translated (its Hindi is in the config)
+        t = b.get("cta_tail")
+        return b["narration"][: -len(t[0])].strip() if t and t[1] and b["narration"].endswith(t[0]) else b["narration"]
+    lines = [_body(b) or "-" for b in data["beats"]]
     prompt = ("TITLE: " + str(data.get("title", "")) + "\nFACTS: " + str(facts.get("summary", "")) + " | "
               + "; ".join(facts.get("confirmed", [])[:10]) + " | claims: " + "; ".join(facts.get("claimed", [])[:5])
               + "\nNARRATION LINES (" + str(len(lines)) + "):\n" + "\n".join(f"{k + 1}. {ln}" for k, ln in enumerate(lines)))
@@ -273,6 +277,9 @@ def finish_script(data: dict, facts: dict, cfg: dict) -> dict:
         missing = 0
         for b, s_ in zip(data["beats"], sp):
             if b["narration"] and not b.get("speak"):
+                t = b.get("cta_tail")
+                if t and t[1] and b["narration"].endswith(t[0]):
+                    s_ = ((s_ or "").strip() + " " + t[1]).strip() if _body(b) else t[1]
                 b["speak"] = s_
                 missing += 0 if s_ else 1
         if missing:
@@ -335,6 +342,28 @@ def clean_beats(raw_beats: list, truncated: bool = False) -> tuple[list[dict], b
             if b["role"] == "hook":
                 b["role"] = "setup"
     return beats, dropped
+
+
+_CTA_SENT = re.compile(r"[^.!?]*\b(subscribe|subscribed|follow|bell|sabsakraib|सब्सक्राइब|फॉलो)\b[^.!?]*[.!?]?", re.I)
+
+
+def _sign_off(beats: list[dict], cta: dict) -> None:
+    """The last line always ends with the channel's own sign-off (config news.cta), never the writer's improvised
+    'subscribe karo'. Any subscribe/follow sentence the writer added is removed first."""
+    last = next((b for b in reversed(beats) if b.get("narration") and not b.get("raw")), None)
+    if last is None:
+        return
+    roman = str(cta.get("roman", "")).strip()
+    if roman.lower() in last["narration"].lower():
+        return
+    q = _CTA_SENT.sub("", last["narration"]).strip()
+    q = re.sub(r"\s+", " ", q).strip(" ,")
+    if q and q[-1] not in ".!?":
+        q += "?"
+    last["narration"] = (q + " " + roman).strip()
+    last["speak"] = ""                     # the finishing step writes the question's Hindi; the sign-off's is fixed
+    last["cta_tail"] = [roman, str(cta.get("speak") or "").strip()]
+    last["label"] = "+ SUBSCRIBE"
 
 
 def _has_cta(beats: list[dict]) -> bool:
@@ -422,10 +451,12 @@ FOOTAGE SCENES you can show (pick the scene that matches what the narration says
             (str(cta.get("question_speak") or "आपकी क्या राय है?") + " " + str(cta.get("speak", "")).strip()).strip()
         prev = next((b["scene"] for b in beats if b["role"] == "hook" and b["scene"]), beats[-1]["scene"])
         beats.append({"role": "question", "chapter": beats[-1]["chapter"], "narration": tail, "speak": speak,
-                      "scene": prev, "raw": False, "raw_seconds": 0, "card": None, "emph": [], "label": "+ FOLLOW",
+                      "scene": prev, "raw": False, "raw_seconds": 0, "card": None, "emph": [], "label": "+ SUBSCRIBE",
                       "data_card": None})
     if beats and beats[-1]["role"] != "question" and not beats[-1]["raw"]:
         beats[-1]["role"] = "question"
+    if beats and cta.get("roman") and n.get("fixed_signoff", True):
+        _sign_off(beats, cta)
     data["beats"] = beats
     if beats:
         data = finish_script(data, facts, cfg)

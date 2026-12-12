@@ -244,8 +244,10 @@ Headlines we already have (don't search for these again unless one needs a fact 
 {top or '(none)'}
 Blowing up on YouTube right now:
 {hot or '(none)'}
-ESPORTS EVENTS LIVE / JUST PLAYED (use one search for the latest RESULT of the biggest one: standings after today,
-who won the day/match, the Indian team's position, prize pool, MVP):
+ESPORTS EVENTS LIVE / JUST PLAYED (use one search for the latest FINAL RESULT of the biggest one - standings at the
+END of the last finished day, who won it, the Indian team's final position + points, prize pool, MVP. Search the
+official site or Liquipedia first (e.g. "PMGC 2026 grand finals day 1 overall standings liquipedia"); never take a
+position from a mid-day or preview article):
 {evs or '(none)'}
 Return JSON: {{"stories": [{{"headline": "...", "category": "gaming|entertainment", "facts": ["short fact with number/date", "..."],
 "claims": ["unconfirmed claim"], "people": ["names"], "sources": [{{"title": "...", "url": "..."}}]}}]}}

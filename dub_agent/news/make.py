@@ -133,6 +133,21 @@ def make_one(topic: dict, fmt: str, tdir: Path, cfg: dict, headlines: list[dict]
                 notes.append("the Hindi voice text still has Latin letters - listen for mispronounced words")
             if not any(b.get("role") == "take" for b in script["beats"]):
                 notes.append("no 'our take' line in this script - add one line of your own view if you can")
+        # numbers / ranks / prizes checked against OFFICIAL sources first, then big outlets + the creator's words
+        from .factcheck import check as fact_check
+        fc = fact_check(script, topic, facts, cfg)
+        if fc["changed"]:
+            from .writer import finish_script
+            script = finish_script(script, facts, cfg)          # new Hindi voice text for the corrected lines
+            secs = _spoken_seconds(script, wps)
+        if fc["checks"]:
+            facts["fact_check"] = fc["checks"]
+            write_json(tdir / "facts.json", facts)
+        if fc["wrong"]:
+            notes.append(f"fact check corrected {fc['wrong']} wrong number(s)/rank(s) from official sources - see "
+                         f"facts.json -> fact_check")
+        if fc["unverified"]:
+            notes.append(f"{fc['unverified']} number(s) could not be verified anywhere and were taken out")
         if not (facts.get("confirmed") or []):
             notes.append("research returned NO confirmed facts - check every claim in this video by hand")
         script["qa"] = notes
