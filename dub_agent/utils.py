@@ -291,3 +291,31 @@ def video_encoder_args(cfg: dict, quality: int | None = None) -> list[str]:
     preset = cfg["video"].get("preset", "veryfast")
     return [a.replace("{q}", str(q if name == "libx264" else q + 1)).replace("{preset}", preset)
             for a in ENCODER_ARGS[name]] + ["-pix_fmt", "yuv420p"]
+
+
+# ------------------------------------------------------------------ downloads that can never hang the run
+def _ydl_worker(url: str, opts: dict) -> None:
+    import yt_dlp
+    with yt_dlp.YoutubeDL(opts) as y:
+        y.download([url])
+
+
+def ydl_download(url: str, opts: dict, seconds: float = 300, what: str = "download") -> None:
+    """yt-dlp download in its own process with a hard time limit. When YouTube's player changes and yt-dlp can't
+    solve its 'n challenge', downloads crawl at a few KB/s for hours - this stops after `seconds` instead.
+    Raises RuntimeError on time-out or failure (callers already handle download errors)."""
+    import multiprocessing as mp
+    opts = dict(opts)
+    opts.setdefault("throttledratelimit", 100_000)    # re-extract when YouTube throttles below ~100 KB/s
+    p = mp.Process(target=_ydl_worker, args=(url, opts), daemon=True)
+    p.start()
+    p.join(seconds)
+    if p.is_alive():
+        p.terminate()
+        p.join(10)
+        if p.is_alive() and os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True)
+        raise RuntimeError(f"{what} took longer than {seconds:.0f}s (YouTube throttling? update yt-dlp: "
+                           f"python -m pip install -U \"yt-dlp[default]\") - skipped")
+    if p.exitcode != 0:
+        raise RuntimeError(f"{what} failed (yt-dlp exit code {p.exitcode})")

@@ -220,8 +220,23 @@ def make_one(topic: dict, fmt: str, tdir: Path, cfg: dict, headlines: list[dict]
     return out
 
 
+def _check_ytdlp_age(days: int = 10) -> None:
+    """YouTube changes its player every few weeks; an old yt-dlp then can't solve the 'n challenge' and downloads
+    crawl or fail (Dec 2026: 'a.addOnDisposeCallback is not a function'). Warn before the run wastes time."""
+    try:
+        import yt_dlp.version as V
+        y, m, d = (int(x) for x in V.__version__.split(".")[:3])
+        age = (dt.date.today() - dt.date(y, m, d)).days
+        if age > days:
+            warn(f"yt-dlp is {age} days old ({V.__version__}). If downloads fail or crawl, update it:  "
+                 f"python -m pip install -U \"yt-dlp[default]\" yt-dlp-ejs")
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _research_and_pick(cfg: dict, batch: Path, n_shorts: int, n_long: int, focus: str, topic: str | None) -> tuple[dict, list]:
     """Everything before the videos: feeds, event radar, trend scout, moment miner, digest, learning, topic picker."""
+    _check_ytdlp_age()
     headlines = gather_headlines(cfg) if not topic else []
     if topic:
         log("Ask mode: researching your subject (today's feeds skipped)")

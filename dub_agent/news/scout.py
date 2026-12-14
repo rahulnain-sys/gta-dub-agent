@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from ..config import ROOT
+from ..utils import ydl_download
 from ..utils import log, read_json, warn, write_json
 
 MEM = ROOT / "work" / "memory"
@@ -300,8 +301,7 @@ def mine_moments(cfg: dict, hype: list[dict], work: Path) -> list[dict]:
                         "download_ranges": download_range_func(None, [(a, b)]), "force_keyframes_at_cuts": True,
                         **cookie_opts()}
                 try:
-                    with yt_dlp.YoutubeDL(opts) as y:
-                        y.download([x["url"]])
+                    ydl_download(x["url"], opts, 120, "moment download")
                 except Exception as e2:  # noqa: BLE001
                     warn(f"   moment download failed ({str(e2)[:60]})")
                     continue

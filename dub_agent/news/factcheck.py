@@ -198,25 +198,6 @@ Return JSON: {{"table": [{{"rank": 1, "team": "...", "points": 0}}], "title_on_s
 match 6 / end of day 1"}}"""
 
 
-def _dl_worker(url: str, opts: dict) -> None:
-    import yt_dlp
-    with yt_dlp.YoutubeDL(opts) as y:
-        y.download([url])
-
-
-def _bounded_download(url: str, opts: dict, seconds: float) -> bool:
-    """yt-dlp in its own process so a slow/stuck download can be stopped (a thread can't be)."""
-    import multiprocessing as mp
-    p = mp.Process(target=_dl_worker, args=(url, opts), daemon=True)
-    p.start()
-    p.join(seconds)
-    if p.is_alive():
-        p.terminate()
-        p.join(10)
-        return False
-    return p.exitcode == 0
-
-
 def official_standings(topic: dict, cfg: dict) -> str:
     """For an esports event: download the last minutes of the organiser's own broadcast VOD, find the overall
     standings screen and read it. That table is what the fact check trusts above every website."""
@@ -249,7 +230,13 @@ def official_standings(topic: dict, cfg: dict) -> str:
                         "download_ranges": download_range_func(None, [(max(0.0, dur - tail), dur)]),
                         "force_keyframes_at_cuts": True, **cookie_opts()}
                 limit = float(cfg.get("news", {}).get("standings_download_seconds", 240))
-                if not _bounded_download(v["url"], opts, limit):
+                try:
+                    from ..utils import ydl_download
+                    ydl_download(v["url"], opts, limit, "standings download")
+                    ok_ = True
+                except RuntimeError:
+                    ok_ = False
+                if not ok_:
                     warn(f"   official standings: download took over {limit:.0f}s - skipped (web sources only)")
                     for f in media.glob(f"{info['id']}_tail*"):
                         f.unlink(missing_ok=True)

@@ -11,6 +11,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from ..utils import ydl_download
 from ..utils import ensure_dir, log, media_duration, read_json, run, warn, write_json
 
 GAMING_WORDS = ("gta", "game", "gaming", "gameplay", "stream", "bgmi", "pubg", "valorant", "minecraft", "fortnite",
@@ -355,8 +356,7 @@ def ensure_hd(item: dict, ranges: list[tuple[float, float]], cfg: dict, work: Pa
                 opts = dict(base, outtmpl=str(media / f"{item['id']}_sec_%(section_start)s.%(ext)s"),
                             download_ranges=download_range_func(None, [tuple(m) for m in todo]),
                             force_keyframes_at_cuts=True)
-                with yt_dlp.YoutubeDL(opts) as y:
-                    y.download([item["url"]])
+                ydl_download(item["url"], opts, 300, "HD sections download")
                 for a, b in todo:
                     f = _section_file(media, item["id"], a)
                     if f:
@@ -368,8 +368,7 @@ def ensure_hd(item: dict, ranges: list[tuple[float, float]], cfg: dict, work: Pa
                 item["sections"].sort(key=lambda s_: s_["start"])
             return all(_covered(item, max(0.0, a), min(dur, b)) for a, b in ranges)
         opts = dict(base, outtmpl=str(media / f"{item['id']}_hd.%(ext)s"))
-        with yt_dlp.YoutubeDL(opts) as y:
-            y.download([item["url"]])
+        ydl_download(item["url"], opts, 360, "HD download")
         if not full.exists():
             alt = next((p_ for p_ in media.glob(f"{item['id']}_hd.*") if p_.suffix.lower() in _VIDEO_EXT), None)
             if alt and alt.suffix != ".mp4":

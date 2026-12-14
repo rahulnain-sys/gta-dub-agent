@@ -341,3 +341,12 @@ The list is also saved as `output/<date>_options/OPTIONS.txt`. [EVENT] = a live/
   Opus script is paid for, with the reason in FAILED.txt. The digest only takes last-7-day developments, the
   picker must not title one event on another event's facts, and the writer/final review keep old background to one
   dated line ("June mein...").
+
+### v13.7 - downloads can't hang the run
+- YouTube changed its player around 14 Dec; the old yt-dlp could not solve its "n challenge"
+  ("a.addOnDisposeCallback is not a function"), so downloads crawled forever. Update:
+  `python -m pip install -U "yt-dlp[default]" yt-dlp-ejs` (requirements now ask for yt-dlp 2026.12.12+).
+- Every yt-dlp download now runs in its own process with a time limit (moments 2 min, HD 5-6 min, broadcast
+  standings 4 min) and re-extracts when throttled. A stuck download is skipped, never the whole run.
+- The agent warns at start when yt-dlp is more than 10 days old.
+- Word sync / transcripts run on the CPU by default (the GPU path needed CUDA's cublas64_12.dll).

@@ -56,7 +56,7 @@ def heard_words(wav, cfg: dict) -> list[tuple[str, float, float]] | None:
         from faster_whisper import WhisperModel
         if _MODEL["m"] is None or _MODEL["name"] != name:
             log(f"   word sync: loading the '{name}' listening model (first run downloads it once)...")
-            _MODEL["m"] = WhisperModel(name, device=str(n.get("whisper_device", "auto")),
+            _MODEL["m"] = WhisperModel(name, device=str(n.get("whisper_device", "cpu")),
                                        compute_type=str(n.get("whisper_compute", "int8")))
             _MODEL["name"] = name
         segs, _info = _MODEL["m"].transcribe(_pcm16k(wav), language=str(n.get("whisper_language", "hi")),
@@ -227,7 +227,7 @@ def transcribe(path, cfg: dict, start: float = 0.0, length: float | None = None,
         from faster_whisper import WhisperModel
         if _MODEL["m"] is None or _MODEL["name"] != name:
             log(f"   loading the '{name}' listening model (first run downloads it once)...")
-            _MODEL["m"] = WhisperModel(name, device=str(n.get("whisper_device", "auto")),
+            _MODEL["m"] = WhisperModel(name, device=str(n.get("whisper_device", "cpu")),
                                        compute_type=str(n.get("whisper_compute", "int8")))
             _MODEL["name"] = name
         with tempfile.TemporaryDirectory() as td:

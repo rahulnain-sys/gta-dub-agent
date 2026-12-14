@@ -99,8 +99,8 @@ def _download_hd(source: str, info: dict, meta: dict, work: Path, start, end) ->
         opts["force_keyframes_at_cuts"] = True
 
     log(f"Downloading: {meta['title']}  [{meta['channel']}]")
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        ydl.download([source])
+    from .utils import ydl_download
+    ydl_download(source, opts, 900, "video download")
 
     if not target.exists():
         # yt-dlp may pick a different container; find whatever it produced
@@ -145,8 +145,8 @@ def fetch_proxy(source: str, work_dir: Path, vid: str) -> Path | None:
         from .discover import cookie_opts
         opts.update(cookie_opts())
         try:
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                ydl.download([source])
+            from .utils import ydl_download
+            ydl_download(source, opts, 600, "preview download")
         except Exception as e:  # noqa: BLE001
             log(f"Low-res download failed ({str(e)[:120]}); will make the preview from the HD file.")
             return None
