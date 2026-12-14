@@ -198,6 +198,25 @@ Return JSON: {{"table": [{{"rank": 1, "team": "...", "points": 0}}], "title_on_s
 match 6 / end of day 1"}}"""
 
 
+def _dl_worker(url: str, opts: dict) -> None:
+    import yt_dlp
+    with yt_dlp.YoutubeDL(opts) as y:
+        y.download([url])
+
+
+def _bounded_download(url: str, opts: dict, seconds: float) -> bool:
+    """yt-dlp in its own process so a slow/stuck download can be stopped (a thread can't be)."""
+    import multiprocessing as mp
+    p = mp.Process(target=_dl_worker, args=(url, opts), daemon=True)
+    p.start()
+    p.join(seconds)
+    if p.is_alive():
+        p.terminate()
+        p.join(10)
+        return False
+    return p.exitcode == 0
+
+
 def official_standings(topic: dict, cfg: dict) -> str:
     """For an esports event: download the last minutes of the organiser's own broadcast VOD, find the overall
     standings screen and read it. That table is what the fact check trusts above every website."""
@@ -215,7 +234,7 @@ def official_standings(topic: dict, cfg: dict) -> str:
     from ..discover import cookie_opts
     from ..utils import ensure_dir
     media = ensure_dir(Path(cfg["work_dir"]) / "news_media")
-    tail = float(cfg.get("news", {}).get("standings_tail_minutes", 20)) * 60
+    tail = float(cfg.get("news", {}).get("standings_tail_minutes", 12)) * 60
     for v in vods[:2]:
         try:
             with yt_dlp.YoutubeDL({"quiet": True, "skip_download": True, "noplaylist": True, **cookie_opts()}) as y:
@@ -229,8 +248,12 @@ def official_standings(topic: dict, cfg: dict) -> str:
                         "merge_output_format": "mp4", "outtmpl": str(media / f"{info['id']}_tail.%(ext)s"),
                         "download_ranges": download_range_func(None, [(max(0.0, dur - tail), dur)]),
                         "force_keyframes_at_cuts": True, **cookie_opts()}
-                with yt_dlp.YoutubeDL(opts) as y:
-                    y.download([v["url"]])
+                limit = float(cfg.get("news", {}).get("standings_download_seconds", 240))
+                if not _bounded_download(v["url"], opts, limit):
+                    warn(f"   official standings: download took over {limit:.0f}s - skipped (web sources only)")
+                    for f in media.glob(f"{info['id']}_tail*"):
+                        f.unlink(missing_ok=True)
+                    continue
             if not clip.exists():
                 continue
             log(f"   official standings: reading the end of '{v['title'][:60]}'")
@@ -287,7 +310,8 @@ voiced and rendered. Nothing goes out with a silly mistake. Read it as the viewe
   2. CONTRADICTIONS - a number/rank/name that differs between the narration, a section label, a data card, the
      title, the cover (e.g. label "11TH PLACE" but narration "9th"). The VERIFIED FACTS win; if a value is not in
      them, remove it everywhere rather than guess.
-  3. PROMISE - title, cover and the first line are about the same thing.
+  3. PROMISE - title, cover and the first line are about the same thing, and that thing is THE CHOSEN STORY below
+     (not an older event from the background). Old events said as if new -> fix or add when they happened.
   4. FLOW - every line follows from the one before; no line that makes no sense, no half sentence, no filler.
   5. PICTURE = WORDS - each line lists the footage scenes shown under it (ref: description). If a scene does not show
      what the line says (a trailer while we talk about a creator's gameplay, another game, a presenter, an empty
@@ -359,7 +383,9 @@ def final_review(script: dict, topic: dict, facts: dict, cfg: dict, footage: lis
         lines.append(f"{i}. [{b.get('role', '')}] LABEL: {b.get('label') or '-'} | CARD: {dc}\n   SAYS: "
                      f"{b.get('narration', '')}\n   SHOWS: {sv}")
     verified = [x for x in facts.get("confirmed") or []][:14]
-    prompt = (f"TITLE: {script.get('title', '')}\nCOVER: {script.get('cover_subject', '')} / {script.get('cover_hook', '')}"
+    prompt = (f"THE CHOSEN STORY: {topic.get('title', '')} - {topic.get('why_now', '')}\n"
+              f"LATEST EVENT DATE: {facts.get('latest_date', '?')} (today {__import__('time').strftime('%Y-%m-%d')})\n"
+              f"TITLE: {script.get('title', '')}\nCOVER: {script.get('cover_subject', '')} / {script.get('cover_hook', '')}"
               f" / {script.get('cover_text', '')}\nVERIFIED FACTS:\n" + "\n".join(f"- {x}" for x in verified)
               + (f"\nOFFICIAL STANDINGS:\n{facts['official_standings']}" if facts.get("official_standings") else "")
               + ("\nRULE CHECKS ALREADY FOUND: " + "; ".join(found) if found else "")

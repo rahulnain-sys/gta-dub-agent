@@ -26,7 +26,7 @@ from ..config import ROOT
 from ..captions import _esc, _ovr_color, _ts, build_ass
 from ..render import _filter_path, make_thumbnail
 from ..utils import (env, SAMPLE_RATE, ensure_dir, load_audio, log, media_duration, read_json, run, save_wav,
-                     slugify, video_encoder_args, video_size, warn, write_json)
+                     slugify, video_encoder_args, video_size, warn, write_json, mark_encoder_bad)
 from ..voices import synth_lines
 from . import footage as F
 from . import overlays as OV
@@ -486,7 +486,8 @@ def _render_shot(sh: dict, out: Path, fmt: str, cfg: dict, venc: list[str]) -> b
         if n.get("grade", True):
             chain += ",eq=contrast=1.04:saturation=1.10,unsharp=5:5:0.45:5:5:0.0"
     run(["ffmpeg", "-y", "-v", "error", "-ss", f"{lt:.3f}", "-i", str(f), "-t", f"{d:.3f}", "-an",
-         "-filter_complex", f"[0:v]{chain},fps={FPS},format=yuv420p[v]", "-map", "[v]", *venc, str(out)])
+         "-filter_complex", f"[0:v]{chain},fps={FPS},format=yuv420p[v]", "-map", "[v]", *venc, str(out)],
+        timeout=180)
     return True
 
 
@@ -946,6 +947,15 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
                 seg_files.append(out)
                 continue
             except Exception as e:  # noqa: BLE001
+                if "libx264" not in venc:            # GPU encoder broke: switch to the CPU encoder, not to a card
+                    mark_encoder_bad(cfg, venc[1], str(e))
+                    venc = video_encoder_args(cfg, 17)
+                    try:
+                        _render_shot(sh, out, fmt, cfg, venc)
+                        seg_files.append(out)
+                        continue
+                    except Exception as e2:  # noqa: BLE001
+                        e = e2
                 warn(f"   shot {si} failed ({str(e)[-120:]}) - using a card")
         if card_bg is None:
             card_bg = _card_frame(tmp / "card_bg.png", fmt, footage)
@@ -1057,8 +1067,8 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
     except RuntimeError as e:
         if "libx264" in enc:
             raise
-        warn(f"   hardware encoder failed/hung on the final render ({str(e)[:90]}) - retrying with libx264")
-        cfg.setdefault("performance", {})["encoder"] = "libx264"     # the rest of this run uses the safe encoder
+        warn(f"   hardware encoder failed/hung on the final render ({str(e)[:160]}) - retrying with libx264")
+        mark_encoder_bad(cfg, enc[1], str(e))
         _final(video_encoder_args(cfg, int(n.get('final_crf', 18))))
 
     # ---------------- 7) thumbnail (a Short's was made in step 3b)

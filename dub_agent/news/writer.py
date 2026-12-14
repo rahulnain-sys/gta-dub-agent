@@ -11,6 +11,7 @@ What changed (Dec 2026 review):
 from __future__ import annotations
 
 import re
+import time
 
 from .topics import STYLE
 
@@ -71,6 +72,9 @@ STORY RULES (this is what separates a clean, informative Short from filler):
   don't contain a real event with a payoff, write the most concrete version the facts allow and keep it short.
 - Never say "claim:" / "dawa" mechanically; hedge naturally once ("reports ke mutabik", "abhi confirm nahi").
 - One line of OUR TAKE near the end that is useful to the viewer (who should care / what to do / what happens next).
+- TODAY'S NEWS ONLY: the video is about the newest development in the facts (see latest_date). Older events in
+  "background" get at most ONE line and must say when they happened ("June mein Lolzz GodL chhod chuke the").
+  Never present an old event as if it happened now.
 - PROMISE = PAYOFF: the title, the cover, the hook line and the FIRST shot are about the same thing. If the title
   is about Lucia's actor winning, beat 1 says it and shows it - not a different angle first.
 - SAY IT WITH CONFIDENCE: when sources give different numbers (10 vs 8 awards), use the most official one (the
@@ -433,7 +437,10 @@ def write_script(topic: dict, facts: dict, footage: list[dict], fmt: str, cfg: d
     gaming_rule = ("This is a GAMING video: every visual must be gaming footage (streams, gameplay, esports, official "
                    "game trailers, creator vlogs). No movie/celebrity footage." if topic.get("category") == "gaming" else
                    "This is an ENTERTAINMENT video (movies/series/reality shows/stars/music).")
-    facts_txt = "\n".join([f"SUMMARY: {facts.get('summary', '')}",
+    facts_txt = "\n".join([f"LATEST EVENT DATE: {facts.get('latest_date', '?')} (today: {time.strftime('%Y-%m-%d')})",
+                           "BACKGROUND (old - max one line, always with its month): "
+                           + "; ".join(str(x) for x in (facts.get("background") or [])[:5]),
+                           f"SUMMARY: {facts.get('summary', '')}",
                            "CONFIRMED: " + "; ".join(facts.get("confirmed", [])[:12]),
                            "CLAIMED (not confirmed): " + "; ".join(facts.get("claimed", [])[:8]),
                            "TIMELINE: " + "; ".join(f"{t.get('when', '')}: {t.get('what', '')}"

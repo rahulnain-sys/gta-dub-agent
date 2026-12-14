@@ -53,6 +53,30 @@ def _spoken_seconds(script: dict, wps: float) -> float:
     return words / wps + raw
 
 
+def _freshness_gate(topic: dict, facts: dict, fmt: str, cfg: dict) -> None:
+    """A Short about last June's transfer is worse than no Short. Research says when the newest event of this story
+    happened and whether it found the event in the title at all."""
+    if fmt != "short" or topic.get("user_subject") or facts.get("gate_ok"):
+        return
+    n = cfg.get("news", {})
+    max_age = float(n.get("max_story_age_days", 7))
+    why = ""
+    if facts.get("on_topic") is False:
+        why = "research found no evidence that the event in this title happened (or found only an older event)"
+    ld = str(facts.get("latest_date") or "").strip()
+    if not why and ld:
+        try:
+            age = (dt.date.today() - dt.date.fromisoformat(ld[:10])).days
+            if age > max_age:
+                why = f"the newest event research found is from {ld} ({age} days old)"
+        except ValueError:
+            pass
+    if why:
+        raise RuntimeError(f"STALE / OFF-TOPIC STORY - stopped before writing the script (no Opus cost): {why}. "
+                           f"Pick another option. (Override: delete this folder's facts.json, or set news: "
+                           f"max_story_age_days higher.)")
+
+
 def make_one(topic: dict, fmt: str, tdir: Path, cfg: dict, headlines: list[dict], minutes: float,
              engine: str | None, footage_urls: list[str] | None) -> Path:
     work = Path(cfg["work_dir"])
@@ -71,6 +95,7 @@ def make_one(topic: dict, fmt: str, tdir: Path, cfg: dict, headlines: list[dict]
                 0, "OFFICIAL STANDINGS from the organiser's broadcast: " + facts["official_standings"].replace("\n", "; "))
         write_json(tdir / "facts.json", facts)
     write_json(tdir / "facts.json", facts)
+    _freshness_gate(topic, facts, fmt, cfg)       # stop BEFORE paying for the script if the story is old / not real
     # 2) footage + scene logs
     items = read_json(tdir / "footage.json") if (tdir / "footage.json").exists() else []
     if items and not any(it.get("scenes") for it in items):
@@ -236,6 +261,9 @@ def _research_and_pick(cfg: dict, batch: Path, n_shorts: int, n_long: int, focus
     log("Choosing topics...")
     plan = pick_topics(headlines, cfg, n_shorts, n_long, focus, topic, hype=hype, digest=digest, brief=brief,
                        moments=moments, events=events)
+    if topic:                                  # your own subject: evergreen is fine, no freshness gate
+        for t in plan["shorts"] + plan["long"]:
+            t["user_subject"] = True
     write_json(batch / "plan.json", plan)
     return plan, headlines
 

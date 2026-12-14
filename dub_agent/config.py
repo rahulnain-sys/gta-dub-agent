@@ -96,10 +96,12 @@ DEFAULTS: dict = {
                 "speak": "गेमिंग और एंटरटेनमेंट की हर बड़ी ख़बर के लिए, सब्सक्राइब करो ख़बर यहाँ वहाँ की!",
                 "question_roman": "Aapki kya raay hai?", "question_speak": "आपकी क्या राय है?"},
         "fixed_signoff": True,        # every video ends with the cta line above (the writer's own nudge is removed)
+        "max_story_age_days": 7,      # a Short about something older than this is stopped BEFORE the script is paid for
         "fact_check": True,
         "final_review": True,         # last read before voicing: duplicate lines/questions, contradictions, flow
         "broadcast_standings": True,  # esports: read the standings screen at the end of the organiser's own VOD
-        "standings_tail_minutes": 20,           # numbers/ranks/prizes checked on official sites first, then big outlets
+        "standings_tail_minutes": 12,
+        "standings_download_seconds": 240,     # give up on the broadcast download after 4 min (no hang)           # numbers/ranks/prizes checked on official sites first, then big outlets
         "official_domains": {},       # extra official sites per kind: {"esports": ["..."], "gaming": [...]}
         "trusted_outlets": [],        # extra outlets for the 2nd pass
         "channel_name": "Khabar Yaha Waha Ki",
@@ -202,7 +204,7 @@ DEFAULTS: dict = {
         "video_review": "off",                 # Opus watches each finished Short: off (default, cost) | short | all
         "video_review_task": "script",
         "digest_searches": 1,                  # web searches ONCE per run (Haiku digest), shared by every video
-        "short_searches": 0,                   # 0 = Shorts reuse the digest facts (1 search only if a story has none)
+        "short_searches": 1,                   # 1 targeted search per Short (~1 cent) - checks the story is real + fresh
         "long_searches": 3,                    # fact-check searches for a long video
         "review_task": "fast",                 # packaging review with Haiku ("write" = Sonnet)
         "frames_per_sheet": 9,

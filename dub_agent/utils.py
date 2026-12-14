@@ -31,28 +31,49 @@ def need_binary(name: str) -> str:
     return path
 
 
+def _kill_tree(proc: subprocess.Popen) -> None:
+    """Kill a process AND its children. On Windows a plain kill() can leave ffmpeg stuck inside the GPU driver
+    while Python waits forever for its output pipes (that was the 1-hour 'stuck' run) - taskkill /T /F does not."""
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True, timeout=30)
+        else:
+            proc.kill()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        proc.wait(timeout=15)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def run(cmd: list[str], cwd: str | Path | None = None, quiet: bool = True,
         timeout: float | None = None) -> subprocess.CompletedProcess:
-    """Run a command; raise with stderr tail on failure (or when it runs longer than timeout seconds)."""
-    try:
-        proc = subprocess.run(
-            [str(c) for c in cmd],
-            cwd=str(cwd) if cwd else None,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-            stdin=subprocess.DEVNULL,           # ffmpeg can wait forever for a keypress on Windows otherwise
-        )
-    except subprocess.TimeoutExpired:
-        raise RuntimeError(f"Command timed out after {timeout:.0f}s: {' '.join(map(str, cmd[:6]))} ...") from None
-    if proc.returncode != 0:
-        tail = "\n".join(proc.stderr.strip().splitlines()[-25:])
-        raise RuntimeError(f"Command failed ({proc.returncode}): {' '.join(map(str, cmd[:6]))} ...\n{tail}")
-    if not quiet and proc.stdout:
-        print(proc.stdout)
-    return proc
+    """Run a command; raise with stderr tail on failure (or when it runs longer than timeout seconds).
+    Output goes to temp files, not pipes: a killed child can never leave us waiting on a pipe."""
+    import tempfile
+    with tempfile.TemporaryFile() as fo, tempfile.TemporaryFile() as fe:
+        proc = subprocess.Popen([str(c) for c in cmd], cwd=str(cwd) if cwd else None, stdout=fo, stderr=fe,
+                                stdin=subprocess.DEVNULL)
+        try:
+            rc = proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            _kill_tree(proc)
+            raise RuntimeError(f"Command timed out after {timeout:.0f}s: {' '.join(map(str, cmd[:6]))} ...") from None
+        except KeyboardInterrupt:
+            _kill_tree(proc)                # Ctrl+C stops ffmpeg too (no hidden ffmpeg left holding the encoder)
+            raise
+        fo.seek(0)
+        fe.seek(0)
+        out = fo.read().decode("utf-8", "replace")
+        err = fe.read().decode("utf-8", "replace")
+    res = subprocess.CompletedProcess(cmd, rc, out, err)
+    if rc != 0:
+        tail = "\n".join(err.strip().splitlines()[-25:])
+        raise RuntimeError(f"Command failed ({rc}): {' '.join(map(str, cmd[:6]))} ...\n{tail}")
+    if not quiet and out:
+        print(out)
+    return res
 
 
 def ffprobe_json(path: str | Path) -> dict:
@@ -205,13 +226,50 @@ ENCODER_ARGS = {
 }
 
 
+_BAD_FILE = Path(__file__).resolve().parent.parent / "work" / "memory" / "encoder_bad.json"
+
+
+def mark_encoder_bad(cfg: dict, name: str, why: str = "") -> None:
+    """A hardware encoder failed/hung on a real render: use libx264 for the rest of this run AND the next 7 days
+    (no more 15-minute waits for a GPU encoder that is broken on this laptop)."""
+    import time as _t
+    if name == "libx264":
+        return
+    try:
+        _BAD_FILE.parent.mkdir(parents=True, exist_ok=True)
+        data = json.loads(_BAD_FILE.read_text(encoding="utf-8")) if _BAD_FILE.exists() else {}
+        data[name] = {"when": _t.time(), "why": why[:200]}
+        _BAD_FILE.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    except Exception:  # noqa: BLE001
+        pass
+    cfg.setdefault("performance", {})["encoder"] = "libx264"
+    warn(f"{name} is unreliable on this computer - using libx264 (CPU) for the next 7 days. "
+         f"To try the GPU again earlier: delete {_BAD_FILE}")
+
+
+def _recently_bad(name: str) -> bool:
+    import time as _t
+    try:
+        data = json.loads(_BAD_FILE.read_text(encoding="utf-8")) if _BAD_FILE.exists() else {}
+        return _t.time() - float(data.get(name, {}).get("when", 0)) < 7 * 86400
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _encoder_works(name: str) -> bool:
-    proc = subprocess.run(
-        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=256x256:d=0.2", "-frames:v", "3",
-         *[a.replace("{q}", "23").replace("{preset}", "veryfast") for a in ENCODER_ARGS[name]], "-f", "null", "-"],
-        capture_output=True,
-    )
-    return proc.returncode == 0
+    """A REAL test: 2 s of 1080x1920 with an overlay, like our renders - a 256x256 test passed on a laptop whose
+    Intel encoder then failed on the actual video."""
+    if _recently_bad(name):
+        return False
+    try:
+        run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=1080x1920:r=30:d=2",
+             "-f", "lavfi", "-i", "color=c=red@0.5:s=200x200:d=2", "-filter_complex",
+             "[0:v][1:v]overlay=40:40,format=yuv420p[v]", "-map", "[v]",
+             *[a.replace("{q}", "23").replace("{preset}", "veryfast") for a in ENCODER_ARGS[name]], "-f", "null", "-"],
+            timeout=40)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def video_encoder_args(cfg: dict, quality: int | None = None) -> list[str]:

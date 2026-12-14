@@ -39,7 +39,13 @@ def research(topic: dict, cfg: dict, headlines: list[dict] | None = None) -> dic
         related = "\n".join(f"- {h['source']}: {h['title']} ({h.get('url', '')})" for h in hits)
     prompt = f"""
 Research this story for a Hindi YouTube news video. Search the web NOW for the latest information.
+Today is {time.strftime('%d %B %Y')}.
 Story: {topic.get('title')} - {topic.get('angle', '')}
+Why it is news now: {topic.get('why_now', '')}
+The video is about THIS development only. Find facts about it (it should be from the last few days). Older events
+(a transfer months ago, last season's result) go under "background" with their month/year - never under confirmed
+as if they were today's news. Then judge honestly: did you find evidence that the development in the title really
+happened, recently? ("on_topic": false when what you found is about a different/older event or nothing confirms it.)
 Search for: {topic.get('research_query') or topic.get('title')}
 Related headlines we saw today:
 {related or '(none)'}
@@ -57,7 +63,9 @@ Liquipedia's results table - never a mid-day or preview article. Search those si
 Sportskeeda, Dexerto, IGN) only when the official page has nothing. Name the site for every number.
 Sources must be article/official page URLs (no YouTube search pages, no RSS feed addresses).
 Return JSON only (no markdown):
-{{"summary": "3-4 sentences", "confirmed": ["fact (outlet)"], "claimed": ["claim (who claims it)"],
+{{"latest_date": "YYYY-MM-DD of the newest event in this story you found evidence for", "on_topic": true,
+  "background": ["older event (month year)"],
+  "summary": "3-4 sentences", "confirmed": ["fact (outlet, date)"], "claimed": ["claim (who claims it)"],
   "timeline": [{{"when": "date/time", "what": "event"}}], "numbers": ["key stat"],
   "people": ["name - who they are"], "open_questions": ["..."],
   "sources": [{{"title": "...", "url": "https://..."}}]}}
@@ -67,9 +75,9 @@ Return JSON only (no markdown):
         try:
             a = llm._acfg(cfg)
             short = topic.get("_fmt") == "short"
-            n = int(a.get("short_searches", 0) if short else a.get("long_searches", 3))
-            if short and not topic.get("digest"):
-                n = max(n, 1)          # nothing verified yet for this story -> one search
+            n = int(a.get("short_searches", 1) if short else a.get("long_searches", 3))
+            if short:
+                n = max(n, 1)          # always one search for THIS story (0 let a stale digest fact through)
             known = ""
             for st in topic.get("digest") or []:
                 known += (f"\nALREADY VERIFIED (from today's research): {st.get('headline', '')}: "

@@ -327,3 +327,17 @@ The list is also saved as `output/<date>_options/OPTIONS.txt`. [EVENT] = a live/
 - Every video's upload.txt starts with what it cost and how much of that is the Opus extra.
 - v13.5: the automatic Opus video review is OFF by default (cost). Opus still writes the script + title.
   Review a video only when you want: `python -m dub_agent review "output\...\short_01"` (~7 cents).
+
+### v13.6 - no more hangs, no more stale stories (15 Dec 2026)
+- Hang fix: ffmpeg runs with its output in temp files and a hard time limit; on a time-out the whole process
+  tree is killed (taskkill /T /F). Before, Windows could leave ffmpeg stuck in the Intel GPU driver while Python
+  waited on its output pipe forever - the 1-hour "stuck" runs. Ctrl+C now stops ffmpeg too.
+- GPU encoder: tested with a real 1080x1920 render at start; if h264_qsv fails or hangs once, the agent uses
+  libx264 (CPU) for 7 days (work/memory/encoder_bad.json - delete it to try the GPU again). Shots switch to libx264
+  instead of turning into text cards.
+- Broadcast standings download is limited to 4 minutes (12 min of the VOD) and runs in its own process.
+- Stale stories: every Short gets one targeted search (~1 cent) that returns the date of the newest event and
+  whether the title's event really happened. Older than 7 days or not found -> the Short is stopped BEFORE the
+  Opus script is paid for, with the reason in FAILED.txt. The digest only takes last-7-day developments, the
+  picker must not title one event on another event's facts, and the writer/final review keep old background to one
+  dated line ("June mein...").

@@ -249,9 +249,12 @@ END of the last finished day, who won it, the Indian team's final position + poi
 official site or Liquipedia first (e.g. "PMGC 2026 grand finals day 1 overall standings liquipedia"); never take a
 position from a mid-day or preview article):
 {evs or '(none)'}
-Return JSON: {{"stories": [{{"headline": "...", "category": "gaming|entertainment", "facts": ["short fact with number/date", "..."],
+Return JSON: {{"stories": [{{"headline": "...", "date": "YYYY-MM-DD of THIS development (when it happened)",
+"category": "gaming|entertainment", "facts": ["short fact with number/date", "..."],
 "claims": ["unconfirmed claim"], "people": ["names"], "sources": [{{"title": "...", "url": "..."}}]}}]}}
-Give 10-14 stories, most interesting first, max 4 facts each (short). Facts must come from what you found; mark
+Give 10-14 stories, most interesting first, max 4 facts each (short). ONLY developments of the last 7 days - an older
+event (a June transfer, last month's result) is not a story today, even if an article about it ranks high; if you
+mention old background, put its month in the fact ("left GodLike in June 2026"). Facts must come from what you found; mark
 rumours as claims. The YouTube view numbers above are only a sign of interest: do NOT turn them into "facts" or
 "records" (no "X views in Y hours", no "broke the record") unless a news outlet you found reports exactly that.
 A YouTube search page or an RSS feed address is not a source - give article URLs only."""
@@ -393,7 +396,7 @@ def pick_topics(headlines: list[dict], cfg: dict, n_shorts: int, n_long: int, fo
                         for i, m in enumerate(moments))
     hype_txt = "\n".join(f"[Y{i}] {x['source']}: \"{x['title']}\" - {hype_age(x)}"
                          f"{' (Short)' if x.get('is_short') else ''}" for i, x in enumerate(hype))
-    dig_txt = "\n".join(f"[D{i}] ({st.get('category', '')}) {st.get('headline', '')} | facts: {'; '.join((st.get('facts') or [])[:4])}"
+    dig_txt = "\n".join(f"[D{i}] ({st.get('category', '')}, {st.get('date') or 'date ?'}) {st.get('headline', '')} | facts: {'; '.join((st.get('facts') or [])[:4])}"
                         f"{' | claims: ' + '; '.join((st.get('claims') or [])[:2]) if st.get('claims') else ''}"
                         for i, st in enumerate(digest.get("stories") or []))
     events = events or []
@@ -421,6 +424,8 @@ For each topic give:
 - names: key people/teams/games/movies (used to search footage)
 - footage_queries: 3-5 YouTube searches that find REAL footage of this exact story (the creator's stream/VOD,
   the tournament broadcast/highlights, the official trailer, interviews). Specific: names + event + game/movie.
+- the candidate's title, story and based_on must describe the SAME development: never title one event (Apex's new
+  roster) while the facts you point to are about an older one (a player leaving another team months ago)
 - based_on: the ids it comes from, e.g. ["M1"], ["E0", "D3"], ["D3", "Y5"] (M = moment, E = live/finished esports
   event, D = research digest, Y = YouTube hype list, number = headline)
 - stories: (long ROUNDUP only) list of 4-6 {{"headline": "...", "footage_queries": ["..."]}}
