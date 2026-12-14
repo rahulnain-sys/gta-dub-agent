@@ -29,6 +29,7 @@ from ..utils import env, log, warn
 
 W, H = 1080, 1920
 FONT_DIR = ROOT / "assets" / "fonts"
+_OFF_REASON = ""                     # set once the key has no image quota -> no more calls this run
 IMAGE_MODELS = ("gemini-3.1-flash-image", "gemini-3.1-flash-image-preview", "gemini-3-pro-image",
                 "gemini-3.1-flash-lite-image", "gemini-2.5-flash-image")
 
@@ -39,8 +40,9 @@ def ai_background(prompt: str, out: Path, cfg: dict, refs: list[Path] | None = N
     n = cfg.get("news", {})
     if str(n.get("cover_ai", "auto")).lower() in ("off", "false", "0", "no"):
         return None
+    global _OFF_REASON
     key = env("GEMINI_API_KEY") or env("GOOGLE_API_KEY")
-    if not key or not prompt:
+    if not key or not prompt or _OFF_REASON:
         return None
     models = [m for m in ([n.get("cover_image_model")] if n.get("cover_image_model") else []) + list(IMAGE_MODELS) if m]
     full = (f"{prompt}\n\nStyle: a hyper-detailed, cinematic, high-contrast, very saturated vertical 9:16 YouTube "
@@ -71,9 +73,13 @@ def ai_background(prompt: str, out: Path, cfg: dict, refs: list[Path] | None = N
         if r.status_code in (404, 400) and "not found" in r.text.lower():
             continue                                   # model name not available for this key -> next one
         if r.status_code != 200:
+            if r.status_code in (401, 403, 429):           # key/quota problem: other models won't do better
+                _OFF_REASON = f"HTTP {r.status_code}"
+                warn(f"   AI cover image not available on your Gemini key (HTTP {r.status_code}: quota/billing - the "
+                     "free tier has no image quota). Using real footage frames for covers for the rest of this run. "
+                     "This does NOT stop the run. To silence it: config.yaml -> news: cover_ai: off")
+                return None
             warn(f"   cover image ({m}) HTTP {r.status_code}: {r.text[:140]}")
-            if r.status_code in (401, 403, 429):
-                return None                            # key/quota problem: other models won't do better
             continue
         try:
             for cand in r.json().get("candidates") or []:
