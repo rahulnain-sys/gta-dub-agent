@@ -59,7 +59,7 @@ def heard_words(wav, cfg: dict) -> list[tuple[str, float, float]] | None:
             _MODEL["m"] = WhisperModel(name, device=str(n.get("whisper_device", "auto")),
                                        compute_type=str(n.get("whisper_compute", "int8")))
             _MODEL["name"] = name
-        segs, _info = _MODEL["m"].transcribe(str(wav), language=str(n.get("whisper_language", "hi")),
+        segs, _info = _MODEL["m"].transcribe(_pcm16k(wav), language=str(n.get("whisper_language", "hi")),
                                              word_timestamps=True, vad_filter=False, beam_size=3,
                                              condition_on_previous_text=False)
         out = []
@@ -194,6 +194,17 @@ def spread(words: list[str], carrier: list[tuple[float, float]], carrier_words: 
     return out
 
 
+def _pcm16k(path):
+    """Audio as a 16 kHz mono float array, read with ffmpeg - faster-whisper's own reader (PyAV) breaks with newer
+    PyAV versions ("open() got an unexpected keyword argument 'metadata_errors'")."""
+    import subprocess
+
+    import numpy as np
+    raw = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-f", "s16le", "-ac", "1", "-ar", "16000",
+                          "-"], capture_output=True, check=True).stdout
+    return np.frombuffer(raw, np.int16).astype(np.float32) / 32768.0
+
+
 def transcribe(path, cfg: dict, start: float = 0.0, length: float | None = None, offset: float = 0.0,
                max_chars: int = 1500) -> str:
     """What is SAID in a source clip (creator's own words), as '[mm:ss] text' lines with times in the ORIGINAL video
@@ -225,7 +236,7 @@ def transcribe(path, cfg: dict, start: float = 0.0, length: float | None = None,
             if length:
                 cmd += ["-t", f"{length:.2f}"]
             subprocess.run(cmd + ["-vn", "-ac", "1", "-ar", "16000", str(wav)], check=True, timeout=600)
-            segs, _info = _MODEL["m"].transcribe(str(wav), language=None, vad_filter=True, beam_size=3,
+            segs, _info = _MODEL["m"].transcribe(_pcm16k(wav), language=None, vad_filter=True, beam_size=3,
                                                  condition_on_previous_text=False)
             lines = []
             for sg in segs:

@@ -31,16 +31,22 @@ def need_binary(name: str) -> str:
     return path
 
 
-def run(cmd: list[str], cwd: str | Path | None = None, quiet: bool = True) -> subprocess.CompletedProcess:
-    """Run a command; raise with stderr tail on failure."""
-    proc = subprocess.run(
-        [str(c) for c in cmd],
-        cwd=str(cwd) if cwd else None,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    )
+def run(cmd: list[str], cwd: str | Path | None = None, quiet: bool = True,
+        timeout: float | None = None) -> subprocess.CompletedProcess:
+    """Run a command; raise with stderr tail on failure (or when it runs longer than timeout seconds)."""
+    try:
+        proc = subprocess.run(
+            [str(c) for c in cmd],
+            cwd=str(cwd) if cwd else None,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            stdin=subprocess.DEVNULL,           # ffmpeg can wait forever for a keypress on Windows otherwise
+        )
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"Command timed out after {timeout:.0f}s: {' '.join(map(str, cmd[:6]))} ...") from None
     if proc.returncode != 0:
         tail = "\n".join(proc.stderr.strip().splitlines()[-25:])
         raise RuntimeError(f"Command failed ({proc.returncode}): {' '.join(map(str, cmd[:6]))} ...\n{tail}")

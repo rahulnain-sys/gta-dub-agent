@@ -501,7 +501,7 @@ def _final_mix(dialogue: Path, total: float, cfg: dict, out: Path, seed: str = "
     labels = ["[d1]"]
     if music:
         log(f"Background music: {music.name}")
-        inputs += ["-stream_loop", "-1", "-i", str(music)]
+        inputs += ["-stream_loop", "-1", "-t", f"{total + 2:.2f}", "-i", str(music)]   # finite: never an endless input
         chains.append(f"[1:a]aformat=sample_rates=48000:channel_layouts=mono,volume={n.get('music_volume', a['music_volume'])}[m];"
                       f"[m][d2]sidechaincompress=threshold=0.02:ratio=10:attack=15:release=350[md]")
         labels.append("[md]")
@@ -511,8 +511,9 @@ def _final_mix(dialogue: Path, total: float, cfg: dict, out: Path, seed: str = "
     chains.append(f"{''.join(labels)}amix=inputs={len(labels)}:normalize=0:duration=first,"
                   f"loudnorm=I={a['loudness_lufs']}:TP=-2.5:LRA=11,alimiter=limit=0.79:level=0:attack=3:release=50,"
                   f"aresample=48000[out]")
-    run(["ffmpeg", "-y", "-v", "error", *inputs, "-filter_complex", ";".join(chains),
-         "-map", "[out]", "-t", f"{total:.3f}", "-ac", "2", "-ar", "48000", str(out)])
+    log("   mixing audio...")
+    run(["ffmpeg", "-y", "-nostdin", "-v", "error", *inputs, "-filter_complex", ";".join(chains),
+         "-map", "[out]", "-t", f"{total:.3f}", "-ac", "2", "-ar", "48000", str(out)], timeout=300)
     return out
 
 
@@ -1030,7 +1031,7 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
     graph = f"[0:v]tpad=stop_mode=clone:stop_duration=3,{ass_f}[v0]"
     last = "v0"
     if logo and logo_slots:
-        inputs += ["-loop", "1", "-i", str(logo.resolve())]
+        inputs += ["-loop", "1", "-t", f"{total + 3:.2f}", "-i", str(logo.resolve())]
         graph += f";[2:v]format=rgba,split={len(logo_slots)}" + "".join(f"[lg{k}]" for k in range(len(logo_slots)))
         for k, sl in enumerate(logo_slots):
             graph += (f";[lg{k}]scale={sl['size']}:{sl['size']},fade=t=in:st={sl['t0']:.2f}:d=0.2:alpha=1[l{k}]"
@@ -1044,9 +1045,21 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
         graph += (f";[{idx}:v]scale=1080:1920,setsar=1,format=rgba,fade=t=out:st={max(0.0, cv_s - 0.18):.2f}:d=0.18:alpha=1[cvr]"
                   f";[{last}][cvr]overlay=0:0:eof_action=pass:enable='lte(t,{cv_s:.2f})'[vcv]")
         last = "vcv"
-    run(["ffmpeg", "-y", "-v", "error", *inputs, "-filter_complex", graph, "-map", f"[{last}]", "-map", "1:a",
-         "-t", f"{total:.3f}", *video_encoder_args(cfg, int(n.get('final_crf', 18))),
-         "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out.name], cwd=vdir)
+    def _final(enc_args):
+        run(["ffmpeg", "-y", "-nostdin", "-v", "error", *inputs, "-filter_complex", graph + f";[{last}]format=yuv420p[vout]",
+             "-map", "[vout]", "-map", "1:a", "-t", f"{total:.3f}", *enc_args,
+             "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out.name], cwd=vdir,
+            timeout=max(600.0, total * 25))
+    log("   rendering the final video...")
+    enc = video_encoder_args(cfg, int(n.get('final_crf', 18)))
+    try:
+        _final(enc)
+    except RuntimeError as e:
+        if "libx264" in enc:
+            raise
+        warn(f"   hardware encoder failed/hung on the final render ({str(e)[:90]}) - retrying with libx264")
+        cfg.setdefault("performance", {})["encoder"] = "libx264"     # the rest of this run uses the safe encoder
+        _final(video_encoder_args(cfg, int(n.get('final_crf', 18))))
 
     # ---------------- 7) thumbnail (a Short's was made in step 3b)
     if fmt != "short":
