@@ -61,6 +61,10 @@ def _freshness_gate(topic: dict, facts: dict, fmt: str, cfg: dict) -> None:
     n = cfg.get("news", {})
     max_age = float(n.get("max_story_age_days", 7))
     why = ""
+    vids = [v for v in topic.get("source_videos") or [] if v.get("hours") is not None]
+    fresh_vid = any(float(v["hours"]) <= max_age * 24 for v in vids)
+    if fresh_vid:
+        return                                  # the creator's own fresh upload is the proof (stream / video story)
     if facts.get("on_topic") is False:
         why = "research found no evidence that the event in this title happened (or found only an older event)"
     ld = str(facts.get("latest_date") or "").strip()
@@ -400,9 +404,21 @@ def pick(cfg: dict, numbers: list[int], from_dir: str | None = None, engine: str
     age_h = (dt.datetime.now() - dt.datetime.strptime(data["made"], "%Y%m%d_%H%M")).total_seconds() / 3600
     if age_h > 12:
         warn(f"These options are {age_h:.0f} hours old - news moves fast. Consider:  python -m dub_agent options")
+    hype = read_json(src / "hype.json") if (src / "hype.json").exists() else []
     results: list[Path] = []
     for n_ in numbers:
         t = opts[n_ - 1]
+        if "source_videos" not in t and hype:      # options made before v13.8: find the creator's upload again
+            who = [str(w).lower() for w in [t.get("creator")] + list(t.get("names") or []) if w and len(str(w)) > 3]
+            hit = [h for h in hype if who and any(w in (h.get("channel", "") + " " + h.get("title", "")).lower()
+                                                  for w in who)][:2]
+            t["source_videos"] = [{"title": h.get("title", ""), "channel": h.get("channel", ""), "url": h["url"],
+                                   "views": h.get("views"), "hours": h.get("hours")} for h in hit]
+            t["footage_urls"] = list(dict.fromkeys((t.get("footage_urls") or []) + [h["url"] for h in hit]))
+        d_ = src / f"short_{n_:02d}"
+        fl = d_ / "FAILED.txt"
+        if fl.exists() and "STALE" in fl.read_text(encoding="utf-8", errors="ignore"):
+            (d_ / "facts.json").unlink(missing_ok=True)          # research again, now with the creator's upload as proof
         log(f"   making option {n_}: {t.get('title')}")
         _attempt("short", t, src / f"short_{n_:02d}", cfg, data.get("headlines") or [], 10, engine, None, results)
     _finish_batch(src, results)

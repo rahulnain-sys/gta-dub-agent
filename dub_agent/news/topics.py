@@ -494,6 +494,16 @@ TODAY'S HEADLINES:
         if mom:
             t["moment"] = mom[0]
             t["footage_urls"] = [mom[0]["url"]] + [u for u in t["footage_urls"] if u != mom[0]["url"]]
+        # the creator's own upload IS the evidence for a creator story (news sites rarely write about a stream)
+        src = [hype[int(x[1:])] for x in ids if x.startswith("Y") and x[1:].isdigit() and int(x[1:]) < len(hype)]
+        who = [w.lower() for w in [t.get("creator")] + list(t.get("names") or []) if w and len(str(w)) > 3]
+        if not src and who:
+            src = [h for h in hype if any(w in (h.get("channel", "") + " " + h.get("title", "")).lower() for w in who)][:2]
+            t["footage_urls"] += [h["url"] for h in src if h["url"] not in t["footage_urls"]]
+        if mom:
+            src = [mom[0]] + src
+        t["source_videos"] = [{"title": h.get("title", ""), "channel": h.get("channel", ""), "url": h.get("url", ""),
+                               "views": h.get("views"), "hours": h.get("hours")} for h in src[:3]]
     data["long"] = data["long"][:n_long]
     def _view_count_title(t):
         import re as _re

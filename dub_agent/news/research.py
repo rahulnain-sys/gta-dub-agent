@@ -24,6 +24,19 @@ def clean_sources(srcs: list[dict]) -> list[dict]:
     return out
 
 
+def _src_block(topic: dict) -> str:
+    vids = topic.get("source_videos") or []
+    if not vids:
+        return ""
+    lines = "\n".join(f"- \"{v.get('title', '')}\" by {v.get('channel', '')}, {v.get('url', '')}, "
+                      f"{v.get('views') or '?'} views, uploaded ~{v.get('hours') if v.get('hours') is not None else '?'} h ago"
+                      for v in vids)
+    return ("PRIMARY EVIDENCE - the creator's own YouTube upload(s) this story is about:\n" + lines +
+            "\nA creator's own upload is proof that it happened (news sites rarely write about streams). If the title "
+            "describes what this upload is about, on_topic = true and latest_date = the upload date. Use the web search "
+            "for extra context only.")
+
+
 def research(topic: dict, cfg: dict, headlines: list[dict] | None = None) -> dict:
     from google.genai import types
 
@@ -46,6 +59,7 @@ The video is about THIS development only. Find facts about it (it should be from
 (a transfer months ago, last season's result) go under "background" with their month/year - never under confirmed
 as if they were today's news. Then judge honestly: did you find evidence that the development in the title really
 happened, recently? ("on_topic": false when what you found is about a different/older event or nothing confirms it.)
+{_src_block(topic)}
 Search for: {topic.get('research_query') or topic.get('title')}
 Related headlines we saw today:
 {related or '(none)'}

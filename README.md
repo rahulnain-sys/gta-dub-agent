@@ -350,3 +350,6 @@ The list is also saved as `output/<date>_options/OPTIONS.txt`. [EVENT] = a live/
   standings 4 min) and re-extracts when throttled. A stuck download is skipped, never the whole run.
 - The agent warns at start when yt-dlp is more than 10 days old.
 - Word sync / transcripts run on the CPU by default (the GPU path needed CUDA's cublas64_12.dll).
+- v13.8: creator stories (a stream, an upload) are proven by the creator's own fresh upload - research gets it as
+  primary evidence and the freshness gate accepts it. Before, "Live Insaan finished GTA 6" was stopped because no
+  news site had written about the stream. Re-run `pick` on a Short stopped as STALE and it researches again.
