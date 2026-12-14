@@ -199,7 +199,7 @@ DEFAULTS: dict = {
         "long_script_task": "script",
         "title_task": "script",                # title + cover check with Opus
         "script_model": "claude-opus-5-5",
-        "video_review": "short",               # Opus watches each finished Short: short | all | off
+        "video_review": "off",                 # Opus watches each finished Short: off (default, cost) | short | all
         "video_review_task": "script",
         "digest_searches": 1,                  # web searches ONCE per run (Haiku digest), shared by every video
         "short_searches": 0,                   # 0 = Shorts reuse the digest facts (1 search only if a story has none)

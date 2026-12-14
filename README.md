@@ -325,3 +325,5 @@ The list is also saved as `output/<date>_options/OPTIONS.txt`. [EVENT] = a live/
   It is written at the top of upload.txt and in REVIEW.txt / review.json. Rate any older video by hand:
   `python -m dub_agent review "output\...\short_01"`. Turn off: anthropic.video_review: off.
 - Every video's upload.txt starts with what it cost and how much of that is the Opus extra.
+- v13.5: the automatic Opus video review is OFF by default (cost). Opus still writes the script + title.
+  Review a video only when you want: `python -m dub_agent review "output\...\short_01"` (~7 cents).

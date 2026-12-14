@@ -74,7 +74,7 @@ def _frames(mp4: Path, timeline: list[dict], total: float, tmp: Path) -> list[by
 def review(vdir: Path, mp4: Path, cfg: dict) -> dict | None:
     from .. import llm
     a = cfg.get("anthropic", {})
-    mode = str(a.get("video_review", "short")).lower()
+    mode = str(a.get("video_review", "off")).lower()
     meta = read_json(vdir / "meta.json") if (vdir / "meta.json").exists() else {}
     fmt = meta.get("format", "short")
     if mode in ("off", "false", "no", "0") or (mode == "short" and fmt != "short") or llm.provider(cfg) != "anthropic":
