@@ -339,14 +339,11 @@ def _plan_shots(timeline, beats, footage, refs, cfg, fmt) -> list[dict]:
                                           -(float(vs[1].get("score", 5) or 5) + (2.5 if face and is_face(vs[1]) else 0))))
 
     shots, prev = [], None
-    n_videos = len({vi for vi, _ in pool})
     vary = fmt == "short" and n.get("short_vary_shots", True)
-    recent_vi: list = []                    # videos of the last shots: Shorts never sit on one source for long
-
-    def next_for_variety(cur_key, cur_vi):
-        stuck = n_videos > 1 and len(recent_vi) >= 2 and recent_vi[-1] == recent_vi[-2] == cur_vi
-        return pick(avoid=(cur_key,), other_vi=cur_vi if stuck else None,
-                    same_vi=None if stuck or n_videos > 1 else cur_vi)
+    recent_vi: list = []
+    # v13.3: variety comes ONLY from the scenes the writer chose for this beat ("scene" + "scenes"), whose
+    # descriptions match the words. v13 picked "any other video" for variety -> a GTA trailer played while the
+    # voice talked about Techno's wall jump.
 
     for bi, (j, s0, e0) in enumerate(timeline):
         b = beats[j]
@@ -363,9 +360,16 @@ def _plan_shots(timeline, beats, footage, refs, cfg, fmt) -> list[dict]:
         if ref and ref[1].get("junk"):
             ref = None                      # the script pointed at a logo / black frame / end screen
         if ref and prev and K(*ref) == prev and vary:
-            ref = None                      # never the same scene across two beats
+            alt = pick(avoid=(prev,), same_vi=ref[0])      # same video, another moment - not a random video
+            ref = alt or ref
         if not ref:
             ref = pick(avoid=(prev,) if prev else (), face=b.get("role") in ("hook", "question"))
+        alts = []
+        for x in b.get("scenes") or []:
+            r2 = refs.get(str(x))
+            if r2 and not r2[1].get("junk") and K(*r2) != K(*ref) and all(K(*r2) != K(*a_) for a_ in alts):
+                alts.append(r2)
+        beat_refs = [ref] + alts
         count = max(1, math.ceil(span / max_shot - 1e-6))
         if count > 1 and span / count < 1.1:
             count -= 1
@@ -379,12 +383,10 @@ def _plan_shots(timeline, beats, footage, refs, cfg, fmt) -> list[dict]:
                 continue
             vi, sc = cur
             key = K(vi, sc)
-            if vary and k > 0:              # a NEW picture every shot (the benchmark cuts every 2-3 s)
-                nxt = next_for_variety(key, vi)
-                if nxt:
-                    cur = nxt
-                    vi, sc = cur
-                    key = K(vi, sc)
+            if vary and k > 0 and len(beat_refs) > 1:      # cut between the writer's matching scenes
+                cur = beat_refs[k % len(beat_refs)]
+                vi, sc = cur
+                key = K(vi, sc)
             off = offs.get(key, 0.0)
             if off > 0 and off + d > length(sc) + 0.35:        # this scene is used up -> the next best one
                 nxt = pick(avoid=(key,), same_vi=vi)
@@ -682,9 +684,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 t1 = nxt - 0.05
             ev += OV.data_card({kk: (_bmp(v) if isinstance(v, str) else v) for kk, v in dc.items()}, a0, t1, cap_font, W,
                                top=230, accent=acc)
-        elif b.get("role") == "take" and not label and n.get("take_label", "HAMARI RAAY") and s0 >= cs:
+        elif b.get("role") == "take" and not label and n.get("take_label", "") and s0 >= cs:
             ev.append(f"Dialogue: 5,{_ts(s0)},{_ts(e0)},Take,,0,0,0,,{{\\pos({W // 2},1118)\\fad(120,120)}}"
-                      f"{_esc(_bmp(n.get('take_label', 'HAMARI RAAY')).upper())}")
+                      f"{_esc(_bmp(n.get('take_label', '')).upper())}")
         if b.get("role") == "twist" and s0 > cs and n.get("twist_flash", True):
             ev.append(f"Dialogue: 8,{_ts(s0)},{_ts(s0 + 0.14)},Fx,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\1c&HFFFFFF&\\1a&H60&\\bord0"
                       f"\\shad0\\fad(0,110)}}{rect(0, 0, W, H)}{{\\p0}}")

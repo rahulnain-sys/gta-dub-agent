@@ -92,8 +92,8 @@ DEFAULTS: dict = {
         "shorts_per_run": 2,          # python -m dub_agent shorts (or: options -> pick)
         # spoken sign-off, used only when the script has none. Keep it SHORT: the last 3 seconds decide whether the
         # Short is watched to the end (the old 10-word line was dead air that viewers swiped away from)
-        "cta": {"roman": "Gaming aur entertainment ki khabar sabse pehle? Subscribe karo Khabar Yaha Waha Ki!",
-                "speak": "गेमिंग और एंटरटेनमेंट की ख़बर सबसे पहले? सब्सक्राइब करो ख़बर यहाँ वहाँ की!",
+        "cta": {"roman": "Gaming aur entertainment ki har badi khabar ke liye, subscribe karo Khabar Yaha Waha Ki!",
+                "speak": "गेमिंग और एंटरटेनमेंट की हर बड़ी ख़बर के लिए, सब्सक्राइब करो ख़बर यहाँ वहाँ की!",
                 "question_roman": "Aapki kya raay hai?", "question_speak": "आपकी क्या राय है?"},
         "fixed_signoff": True,        # every video ends with the cta line above (the writer's own nudge is removed)
         "fact_check": True,
@@ -141,7 +141,7 @@ DEFAULTS: dict = {
         "brand_color": "#E61A1A",     # tag badge + subscribe pill
         "twist_pause": 0.28,          # seconds of silence (with a riser) right before the twist line; 0 = off
         "twist_flash": True,
-        "take_label": "HAMARI RAAY",  # label shown on the "our take" line; "" = off
+        "take_label": "",             # spoken/shown "HAMARI RAAY" removed (v13.3) - the take is said plainly
         "end_question": True,         # comment question on screen during the last line
         "end_subscribe": True,        # subscribe pill during the last line
         "logo_watermark": True,       # small logo top-left for the whole Short (assets/brand/logo.png)

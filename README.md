@@ -305,3 +305,14 @@ The list is also saved as `output/<date>_options/OPTIONS.txt`. [EVENT] = a live/
   sign-off, then an editor-in-chief read (Sonnet, ~1-2 cents) that fixes duplicates, contradictions between
   narration / labels / cards / cover / title, and broken flow. Log lines: "review fixed: ...".
 - Bug fixed: v13.1 appended a second question line when the writer's own question had no "subscribe" in it.
+
+### v13.3 - pictures match the words, no "Hamari raay", smart last question (14 Dec 2026)
+- Footage: a Short cuts only between the scenes the writer picked for that line ("scene" + "scenes"), whose
+  descriptions match what is said. v13 filled cuts with "any other video" -> a GTA trailer under Techno's wall jump.
+  The final review now sees what each line SHOWS and swaps scenes that don't match.
+- The take is said plainly - "Hamari raay / Meri raay / Seedhi baat / My take" are removed from voice, captions
+  and labels (and the HAMARI RAAY label is off).
+- The last question must be about this story's open stake, use its names, be answerable in one word and not be
+  answered in the video already; the final review rewrites generic ones. No "comment karo" filler.
+- New sign-off: "Gaming aur entertainment ki har badi khabar ke liye, subscribe karo Khabar Yaha Waha Ki!"
+- Topic picker rejects routine uploads ("X Explored Vice City, Episode 11") - only something specific that happened.

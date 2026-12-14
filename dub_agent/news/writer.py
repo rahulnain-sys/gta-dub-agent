@@ -91,21 +91,33 @@ WRITING RULES:
   ("trailer ke note ke mutabik", "ye khabar ka apna dawa hai") - that is internal, the viewer must never hear it.
 - VIEW COUNTS ARE NOT A STORY. Never build the hook, title or cover on "X views in Y hours". A view count may
   appear once, in the middle, as proof that people care. The hook is WHAT HAPPENED.
-- Every beat = 1-2 sentences + the scene shown during it. Match words to visuals ("dekho yahan...").
+- Every beat = 1-2 sentences + the footage shown during it. THE PICTURE MUST SHOW WHAT THE WORDS SAY: if the line
+  is about Techno jumping a wall, the scene is Techno's gameplay of that jump - never a trailer, a different game, a
+  presenter or another creator. Read each scene's description before you use it.
+- "scene": the main scene ref for the beat. "scenes": 1-2 MORE refs that show the same thing from another angle
+  (the cut every 2-3 s comes from these). Only refs whose description matches the line; [] if nothing else fits -
+  then the main scene simply continues. A scene from another video only when it shows exactly what is said.
 - "role" of each beat: hook | setup | proof | twist | take | question.
     hook     = first beat. Max 8 words. Name + the shock. Must make the viewer need the next sentence.
     twist    = the one detail nobody expected. Start it with a turn ("Par...", "Ab suno...", "Asli baat ye hai...").
-    take     = OUR OWN one-line read on it: why it matters, who wins, what it means next. An opinion with a reason,
-               clearly ours ("Hamari raay..."/"Seedhi baat..."). This is what makes the video ours - never skip it.
-    question = last beat: ONLY a specific either/or question people can answer in one word ("Team A ya Team B?
-               Comment karo!"), max 9 words. Do NOT write any subscribe/follow line - the channel's fixed
-               sign-off is added after your question automatically.
+    take     = our own read on it: why it matters, who wins, what it means next - an insight with a reason, said
+               as a plain confident statement. NEVER announce it: no "Hamari raay", "Humari raay", "Meri raay",
+               "Seedhi baat", "Sach kahun", "My take" - viewers find that irritating. Good: "Aur yahi Soul ki asli
+               kamzori hai: late zone mein ek galti, aur 20 points gaye." Bad: "Hamari raay, Soul ko mehnat karni hogi."
+    question = last beat: ONE smart question, max 10 words, then nothing else (the channel's fixed sign-off is
+               added automatically - do NOT write subscribe/follow/comment karo lines).
+               A smart question is about THIS story's open stake - what happens next, or a judgement viewers
+               really disagree on - built from the story's own names, answerable in one word, and its answer is
+               NOT already in the video. Good: "Kal Soul top 8 mein wapas aayegi ya nahi?", "Techno ka next
+               target: police chase ya bank heist?", "Zelda ne art direction sahi jeeta ya GTA 6 ka haq tha?"
+               Bad (never): generic or random ("Best start? car mode ya wall jump"), a quiz whose answer we
+               just said, "aapko kaisa laga?", "kya aap agree karte ho?", anything not about this story.
 - "raw": true on a beat = play that scene's ORIGINAL audio (a streamer's reaction/quote) for max 10 seconds with NO
   narration (narration ""). Use 0-3 raw beats in a long video, 0-1 in a Short (2-4 s, right after the hook works
   best), only when the original sound is the point. Give "raw_seconds" (2-10).
 - "label": the SECTION LABEL shown in a small dark pill above the captions for the whole beat, like a chapter of
   the story - 2-4 words, CAPS, English or simple Hinglish: "GTA 6 WINS GOTY", "ONE WENT TO ZELDA", "FIRST OUT IN 1998",
-  "LOST: ART DIRECTION", "DAY 1 LEADER", "INDIA'S BEST", "THE CLUTCH", "MY TAKE" (the take beat), "+ SUBSCRIBE" (the
+  "LOST: ART DIRECTION", "DAY 1 LEADER", "INDIA'S BEST", "THE CLUTCH", "ZONE NE MAARA" (the take beat: what it MEANS, not "MY TAKE"), "+ SUBSCRIBE" (the
   last beat). It adds context the voice doesn't say word for word. Every beat gets one.
 - "data_card": a small animated info card at the top of the screen, ONLY when the story has real numbers/lists
   (max 2 per Short, never invented, null otherwise). One of:
@@ -147,7 +159,7 @@ Return JSON only (no description/tags/Devanagari - a second step writes those):
  "cover_scene_prompt": "...", "cover_face": false, "cover_text": "...", "cover_tag": "RESULT", "cover_scene": "v1#3",
  "comment_question": "the either/or question in Hinglish, max 10 words",
  "beats": [{"role": "hook", "chapter": "Chapter name (long only)", "narration": "...", "scene": "v1#3", "raw": false,
-            "raw_seconds": 0, "label": "GTA 6 WINS GOTY", "data_card": null, "emph": ["..."]}]}
+            "raw_seconds": 0, "label": "GTA 6 WINS GOTY", "data_card": null, "scenes": ["v1#4"], "emph": ["..."]}]}
 """
 
 
@@ -277,6 +289,7 @@ def finish_script(data: dict, facts: dict, cfg: dict) -> dict:
         missing = 0
         for b, s_ in zip(data["beats"], sp):
             if b["narration"] and not b.get("speak"):
+                s_ = _ANNOUNCE.sub("", s_ or "").strip()
                 t = b.get("cta_tail")
                 if t and t[1] and b["narration"].endswith(t[0]):
                     s_ = ((s_ or "").strip() + " " + t[1]).strip() if _body(b) else t[1]
@@ -320,13 +333,20 @@ def clean_beats(raw_beats: list, truncated: bool = False) -> tuple[list[dict], b
         card = b.get("card")
         card = re.sub(r"\s+", " ", str(card)).strip()[:40] if card not in (None, "", "null") else None
         label = re.sub(r"\s+", " ", str(b.get("label") or "")).strip().upper()[:28] or None
+        if label in ("MY TAKE", "HAMARI RAAY", "OUR TAKE"):
+            label = None                           # the take gets a content label, never a "this is my opinion" tag
+        narr = _ANNOUNCE.sub("", narr).strip()
+        if narr and narr[0].islower():
+            narr = narr[0].upper() + narr[1:]
+        extra = [str(x) for x in (b.get("scenes") or []) if str(x).strip()][:3] if isinstance(b.get("scenes"), list) else []
         dc = b.get("data_card") if isinstance(b.get("data_card"), dict) else None
         if dc and str(dc.get("type", "")).lower() not in ("checklist", "meter", "scoreboard", "versus"):
             dc = None
         emph = [str(w).strip() for w in (b.get("emph") or []) if str(w).strip()][:3] if isinstance(b.get("emph"), list) else []
         beats.append({"role": role if role in ROLES else "", "chapter": b.get("chapter") or "", "narration": narr,
                       "speak": str(b.get("speak") or "").strip(), "scene": b.get("scene") or None,
-                      "raw": raw, "raw_seconds": rs, "card": card, "emph": emph, "label": label, "data_card": dc})
+                      "raw": raw, "raw_seconds": rs, "card": card, "emph": emph, "label": label, "data_card": dc,
+                      "scenes": extra})
     dropped = False
     while beats and not beats[-1]["raw"]:
         if truncated or not _finished(beats[-1]["narration"]):
@@ -344,6 +364,11 @@ def clean_beats(raw_beats: list, truncated: bool = False) -> tuple[list[dict], b
     return beats, dropped
 
 
+_ANNOUNCE = re.compile(r"^\s*(hamari|humari|hamaari|humaari|meri|apni)\s+raay\s*(ye\s+hai|yeh\s+hai|hai)?\s*[,:\-–—.]*\s*"
+                       r"|^\s*(seedhi|sidhi)\s+baat\s*[,:\-–—.]*\s*|^\s*sach\s+kahun\s+to\s*[,:\-–—.]*\s*"
+                       r"|^\s*my\s+take\s*[,:\-–—.]*\s*|^\s*(हमारी|मेरी|हमारी)\s+राय\s*(ये|यह)?\s*(है)?\s*[,:\-–—।]*\s*"
+                       r"|^\s*सीधी\s+बात\s*[,:\-–—।]*\s*", re.I)
+_COMMENT = re.compile(r"\s*(comment|comments)\s+(karo|kar\s*do|mein\s+batao|me\s+batao|kariye)[.!]*", re.I)
 _CTA_SENT = re.compile(r"[^.!?]*\b(subscribe|subscribed|follow|bell|sabsakraib|सब्सक्राइब|फॉलो)\b[^.!?]*[.!?]?", re.I)
 
 
@@ -356,7 +381,7 @@ def _sign_off(beats: list[dict], cta: dict) -> None:
     roman = str(cta.get("roman", "")).strip()
     if roman.lower() in last["narration"].lower():
         return
-    q = _CTA_SENT.sub("", last["narration"]).strip()
+    q = _COMMENT.sub("", _CTA_SENT.sub("", last["narration"])).strip()
     q = re.sub(r"\s+", " ", q).strip(" ,")
     if q and q[-1] not in ".!?":
         q += "?"

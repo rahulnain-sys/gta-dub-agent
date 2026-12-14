@@ -104,6 +104,10 @@ def _apply(script: dict, fixes: dict) -> list[int]:
             changed.append(i)
         if str(f.get("label") or "").strip():
             b["label"] = str(f["label"]).strip().upper()[:28]
+        if str(f.get("scene") or "").strip():
+            b["scene"] = str(f["scene"]).strip()
+        if isinstance(f.get("scenes"), list):
+            b["scenes"] = [str(x) for x in f["scenes"] if str(x).strip()][:3]
         if isinstance(f.get("data_card"), dict) and f["data_card"].get("type"):
             b["data_card"] = f["data_card"]
         elif f.get("data_card") is None and "data_card" in f:
@@ -285,12 +289,22 @@ voiced and rendered. Nothing goes out with a silly mistake. Read it as the viewe
      them, remove it everywhere rather than guess.
   3. PROMISE - title, cover and the first line are about the same thing.
   4. FLOW - every line follows from the one before; no line that makes no sense, no half sentence, no filler.
-  5. The LAST line = one either/or question + the channel's fixed sign-off "{signoff}" exactly once. Do not change
+  5. PICTURE = WORDS - each line lists the footage scenes shown under it (ref: description). If a scene does not show
+     what the line says (a trailer while we talk about a creator's gameplay, another game, a presenter, an empty
+     room), replace "scene"/"scenes" with refs from the CATALOG that do. Never invent refs.
+  6. THE QUESTION (last line) must be smart: about THIS story's open stake or a real disagreement, built from the
+     story's own names, answerable in one word, and its answer must NOT already be in the video. Generic or random
+     questions ("best start? car mode ya wall jump", "aapko kaisa laga?") must be rewritten. If the last line has a
+     versus data_card, its two options must match the question.
+  7. NO ANNOUNCED OPINIONS - delete "Hamari raay", "Meri raay", "Seedhi baat", "My take" wording; say the insight
+     plainly. No "MY TAKE" label - give a content label.
+  8. The LAST line = the question + the channel's fixed sign-off "{signoff}" exactly once. Do not change
      the sign-off's words.
 Change as little as possible; keep each line's length and the Hinglish style. To delete a line, give "delete": true.
 Return JSON only:
 {{"issues": ["short description of each problem found"],
- "fixes": {{"beats": [{{"i": 3, "narration": "...", "label": "...", "data_card": {{...}} or null, "delete": false}}],
+ "fixes": {{"beats": [{{"i": 3, "narration": "...", "label": "...", "data_card": {{...}} or null, "scene": "v1#4",
+                       "scenes": ["v1#6"], "delete": false}}],
            "title": "", "cover_subject": "", "cover_hook": "", "cover_text": ""}}}}
 Leave out anything that does not change. If the script is clean, return {{"issues": [], "fixes": {{}}}}."""
 
@@ -318,7 +332,8 @@ def lint(script: dict, signoff: str = "") -> list[str]:
     return issues
 
 
-def final_review(script: dict, topic: dict, facts: dict, cfg: dict) -> dict:
+def final_review(script: dict, topic: dict, facts: dict, cfg: dict, footage: list[dict] | None = None,
+                 per_video: int = 14) -> dict:
     """Last read before voicing: duplicates, contradictions, flow. Fixes in place; returns {"issues", "changed"}."""
     from .. import llm
     n = cfg.get("news", {})
@@ -329,15 +344,27 @@ def final_review(script: dict, topic: dict, facts: dict, cfg: dict) -> dict:
     found = lint(script, signoff)
     beats = script["beats"]
     lines = []
+    cat, desc = "", {}
+    if footage:
+        from .writer import scene_catalog
+        cat = scene_catalog(footage, per_video, 0.0)     # same numbering as the writer used
+        for vi, it in enumerate(footage):
+            for sc in it.get("scenes") or []:
+                if sc.get("_ref"):
+                    desc[sc["_ref"]] = f"{it.get('channel', '?')}: {str(sc.get('what', ''))[:90]}"
     for i, b in enumerate(beats, 1):
         dc = json.dumps(b["data_card"], ensure_ascii=False) if isinstance(b.get("data_card"), dict) else "-"
-        lines.append(f"{i}. [{b.get('role', '')}] LABEL: {b.get('label') or '-'} | CARD: {dc}\n   {b.get('narration', '')}")
+        shown = [str(x) for x in [b.get("scene")] + list(b.get("scenes") or []) if x]
+        sv = "; ".join(f"{r} = {desc.get(r, '?')}" for r in shown) or "-"
+        lines.append(f"{i}. [{b.get('role', '')}] LABEL: {b.get('label') or '-'} | CARD: {dc}\n   SAYS: "
+                     f"{b.get('narration', '')}\n   SHOWS: {sv}")
     verified = [x for x in facts.get("confirmed") or []][:14]
     prompt = (f"TITLE: {script.get('title', '')}\nCOVER: {script.get('cover_subject', '')} / {script.get('cover_hook', '')}"
               f" / {script.get('cover_text', '')}\nVERIFIED FACTS:\n" + "\n".join(f"- {x}" for x in verified)
               + (f"\nOFFICIAL STANDINGS:\n{facts['official_standings']}" if facts.get("official_standings") else "")
               + ("\nRULE CHECKS ALREADY FOUND: " + "; ".join(found) if found else "")
-              + "\n\nSCRIPT:\n" + "\n".join(lines))
+              + "\n\nSCRIPT:\n" + "\n".join(lines)
+              + (f"\n\nCATALOG (all footage scenes you may use):\n{cat}" if cat else ""))
     try:
         r, _ = llm.ask_json(cfg, prompt, task=str(cfg.get("anthropic", {}).get("review_task_final", "write")),
                             key="issues", max_tokens=5000, system=REVIEW.format(signoff=signoff), step="final review")

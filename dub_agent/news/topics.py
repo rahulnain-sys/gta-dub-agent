@@ -345,6 +345,10 @@ Score every candidate 0-10 on each:
   STORY  - is there an actual event with a payoff (decision, result, reveal, conflict)? "a video has many views" = 0
 Only pick a topic if TOTAL (format..clear, 7 scores) >= 50, FORMAT, FRESH, VISUAL and NOVEL are all >= 5, and
 STORY >= 6. A MOMENT (M) from an Indian creator's video is usually the strongest pick - prefer them.
+NOT A STORY (reject): a creator simply playing / exploring / streaming / starting "Episode N" of a series, "X tried
+Y", "X went live", a routine upload. A creator's video is a story only when something SPECIFIC happened in it:
+a record, a fail, a rage moment, a secret found, a fight, a win/loss with a number, a reveal. Title test: if the
+title could describe yesterday's episode too ("Techno Gamerz Explored Vice City, Episode 11"), it is not news.
 LIVE EVENTS (E): when a major esports event is live or was played in the last 24 h (PMGC, PGC, BGIS, BMPS, EWC,
 VCT, FFWS...), at least ONE candidate MUST be about it - the day's result, the Indian team's run, the clutch / chicken
 dinner that decided the day, the trophy lift, prize money or MVP - built on facts from the digest and the event's
@@ -497,7 +501,16 @@ TODAY'S HEADLINES:
             return float(sc.get("total") or sum(float(sc.get(k) or 0) for k in ("format", "hype", "fresh", "visual", "india", "novel", "clear")))
         except (TypeError, ValueError):
             return float(t.get("score") or 5) * 6
+    routine = re.compile(r"\b(episode|ep\.?|part|day)\s*#?\d+\b.*|\b(explored|explores|exploring|plays|played|"
+                         r"playing|streamed|streams|tried|tries|started|starts|went live|live stream)\b", re.I)
+
+    def _routine(t):                            # "Techno Gamerz Explored Vice City in GTA 6, Episode 11"
+        tt = str(t.get("title") or "")
+        return bool(re.search(r"\b(episode|ep\.?)\s*\d+", tt, re.I)) and bool(routine.search(tt)) and not t.get("event")
+
     def passes(t):
+        if _routine(t):
+            return False
         sc = t.get("scorecard") or {}
         try:
             return (total(t) >= 50 and all(float(sc.get(k, 5)) >= 5 for k in ("format", "fresh", "visual", "novel"))
