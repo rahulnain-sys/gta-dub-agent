@@ -195,7 +195,12 @@ DEFAULTS: dict = {
         "write_model": "claude-sonnet-5-5",   # topic choice + scripts (quality matters)
         "fast_model": "claude-haiku-5-5",     # research summaries + footage scans (cheap)
         "research_task": "fast",               # "write" = research with Sonnet too (better, ~3x cost)
-        "short_script_task": "write",          # "fast" = write Short scripts with Haiku (~3 cents less per Short)
+        "short_script_task": "script",         # script = Opus 5.5 | write = Sonnet | fast = Haiku
+        "long_script_task": "script",
+        "title_task": "script",                # title + cover check with Opus
+        "script_model": "claude-opus-5-5",
+        "video_review": "short",               # Opus watches each finished Short: short | all | off
+        "video_review_task": "script",
         "digest_searches": 1,                  # web searches ONCE per run (Haiku digest), shared by every video
         "short_searches": 0,                   # 0 = Shorts reuse the digest facts (1 search only if a story has none)
         "long_searches": 3,                    # fact-check searches for a long video

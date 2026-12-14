@@ -1053,6 +1053,11 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
         hook_t = timeline[0][1] + 0.5 if timeline else 0.5
         thumb_text = _bmp(script.get("thumbnail_text") or script.get("title", ""))
         make_thumbnail(out, min(hook_t + 2, total - 0.3), thumb_text, vdir / "thumbnail.jpg", pc)
+    write_json(vdir / "timeline.json", [{"beat": j, "t0": round(s0, 2), "t1": round(e0, 2),
+                                         "role": beats[j].get("role"), "label": beats[j].get("label"),
+                                         "narration": beats[j].get("narration", ""),
+                                         "scenes": [x for x in [beats[j].get("scene")] + list(beats[j].get("scenes") or []) if x]}
+                                        for j, s0, e0 in timeline])
     write_pack(vdir, script, facts, meta, timeline, total, fmt, cfg, qa)
     log(f"Ready: {out}  ({total:.0f}s)")
     return out

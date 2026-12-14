@@ -101,7 +101,11 @@ anthropic:
   write_model: claude-sonnet-5-5     # topic choice + scripts
   fast_model: claude-haiku-5-5       # research + footage scans (cheap)
   research_task: fast                # write = research with Sonnet (better facts, ~3x cost)
-  short_script_task: write           # fast = Short scripts with Haiku (cheapest, a bit less punchy)
+  script_model: claude-opus-5-5      # script + title + final video review
+  short_script_task: script          # script = Opus 5.5 | write = Sonnet | fast = Haiku
+  long_script_task: script
+  title_task: script                 # title/cover check with Opus
+  video_review: short                # Opus watches every finished Short and rates it: short | all | off
 
 # ---------------- NEWS VIDEOS ----------------
 news:

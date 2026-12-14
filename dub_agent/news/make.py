@@ -56,6 +56,8 @@ def _spoken_seconds(script: dict, wps: float) -> float:
 def make_one(topic: dict, fmt: str, tdir: Path, cfg: dict, headlines: list[dict], minutes: float,
              engine: str | None, footage_urls: list[str] | None) -> Path:
     work = Path(cfg["work_dir"])
+    from .video_review import snapshot
+    snap = snapshot()                          # to report what THIS video cost
     topic["_fmt"] = fmt
     write_json(tdir / "topic.json", topic)
     log(f"\n=== {('LONG' if fmt == 'long' else 'SHORT')}: {topic.get('title')}  [{topic.get('category')}]")
@@ -173,6 +175,18 @@ def make_one(topic: dict, fmt: str, tdir: Path, cfg: dict, headlines: list[dict]
                                     "made": dt.datetime.now().isoformat(timespec="seconds")})
     # 5) narration + edit + render
     out = produce_news(tdir, cfg, engine)
+    # 6) Opus watches the finished Short: do the pictures match the words? UPLOAD / FIX FIRST / SKIP
+    from . import video_review as VR
+    try:
+        VR.review(tdir, out, cfg)
+    except Exception as e:  # noqa: BLE001
+        warn(f"   video review skipped ({str(e)[:100]})")
+    line = VR.cost_line(snap)
+    log("   " + line)
+    for f in ("REVIEW.txt", "upload.txt"):
+        p_ = tdir / f
+        if p_.exists():
+            p_.write_text(line + "\n" + p_.read_text(encoding="utf-8"), encoding="utf-8")
     try:
         from .scout import record_made
         record_made(cfg, topic, fmt, out, read_json(tdir / "script.json") if (tdir / "script.json").exists() else None)

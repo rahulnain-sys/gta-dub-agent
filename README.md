@@ -316,3 +316,12 @@ The list is also saved as `output/<date>_options/OPTIONS.txt`. [EVENT] = a live/
   answered in the video already; the final review rewrites generic ones. No "comment karo" filler.
 - New sign-off: "Gaming aur entertainment ki har badi khabar ke liye, subscribe karo Khabar Yaha Waha Ki!"
 - Topic picker rejects routine uploads ("X Explored Vice City, Episode 11") - only something specific that happened.
+
+### v13.4 - Opus 5.5 writes, Opus 5.5 watches
+- Script + title/cover check now use Claude Opus 5.5 (config: anthropic.script_model, short_script_task,
+  long_script_task, title_task - set back to "write" for Sonnet). Everything else is unchanged.
+- New last step: Opus watches every finished Short (2 frames per line + the cover, with captions/cards as viewers
+  see them), scores how well each picture matches its line, and gives UPLOAD / FIX FIRST / SKIP with concrete fixes.
+  It is written at the top of upload.txt and in REVIEW.txt / review.json. Rate any older video by hand:
+  `python -m dub_agent review "output\...\short_01"`. Turn off: anthropic.video_review: off.
+- Every video's upload.txt starts with what it cost and how much of that is the Opus extra.

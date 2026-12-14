@@ -459,7 +459,8 @@ VERIFIED RESEARCH (use only these facts; label claims as claims - "dawa hai", "a
 FOOTAGE SCENES you can show (pick the scene that matches what the narration says at that moment):
 {scene_catalog(footage, 14 if fmt == "short" else 40, min_score)}
 """
-    task = str(cfg.get("anthropic", {}).get("short_script_task", "write")) if fmt == "short" else "write"
+    an = cfg.get("anthropic", {})
+    task = str(an.get("short_script_task", "script") if fmt == "short" else an.get("long_script_task", "script"))
     info: dict = {}
     data, _ = llm.ask_json(cfg, prompt, task=task, key="beats", max_tokens=max_tokens,
                            system=WRITER_RULES + "\n" + STYLE, step=f"script ({fmt})", info=info)
@@ -565,8 +566,8 @@ def review_packaging(script: dict, topic: dict, cfg: dict, facts: dict | None = 
     try:
         # was max_tokens=600: the Devanagari hook alone overflowed it, the JSON was cut and the review was skipped
         # on every single Short
-        r, _ = llm.ask_json(cfg, prompt, task=str(cfg.get("anthropic", {}).get("review_task", "fast")), key="scores",
-                            max_tokens=2000, system=CRITIC, step="packaging review")
+        r, _ = llm.ask_json(cfg, prompt, task=str(cfg.get("anthropic", {}).get("title_task", "script")), key="scores",
+                            max_tokens=2000, system=CRITIC, step="title + cover (Opus)")
     except Exception as e:  # noqa: BLE001
         warn(f"   packaging review skipped ({str(e)[:80]})")
         return script

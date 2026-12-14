@@ -35,7 +35,8 @@ def provider(cfg: dict) -> str:
 
 
 def _acfg(cfg: dict) -> dict:
-    d = {"write_model": "claude-sonnet-5-5", "fast_model": "claude-haiku-5-5", "max_searches_topics": 4,
+    d = {"write_model": "claude-sonnet-5-5", "fast_model": "claude-haiku-5-5", "script_model": "claude-opus-5-5",
+         "max_searches_topics": 4,
          "max_searches_research": 4, "frames_per_sheet": 9, "max_sheets": 6,
          # USD per 1M tokens: input, output, cache read, cache write (same table as the edu agent)
          "price": {"sonnet": [2.0, 10.0, 0.10, 2.5], "haiku": [0.10, 0.50, 0.01, 0.125],
@@ -61,8 +62,11 @@ _MODEL_IDS: list[str] | None = None      # fetched once per run (it used to be o
 def _model_for(cfg: dict, task: str) -> list[str]:
     global _MODEL_IDS
     a = _acfg(cfg)
-    want = a["write_model"] if task == "write" else a["fast_model"]
-    family = "sonnet" if task == "write" else "haiku"
+    if task == "script":                     # Opus: script + title + the final video review
+        want, family = a.get("script_model") or "claude-opus-5-5", "opus"
+    else:
+        want = a["write_model"] if task == "write" else a["fast_model"]
+        family = "sonnet" if task == "write" else "haiku"
     out = [m for m in [want] if m not in _BAD_MODELS]
     if _MODEL_IDS is None:
         try:  # newest model of the same family that this key can use, as a fallback
@@ -72,6 +76,8 @@ def _model_for(cfg: dict, task: str) -> list[str]:
         except Exception:  # noqa: BLE001
             _MODEL_IDS = []
     out += [m for m in (_MODEL_IDS or []) if family in m and m not in out and m not in _BAD_MODELS][:2]
+    if task == "script" and a["write_model"] not in out:
+        out.append(a["write_model"])         # no Opus access on this key -> Sonnet, never a failed video
     return out or [want]
 
 

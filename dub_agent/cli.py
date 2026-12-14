@@ -97,6 +97,16 @@ def cmd_learn(a, cfg):
     print(learning_brief(cfg) or "Nothing to learn yet - upload a few videos first (the agent reads their views).")
 
 
+def cmd_review(a, cfg):
+    from .news.video_review import review
+    d = Path(a.short_dir)
+    mp4 = next((f for f in sorted(d.glob("*.mp4")) if not f.name.startswith("_")), None)
+    if not mp4:
+        raise SystemExit(f"No video in {d}")
+    cfg["anthropic"]["video_review"] = "all"
+    review(d, mp4, cfg)
+
+
 def cmd_rerender(a, cfg):
     from .pipeline import produce
 
@@ -429,6 +439,10 @@ def main(argv=None):
     so.add_argument("--focus", choices=["auto", "gaming", "entertainment"])
     so.add_argument("--engine", choices=engines, help="voice engine (default: gemini, falls back to edge)")
     so.set_defaults(func=cmd_shorts)
+
+    rv = sub.add_parser("review", help="Opus watches a finished video and rates it: UPLOAD / FIX FIRST / SKIP")
+    rv.add_argument("short_dir")
+    rv.set_defaults(func=cmd_review)
 
     op = sub.add_parser("options", help="research today's news -> 10 rated Short ideas to choose from (nothing rendered)")
     op.add_argument("subject", nargs="*", help='optional: limit the ideas to your subject, e.g. "PMGC 2026"')
