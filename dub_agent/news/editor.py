@@ -1159,6 +1159,24 @@ def _rgb(hex_color: str) -> tuple[int, int, int]:
         return 255, 230, 0
 
 
+def thumbnail_prompt(script: dict, fmt: str = "short") -> str:
+    """A ready-to-paste prompt for a free image tool (Gemini app / ChatGPT / Bing Image Creator / Ideogram)."""
+    from .cover import split_cover
+    subject, hook = split_cover(script)
+    scene = str(script.get("cover_scene_prompt") or script.get("title") or "").strip().rstrip(".")
+    ratio = "9:16 vertical (1080x1920)" if fmt == "short" else "16:9 (1280x720)"
+    return ("THUMBNAIL PROMPT (paste into Gemini / ChatGPT / Bing Image Creator / Ideogram; attach a clear frame of "
+            "the game or the creator if you want it to match - optional):\n"
+            f"Create a {ratio} YouTube {'Shorts ' if fmt == 'short' else ''}thumbnail in the style of top gaming news "
+            f"channels. Scene: {scene}. Hyper-detailed, cinematic, very saturated colours, dramatic lighting, sharp focus, "
+            "AAA game key-art look. "
+            f"In the upper-middle, the words \"{subject.upper()}\" in huge bold white italic condensed letters with a thick "
+            "black outline and drop shadow" + (f", and directly under it a bright yellow slanted banner with the words "
+                                               f"\"{hook.upper()}\" in bold black italic letters" if hook else "")
+            + ". Spell the words exactly, no other text, no logos, no watermarks. Keep the bottom fifth simple "
+            "(the Shorts buttons cover it). Do not make it look like a real person unless I attached their photo.")
+
+
 def write_pack(vdir: Path, script: dict, facts: dict, meta: dict, timeline, total: float, fmt: str, cfg: dict,
                qa: list[str] | None = None) -> None:
     from .research import clean_sources
@@ -1234,6 +1252,7 @@ def write_pack(vdir: Path, script: dict, facts: dict, meta: dict, timeline, tota
     thumb_note = ("THUMBNAIL: thumbnail.jpg (1080x1920). YouTube Studio -> Content -> Shorts -> pencil -> Thumbnail -> "
                   "Upload file. If your channel has no upload button yet, pick the first frame in the YouTube app.\n\n"
                   if fmt == "short" else "")
+    thumb_note += thumbnail_prompt(script, fmt) + "\n\n"
     (vdir / "upload.txt").write_text(
         f"=== YOUTUBE ({'LONG VIDEO' if fmt == 'long' else 'SHORT'}) ===\nTITLE:\n{title}\n\nCATEGORY: {cat}\n\n"
         f"DESCRIPTION (paste into an EMPTY box - story must be the first line):\n{desc}\n\n"
