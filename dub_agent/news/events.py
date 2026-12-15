@@ -216,6 +216,7 @@ def group_events(items: list[dict]) -> list[dict]:
         e = evs.setdefault(key, {"name": x.get("event") or x["title"][:60], "live": False, "views": 0, "watching": 0,
                                  "urls": [], "titles": [], "channels": [], "hours": 999.0, "big": False})
         e["live"] = e["live"] or x["live"]
+        e["finished"] = e.get("finished", False) or not x["live"]
         e["views"] += int(x.get("views") or 0)
         e["watching"] += int(x.get("watching") or 0)
         e["urls"].append(x["url"])
@@ -248,8 +249,13 @@ def as_hype(items: list[dict]) -> list[dict]:
 def events_text(events: list[dict]) -> str:
     lines = []
     for i, e in enumerate(events):
-        st = (f"LIVE NOW ({e['watching']:,} watching)" if e["live"]
-              else f"finished ~{e['hours']:.0f}h ago, {e['views']:,} views so far")
+        fin = [v for v in e.get("vods") or [] if not v.get("live")]
+        if not fin:
+            st = (f"LIVE NOW ({e['watching']:,} watching) - the day is NOT finished: no candidate about its results yet")
+        else:
+            last = min(fin, key=lambda v: float(v.get("hours") or 0))
+            st = (f"last FINISHED broadcast: \"{last['title'][:70]}\" (~{float(last.get('hours') or 0):.0f}h ago)"
+                  + (" - another day is LIVE now (its results are not final)" if e["live"] else ""))
         lines.append(f"[E{i}] {e['name']} - {st} - on {', '.join(e['channels'][:3])} - e.g. \"{e['titles'][0][:80]}\"")
     return "\n".join(lines)
 

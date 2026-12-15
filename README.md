@@ -353,3 +353,20 @@ The list is also saved as `output/<date>_options/OPTIONS.txt`. [EVENT] = a live/
 - v13.8: creator stories (a stream, an upload) are proven by the creator's own fresh upload - research gets it as
   primary evidence and the freshness gate accepts it. Before, "Live Insaan finished GTA 6" was stopped because no
   news site had written about the stream. Re-run `pick` on a Short stopped as STALE and it researches again.
+
+### v14 - footage that shows the story, finished events only (15 Dec 2026)
+Built from two bad Shorts: "Revenant XSpark 43 points in 3 games" (a mid-day table, told over Google Play ads)
+and "Techno rented a $500K Lamborghini" (Episode 11 footage, narration about the video's title and views).
+- Esports: an event day that is still LIVE is never an option. A result Short needs the FINAL standings of a
+  finished day (read from the organiser's own broadcast, or web results marked final) - otherwise it stops before
+  the script. The event is named as the organiser names it ("Google Play Arena BGMI Pro Grand Finals").
+- Esports footage comes from that finished official broadcast: its most-replayed moments (or samples of the match
+  part when there is no graph yet); ads, promos, countdowns and the caster desk are thrown out. Search adds only
+  videos whose title names the event and are not trailers/promos.
+- Creator stories use ONLY the upload the story is about (matched by title words, newest first - not the
+  creator's most-viewed older episode): its most-replayed spots or samples, with transcripts.
+- Footage check (Haiku, ~0.2 cents): before the Opus script is paid for, it checks the footage really shows the
+  story (the Lamborghini, the match). If not, the Short stops with the reason in FAILED.txt.
+- No video reuse: clips from videos our Shorts used in the last 10 days are excluded.
+- Scripts tell what happens on screen; narrating a video's title, upload time, views or "episode N" is banned,
+  caught by a rule check and fixed by the final review.

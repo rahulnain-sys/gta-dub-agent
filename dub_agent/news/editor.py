@@ -927,7 +927,7 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
                 per_vid[sh["vi"]] = per_vid.get(sh["vi"], 0.0) + float(sh["dur"])
         top_share = max(per_vid.values()) / max(0.1, sum(per_vid.values())) if per_vid else 1.0
         log(f"   shots: {len(shots)} cuts from {len(per_vid)} source video(s), main source {100 * top_share:.0f}% of the time")
-        if len(per_vid) < 2:
+        if len(per_vid) < 2 and not any(footage[v].get("prescanned") for v in per_vid):
             qa.append("all footage comes from ONE video - the benchmark mixes 3-6 sources; add footage URLs "
                       "(ask ... --footage URL) or pick a topic with more coverage")
     try:

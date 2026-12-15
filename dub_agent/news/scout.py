@@ -143,9 +143,22 @@ def record_made(cfg: dict, topic: dict, fmt: str, path: Path, script: dict | Non
         hist = []
     hist.append({"title": (script or {}).get("title") or topic.get("title", ""), "topic": topic.get("title", ""),
                  "names": topic.get("names", [])[:6], "category": topic.get("category", ""), "subject": topic.get("subject", ""),
-                 "fmt": fmt, "made": time.time(), "folder": str(path.parent)})
+                 "fmt": fmt, "made": time.time(), "folder": str(path.parent),
+                 "footage": list(topic.get("_footage_used") or [])[:8]})
     MEM.mkdir(parents=True, exist_ok=True)
     write_json(HISTORY, hist[-400:])
+
+
+def recent_footage(days: float = 10) -> set:
+    """Video ids our Shorts used in the last `days` - a new Short must not show the same clips again."""
+    if not HISTORY.exists():
+        return set()
+    try:
+        hist = read_json(HISTORY)
+    except Exception:  # noqa: BLE001
+        return set()
+    cut = time.time() - days * 86400
+    return {v for h in hist if h.get("made", 0) >= cut for v in (h.get("footage") or [])}
 
 
 def recent_titles(days: float = 14) -> list[str]:
@@ -254,14 +267,72 @@ def _peaks(heatmap: list[dict], dur: float, k: int = 3) -> list[tuple[float, flo
     return out
 
 
-def mine_moments(cfg: dict, hype: list[dict], work: Path) -> list[dict]:
-    """For the hottest Indian-creator videos/streams: read YouTube's 'most replayed' graph, download only those
-    20-45 s spots (360p) and let Claude Haiku describe what happens. Each moment = a ready Short candidate."""
+EVENT_NOTE = (" This is an ESPORTS BROADCAST: mark as junk (junk=true, score 0) any advertisement / sponsor commercial /"
+              " product promo / countdown or 'starting soon' screen / caster desk with no match on screen. High scores"
+              " only for real match action: fights, knock/kill feed, the circle, chicken dinner / booyah, team"
+              " celebration, trophy, standings table.")
+
+
+def mine_video(cfg: dict, x: dict, media: Path, k: int = 2, sample_if_no_heatmap: bool = False,
+               event: bool = False, info: dict | None = None) -> list[dict]:
+    """Moments of ONE video: its 'most replayed' spots (or, when YouTube has no graph yet - a fresh upload -
+    k evenly spaced samples), each downloaded as a 360p clip, transcribed and described by Claude Haiku."""
     import yt_dlp
     from yt_dlp.utils import download_range_func
 
     from .. import llm
     from ..discover import cookie_opts
+    media.mkdir(parents=True, exist_ok=True)
+    if info is None:
+        with yt_dlp.YoutubeDL({"quiet": True, "skip_download": True, "noplaylist": True, **cookie_opts()}) as y:
+            info = y.extract_info(x["url"], download=False)
+    dur = float(info.get("duration") or 0)
+    peaks = _peaks(info.get("heatmap") or [], dur, k)
+    sampled = False
+    if not peaks and sample_if_no_heatmap and dur > 60:
+        lo, hi = (0.35, 0.95) if event else (0.08, 0.92)       # an esports day: matches are in the later part
+        peaks = [(dur * (lo + (hi - lo) * (i + 0.5) / k), dur * (lo + (hi - lo) * (i + 0.5) / k) + 20, 0.0)
+                 for i in range(k)]
+        sampled = True
+    out = []
+    chapters = "; ".join(f"{int(c.get('start_time', 0)) // 60}m {c.get('title', '')}" for c in (info.get("chapters") or [])[:12])
+    for s, e, v in peaks:
+        a, b = max(0.0, s - 12), min(dur, max(e, s) + 25)
+        clip = media / f"{info['id']}_m{int(a)}.mp4"
+        if not clip.exists():
+            opts = {"quiet": True, "noplaylist": True, "format": "bv*[height<=360]+ba/b[height<=360]/b",
+                    "merge_output_format": "mp4", "outtmpl": str(media / f"{info['id']}_m{int(a)}.%(ext)s"),
+                    "download_ranges": download_range_func(None, [(a, b)]), "force_keyframes_at_cuts": True,
+                    **cookie_opts()}
+            try:
+                ydl_download(x["url"], opts, 120, "moment download")
+            except Exception as e2:  # noqa: BLE001
+                warn(f"   moment download failed ({str(e2)[:60]})")
+                continue
+        if not clip.exists():
+            continue
+        note = (f"This is {'a sample' if sampled else 'the MOST REPLAYED part'} of '{info.get('title', '')}' by "
+                f"{info.get('channel', '')}. Chapters: {chapters or 'n/a'}. Describe exactly what happens (who does "
+                "what, what is funny/surprising/emotional, what objects/cars/places are on screen), so a writer can "
+                "tell it as a 45-second story." + (EVENT_NOTE if event else ""))
+        from .sync import transcribe
+        said = transcribe(clip, cfg, 0.0, None, offset=a, max_chars=900)
+        if said:
+            note += "\nWhat is said in this part (auto-transcript): " + said[:600]
+        scenes = llm.scan_video(clip, a, b - a, cfg, note)
+        if not scenes:
+            continue
+        out.append({"clip": str(clip), "title": info.get("title", ""), "creator": info.get("channel", ""),
+                    "url": x["url"], "views": x.get("views", 0), "hours": x.get("hours", 0), "replay": round(v, 2),
+                    "start": a, "end": b, "duration": dur, "id": info["id"], "sampled": sampled,
+                    "what": " / ".join(str(sc.get("what", "")) for sc in scenes[:4]), "said": said,
+                    "scenes": [dict(sc) for sc in scenes]})
+    return out
+
+
+def mine_moments(cfg: dict, hype: list[dict], work: Path) -> list[dict]:
+    """For the hottest Indian-creator videos/streams: read YouTube's 'most replayed' graph, download only those
+    20-45 s spots (360p) and let Claude Haiku describe what happens. Each moment = a ready Short candidate."""
     n = cfg.get("news", {})
     want = int(n.get("moment_videos", 5))
     if want <= 0:
@@ -270,7 +341,6 @@ def mine_moments(cfg: dict, hype: list[dict], work: Path) -> list[dict]:
     if not pool:
         return []
     media = work / "moments"
-    media.mkdir(parents=True, exist_ok=True)
     log(f"Moment miner: checking 'most replayed' spots in {min(len(pool), want)} hot creator videos...")
     moments, checked, seen_ids = [], 0, set()
     for x in pool:
@@ -280,48 +350,11 @@ def mine_moments(cfg: dict, hype: list[dict], work: Path) -> list[dict]:
         if vid in seen_ids:
             continue
         seen_ids.add(vid)
+        checked += 1
         try:
-            with yt_dlp.YoutubeDL({"quiet": True, "skip_download": True, "noplaylist": True, **cookie_opts()}) as y:
-                info = y.extract_info(x["url"], download=False)
+            moments += mine_video(cfg, x, media, int(n.get("moments_per_video", 2)), event=bool(x.get("event")))
         except Exception as e:  # noqa: BLE001
             warn(f"   could not read {x['url']} ({str(e)[:60]})")
-            continue
-        checked += 1
-        dur = float(info.get("duration") or 0)
-        peaks = _peaks(info.get("heatmap") or [], dur, int(n.get("moments_per_video", 2)))
-        if not peaks:
-            continue
-        chapters = "; ".join(f"{int(c.get('start_time', 0)) // 60}m {c.get('title', '')}" for c in (info.get("chapters") or [])[:12])
-        for k, (s, e, v) in enumerate(peaks):
-            a, b = max(0.0, s - 12), min(dur, max(e, s) + 25)
-            clip = media / f"{info['id']}_m{int(a)}.mp4"
-            if not clip.exists():
-                opts = {"quiet": True, "noplaylist": True, "format": "bv*[height<=360]+ba/b[height<=360]/b",
-                        "merge_output_format": "mp4", "outtmpl": str(media / f"{info['id']}_m{int(a)}.%(ext)s"),
-                        "download_ranges": download_range_func(None, [(a, b)]), "force_keyframes_at_cuts": True,
-                        **cookie_opts()}
-                try:
-                    ydl_download(x["url"], opts, 120, "moment download")
-                except Exception as e2:  # noqa: BLE001
-                    warn(f"   moment download failed ({str(e2)[:60]})")
-                    continue
-            if not clip.exists():
-                continue
-            note = (f"This is the MOST REPLAYED part of '{info.get('title', '')}' by {info.get('channel', '')}. "
-                    f"Chapters: {chapters or 'n/a'}. Describe exactly what happens (who does what, what is funny/"
-                    "surprising/emotional), so a writer can tell it as a 45-second story.")
-            from .sync import transcribe
-            said = transcribe(clip, cfg, 0.0, None, offset=a, max_chars=900)
-            if said:
-                note += "\nWhat is said in this part (auto-transcript): " + said[:600]
-            scenes = llm.scan_video(clip, a, b - a, cfg, note)
-            if not scenes:
-                continue
-            moments.append({"clip": str(clip), "title": info.get("title", ""), "creator": info.get("channel", ""), "url": x["url"],
-                            "views": x.get("views", 0), "hours": x.get("hours", 0), "replay": round(v, 2),
-                            "start": a, "end": b, "duration": dur, "id": info["id"],
-                            "what": " / ".join(str(sc.get("what", "")) for sc in scenes[:4]), "said": said,
-                            "scenes": [dict(sc) for sc in scenes]})
     if moments:
         log(f"   {len(moments)} moments found: " + "; ".join(f"{m['creator']}: {m['what'][:50]}" for m in moments[:3]))
     return moments

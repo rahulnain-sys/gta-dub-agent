@@ -307,6 +307,8 @@ voiced and rendered. Nothing goes out with a silly mistake. Read it as the viewe
      story's own names, answerable in one word, and its answer must NOT already be in the video. Generic or random
      questions ("best start? car mode ya wall jump", "aapko kaisa laga?") must be rewritten. If the last line has a
      versus data_card, its two options must match the question.
+  6b. NO UPLOAD TALK - lines that narrate a video's title, upload time, views or "episode N" must be rewritten to
+     tell what HAPPENS (use ON SCREEN / what is said); a mid-day esports table is never told as the result.
   7. NO ANNOUNCED OPINIONS - delete "Hamari raay", "Meri raay", "Seedhi baat", "My take" wording; say the insight
      plainly. No "MY TAKE" label - give a content label.
   8. The LAST line = the question + the channel's fixed sign-off "{signoff}" exactly once. Do not change
@@ -322,6 +324,10 @@ Leave out anything that does not change. If the script is clean, return {{"issue
 
 def _norm(t: str) -> set:
     return {w for w in re.sub(r"[^a-z0-9 ]", " ", (t or "").lower()).split() if len(w) > 2}
+
+
+META = re.compile(r"\b(\d[\d.,]*\s*(k|m|lakh|million|mn)?\s*views?|video ka naam|upload (hua|kiya|ho)"
+                  r"|aaj hi upload|naya video|episode\s*\d+\s*mein|pichle episode)", re.I)
 
 
 def lint(script: dict, signoff: str = "") -> list[str]:
@@ -340,6 +346,10 @@ def lint(script: dict, signoff: str = "") -> list[str]:
     text = " ".join(b["narration"].lower() for b in beats)
     if text.count("subscribe") > 1:
         issues.append("'subscribe' is said more than once")
+    for k, t in enumerate(body, 1):
+        if META.search(t):
+            issues.append(f"line {k} narrates upload stats/the video title ('{META.search(t).group(0)}') - tell the "
+                          "moment instead")
     return issues
 
 
@@ -376,6 +386,7 @@ def final_review(script: dict, topic: dict, facts: dict, cfg: dict, footage: lis
               f" / {script.get('cover_text', '')}\nVERIFIED FACTS:\n" + "\n".join(f"- {x}" for x in verified)
               + (f"\nOFFICIAL STANDINGS:\n{facts['official_standings']}" if facts.get("official_standings") else "")
               + ("\nRULE CHECKS ALREADY FOUND: " + "; ".join(found) if found else "")
+              + (f"\nON SCREEN: {facts['on_screen']}" if facts.get("on_screen") else "")
               + "\n\nSCRIPT:\n" + "\n".join(lines)
               + (f"\n\nCATALOG (all footage scenes you may use):\n{cat}" if cat else ""))
     try:
@@ -411,3 +422,43 @@ def final_review(script: dict, topic: dict, facts: dict, cfg: dict, footage: lis
         for x in left:
             warn(f"     still: {x}")
     return res
+
+
+# ------------------------------------------------------------------------- does the footage SHOW the story?
+SHOWS = """A YouTube Short is about to be written. Before paying for the script, check the footage we have.
+STORY: {title}
+STORY BEATS: {story}
+{kind}
+FOOTAGE SCENES (ref: what is on screen):
+{cat}
+WHAT IS SAID IN THE SOURCE (auto-transcript, may be partial):
+{said}
+Answer honestly: does this footage SHOW the story's key moment(s) - the thing in the title (e.g. the Lamborghini
+being rented; the match / chicken dinner / standings of the tournament day)? Ads, promos, presenters, a
+different episode or a different game do NOT count.
+Return JSON only: {{"shows_story": true, "key_refs": ["v1#3"], "missing": "what the footage does not show, or ''",
+"story_from_footage": "1-2 sentences: what actually happens in this footage that a Short can tell"}}"""
+
+
+def footage_check(topic: dict, items: list[dict], facts: dict, cfg: dict) -> dict:
+    """Cheap Haiku check (~0.2 cents) that the footage shows the story. If not, the Short stops BEFORE the Opus
+    script: a story told over unrelated clips is what made the Techno and BGMI Shorts unusable."""
+    from .. import llm
+    from .writer import scene_catalog
+    if not cfg.get("news", {}).get("footage_check", True) or not items:
+        return {"shows_story": True}
+    cat = scene_catalog(items, 14, 0.0)
+    kind = ("This is an ESPORTS RESULT: the footage must show the event's own matches (gameplay, kill feed,"
+            " chicken dinner, standings, the winning team) - not sponsor ads or the caster desk only."
+            if topic.get("event") else
+            "This is a CREATOR story: the footage must come from the creator's video in which it happened.")
+    try:
+        r, _ = llm.ask_json(cfg, SHOWS.format(title=topic.get("title", ""), story=" -> ".join(map(str, topic.get("story") or [])),
+                                              kind=kind, cat=cat[:9000], said=str(facts.get("said") or "")[:1500] or "(none)"),
+                            task="fast", key="shows_story", max_tokens=800, step="footage check")
+    except Exception as e:  # noqa: BLE001
+        warn(f"   footage check failed ({str(e)[:80]}) - continuing")
+        return {"shows_story": True}
+    log(f"   footage check: {'shows the story' if r.get('shows_story') else 'DOES NOT show the story'}"
+        + (f" - missing: {r.get('missing')}" if r.get("missing") else ""))
+    return r

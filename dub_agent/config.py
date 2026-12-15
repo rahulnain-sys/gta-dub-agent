@@ -96,7 +96,9 @@ DEFAULTS: dict = {
                 "speak": "गेमिंग और एंटरटेनमेंट की हर बड़ी ख़बर के लिए, सब्सक्राइब करो ख़बर यहाँ वहाँ की!",
                 "question_roman": "Aapki kya raay hai?", "question_speak": "आपकी क्या राय है?"},
         "fixed_signoff": True,        # every video ends with the cta line above (the writer's own nudge is removed)
-        "max_story_age_days": 7,      # a Short about something older than this is stopped BEFORE the script is paid for
+        "max_story_age_days": 7,
+        "footage_check": True,        # Haiku checks the footage SHOWS the story before the Opus script (~0.2 cents)
+        "footage_reuse_days": 10,     # never reuse a video our Shorts used in the last N days      # a Short about something older than this is stopped BEFORE the script is paid for
         "fact_check": True,
         "final_review": True,         # last read before voicing: duplicate lines/questions, contradictions, flow
         "broadcast_standings": True,  # esports: read the standings screen at the end of the organiser's own VOD

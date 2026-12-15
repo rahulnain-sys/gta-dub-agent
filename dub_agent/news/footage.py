@@ -47,13 +47,26 @@ def search_footage(topic: dict, cfg: dict, n_pick: int, extra_urls: list[str] | 
     gaming = topic.get("category") == "gaming"
     min_s, max_s = float(n.get("footage_min_seconds", 20)), float(n.get("footage_max_hours", 6)) * 3600
     seen, cands = set(), []
+    exclude = set(topic.get("_exclude_ids") or [])          # videos our recent Shorts already used
+    ev = _norm(topic.get("event") or "")
+    generic = {"2026", "2025", "grand", "final", "finals", "day", "stage", "the", "and", "pro", "series", "league",
+               "championship", "global", "cup", "official", "live", "esports"}
+    ev_words = [w for w in ev.split() if len(w) > 2 and w not in generic]
+    promo = ("trailer", "teaser", "promo", "commercial", " ad ", "advert", "launch video", "out now", "official video",
+             "music video", "anthem", "reveal", "pre-registration", "pre registration")
     for qi, lst in enumerate(results):
         for rank, e in enumerate(lst):
             vid = e.get("id")
             if not vid or vid in seen:
                 continue
             seen.add(vid)
+            if vid in exclude:
+                continue
             title = e.get("title") or ""
+            tl = f" {title.lower()} "
+            if ev_words:                 # an esports result: only the event's own match footage, no ads/promos
+                if any(p_ in tl for p_ in promo) or not any(w in _norm(title) for w in ev_words):
+                    continue
             t = _norm(title + " " + (e.get("channel") or ""))
             dur = e.get("duration") or 0
             if dur and not (min_s <= dur <= max_s):

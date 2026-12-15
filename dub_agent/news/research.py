@@ -78,6 +78,8 @@ Sportskeeda, Dexerto, IGN) only when the official page has nothing. Name the sit
 Sources must be article/official page URLs (no YouTube search pages, no RSS feed addresses).
 Return JSON only (no markdown):
 {{"latest_date": "YYYY-MM-DD of the newest event in this story you found evidence for", "on_topic": true,
+  "day_complete": "esports only: true if the standings you found are the FINAL table of a finished day/stage, false
+                   if they are live / mid-day / 'after match N' of a day still being played, null if not esports",
   "background": ["older event (month year)"],
   "summary": "3-4 sentences", "confirmed": ["fact (outlet, date)"], "claimed": ["claim (who claims it)"],
   "timeline": [{{"when": "date/time", "what": "event"}}], "numbers": ["key stat"],

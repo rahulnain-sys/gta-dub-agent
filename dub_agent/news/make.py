@@ -61,6 +61,10 @@ def _freshness_gate(topic: dict, facts: dict, fmt: str, cfg: dict) -> None:
     n = cfg.get("news", {})
     max_age = float(n.get("max_story_age_days", 7))
     why = ""
+    if topic.get("event") and not facts.get("official_standings") and facts.get("day_complete") is not True:
+        raise RuntimeError("UNFINISHED EVENT - stopped before writing the script (no Opus cost): no FINAL standings "
+                           "of a finished day were found (official broadcast or web) - a mid-day table is not a story. "
+                           "Run options again after the day ends.")
     vids = [v for v in topic.get("source_videos") or [] if v.get("hours") is not None]
     fresh_vid = any(float(v["hours"]) <= max_age * 24 for v in vids)
     if fresh_vid:
@@ -79,6 +83,75 @@ def _freshness_gate(topic: dict, facts: dict, fmt: str, cfg: dict) -> None:
         raise RuntimeError(f"STALE / OFF-TOPIC STORY - stopped before writing the script (no Opus cost): {why}. "
                            f"Pick another option. (Override: delete this folder's facts.json, or set news: "
                            f"max_story_age_days higher.)")
+
+
+def _gather_footage(topic: dict, fmt: str, cfg: dict, work: Path, footage_urls: list[str] | None) -> list[dict]:
+    """Footage that SHOWS the story:
+      creator story -> moments of THAT upload only (its most-replayed spots, or samples when it is too fresh for
+                       the graph) - never an older episode
+      esports result -> the official finished broadcast's moments first, then only the event's own highlights
+      anything else  -> search, minus every video our Shorts used in the last 10 days"""
+    from .scout import mine_video, recent_footage
+    n = cfg.get("news", {})
+    n_pick = int(n.get("videos_per_long" if fmt == "long" else "videos_per_short", 3 if fmt == "long" else 2))
+    used = recent_footage(float(n.get("footage_reuse_days", 10)))
+    mo = topic.get("moment")
+    story: list[dict] = []
+    src = None
+    if not mo and topic.get("source_videos"):
+        src, ev = topic["source_videos"][0], False
+    elif not mo and topic.get("event_vods"):
+        best = sorted(topic["event_vods"], key=lambda v: ("[map]" in v["title"].lower(), float(v.get("hours") or 0)))[0]
+        src, ev = {"url": best["url"], "title": best["title"], "channel": best.get("channel", "")}, True
+    if src:
+        log(f"   story footage: moments of {src.get('title', src['url'])[:70]}")
+        try:
+            moms = mine_video(cfg, {"url": src["url"], "views": src.get("views"), "hours": src.get("hours")},
+                              work / "moments", 3, sample_if_no_heatmap=True, event=ev)
+        except Exception as e:  # noqa: BLE001
+            warn(f"   could not mine the story video ({str(e)[:80]})")
+            moms = []
+        if moms and not topic.get("moment"):
+            topic["moment"] = dict(moms[0], said="\n".join(m.get("said") or "" for m in moms)[:1800])
+        for m in moms:
+            story.append({"id": m["id"], "url": m["url"], "title": m["title"], "channel": m["creator"],
+                          "duration": m["duration"], "scenes": m["scenes"], "prescanned": True,
+                          "lowres_sections": [{"start": m["start"], "end": m["end"], "file": m.get("clip", "")}]})
+        story = _merge_same_video(story)
+    if mo:
+        story.insert(0, {"id": mo["id"], "url": mo["url"], "title": mo["title"], "channel": mo["creator"],
+                         "duration": mo["duration"], "scenes": mo["scenes"], "prescanned": True,
+                         "lowres_sections": [{"start": mo["start"], "end": mo["end"], "file": mo.get("clip", "")}]})
+    own = {it["id"] for it in story}
+    creator_story = bool(topic.get("source_videos")) and not topic.get("event")
+    want = 0 if (creator_story and story) else max(0, n_pick - len(story))
+    if not story:
+        want = max(want, 1)
+    items = []
+    if want:
+        topic["_exclude_ids"] = sorted((used - own))
+        urls = [u for u in (list(footage_urls or []) + list(topic.get("footage_urls") or []))
+                if F.video_id(u) not in own and F.video_id(u) not in used]
+        items = F.search_footage(topic, cfg, want, urls or None)
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            items = list(ex.map(lambda it: F.prepare_and_scan(it, cfg, work, topic), items))
+    items = story + [it for it in items if it.get("scenes")]
+    log(f"   footage: {len(story)} from the story's own video, {len(items) - len(story)} from search"
+        + (f" ({len(used)} recently used videos excluded)" if used else ""))
+    return items
+
+
+def _merge_same_video(items: list[dict]) -> list[dict]:
+    """Several moments of one video -> one footage item with all their scenes and sections."""
+    out: dict = {}
+    for it in items:
+        o = out.setdefault(it["id"], dict(it, scenes=[], lowres_sections=[]))
+        o["scenes"] += it["scenes"]
+        o["lowres_sections"] += it["lowres_sections"]
+    for o in out.values():
+        o["scenes"].sort(key=lambda sc: float(sc.get("start") or 0))
+        o["lowres_sections"].sort(key=lambda x: float(x["start"]))
+    return list(out.values())
 
 
 def make_one(topic: dict, fmt: str, tdir: Path, cfg: dict, headlines: list[dict], minutes: float,
@@ -105,21 +178,20 @@ def make_one(topic: dict, fmt: str, tdir: Path, cfg: dict, headlines: list[dict]
     if items and not any(it.get("scenes") for it in items):
         items = [F.prepare_and_scan(it, cfg, work, topic) for it in items]   # earlier run logged nothing -> redo
     if not items:
-        n_pick = int(cfg.get("news", {}).get("videos_per_long" if fmt == "long" else "videos_per_short",
-                                             3 if fmt == "long" else 2))
-        urls = list(footage_urls or []) + [u for u in topic.get("footage_urls") or [] if u not in (footage_urls or [])]
-        mo = topic.get("moment")
-        if mo:   # the most-replayed spot of the creator's own video = the main footage, already scanned
-            urls = [u for u in urls if u != mo["url"]]
-        items = F.search_footage(topic, cfg, n_pick - (1 if mo else 0), urls or None) if (not mo or n_pick > 1) else []
-        if mo:
-            items.insert(0, {"id": mo["id"], "url": mo["url"], "title": mo["title"], "channel": mo["creator"],
-                             "duration": mo["duration"], "scenes": mo["scenes"], "prescanned": True,
-                             "lowres_sections": [{"start": mo["start"], "end": mo["end"], "file": mo.get("clip", "")}]})
-        with ThreadPoolExecutor(max_workers=2) as ex:
-            items = list(ex.map(lambda it: F.prepare_and_scan(it, cfg, work, topic), items))
-        items = [it for it in items if it.get("scenes")]
+        items = _gather_footage(topic, fmt, cfg, work, footage_urls)
         write_json(tdir / "footage.json", items)
+    topic["_footage_used"] = [it.get("id") or F.video_id(it["url"]) for it in items]
+    # 2b) does the footage SHOW the story? (Haiku, ~0.2 cents) - stop before the Opus script if not
+    if fmt == "short" and not (tdir / "script.json").exists() and not topic.get("user_subject"):
+        from .factcheck import footage_check
+        fc0 = facts.get("footage_check") or footage_check(topic, items, facts, cfg)
+        facts["footage_check"] = fc0
+        write_json(tdir / "facts.json", facts)
+        if fc0.get("shows_story") is False:
+            raise RuntimeError("FOOTAGE DOES NOT SHOW THE STORY - stopped before writing the script (no Opus cost): "
+                               f"{fc0.get('missing') or 'no matching scenes'}. Pick another option.")
+        if fc0.get("story_from_footage"):
+            facts["on_screen"] = fc0["story_from_footage"]
     # 3) script
     if (tdir / "script.json").exists():
         script = read_json(tdir / "script.json")
@@ -409,9 +481,8 @@ def pick(cfg: dict, numbers: list[int], from_dir: str | None = None, engine: str
     for n_ in numbers:
         t = opts[n_ - 1]
         if "source_videos" not in t and hype:      # options made before v13.8: find the creator's upload again
-            who = [str(w).lower() for w in [t.get("creator")] + list(t.get("names") or []) if w and len(str(w)) > 3]
-            hit = [h for h in hype if who and any(w in (h.get("channel", "") + " " + h.get("title", "")).lower()
-                                                  for w in who)][:2]
+            from .topics import match_source
+            hit = match_source(t, hype)
             t["source_videos"] = [{"title": h.get("title", ""), "channel": h.get("channel", ""), "url": h["url"],
                                    "views": h.get("views"), "hours": h.get("hours")} for h in hit]
             t["footage_urls"] = list(dict.fromkeys((t.get("footage_urls") or []) + [h["url"] for h in hit]))

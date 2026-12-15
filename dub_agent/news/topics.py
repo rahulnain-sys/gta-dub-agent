@@ -352,7 +352,9 @@ NOT A STORY (reject): a creator simply playing / exploring / streaming / startin
 Y", "X went live", a routine upload. A creator's video is a story only when something SPECIFIC happened in it:
 a record, a fail, a rage moment, a secret found, a fight, a win/loss with a number, a reveal. Title test: if the
 title could describe yesterday's episode too ("Techno Gamerz Explored Vice City, Episode 11"), it is not news.
-LIVE EVENTS (E): when a major esports event is live or was played in the last 24 h (PMGC, PGC, BGIS, BMPS, EWC,
+LIVE EVENTS (E): only a FINISHED day/stage is a story - the result of a day that is still being played is not
+(mid-day tables change every match). Name the event exactly as the organiser does in its broadcast title (e.g.
+"Google Play Arena BGMI Pro Grand Finals", not "BGMI finals"). When a major esports event was played in the last 24 h (PMGC, PGC, BGIS, BMPS, EWC,
 VCT, FFWS...), at least ONE candidate MUST be about it - the day's result, the Indian team's run, the clutch / chicken
 dinner that decided the day, the trophy lift, prize money or MVP - built on facts from the digest and the event's
 most-replayed moment (M) when there is one. FRESH = 10 for these. Never skip a live major event because it is
@@ -364,6 +366,24 @@ no view counts, no clickbait lie, ends with 🎮 - like the benchmark titles abo
 VARIETY: inside the winning formats, mix different formats and title shapes across the Shorts - five videos built
 the same way make the channel look machine-made (and YouTube does not monetise templated channels).
 """
+
+
+_STOP = {"the", "and", "his", "her", "was", "did", "not", "with", "from", "that", "this", "gta", "game", "video",
+         "new", "got", "has", "had", "for", "after", "then", "they", "one", "who", "how", "why"}
+
+
+def match_source(t: dict, hype: list[dict], k: int = 2) -> list[dict]:
+    """The creator's upload this story is about: same creator AND the most words in common with the story title
+    (then the newest). Picking simply the creator's most-viewed video gave an older episode's footage."""
+    who = [str(w).lower() for w in [t.get("creator")] + list(t.get("names") or []) if w and len(str(w)) > 3]
+    words = {w for w in re.findall(r"[a-z0-9$]+", str(t.get("title", "")).lower()) if len(w) > 2 and w not in _STOP}
+    cands = [h for h in hype if who and any(w in (h.get("channel", "") + " " + h.get("title", "")).lower() for w in who)]
+
+    def score(h):
+        tw = set(re.findall(r"[a-z0-9$]+", h.get("title", "").lower()))
+        return (len(words & tw), -float(h.get("hours") or 999))
+    cands.sort(key=score, reverse=True)
+    return [h for h in cands if score(h)[0] > 0][:k] or cands[:1]
 
 
 def pick_topics(headlines: list[dict], cfg: dict, n_shorts: int, n_long: int, focus: str = "auto",
@@ -488,7 +508,11 @@ TODAY'S HEADLINES:
         evs = [events[int(x[1:])] for x in ids if x.startswith("E") and x[1:].isdigit() and int(x[1:]) < len(events)]
         if evs:
             t["event"] = evs[0]["name"]
-            t["event_vods"] = evs[0].get("vods") or []      # the official broadcast: its standings screen = the truth
+            fin = [v for v in (evs[0].get("vods") or []) if not v.get("live")]
+            t["event_vods"] = fin                            # only FINISHED broadcasts: their standings = the truth
+            t["event_live_only"] = not fin                   # a day in progress is not a story yet
+            if fin:
+                t["event_title"] = sorted(fin, key=lambda v: ("[map]" in v["title"].lower(), float(v.get("hours") or 0)))[0]["title"]
             t["footage_queries"] = list(dict.fromkeys(t["footage_queries"] + [f"{evs[0]['name']} highlights"]))
         mom = [moments[int(x[1:])] for x in ids if x.startswith("M") and x[1:].isdigit() and int(x[1:]) < len(moments)]
         if mom:
@@ -498,7 +522,7 @@ TODAY'S HEADLINES:
         src = [hype[int(x[1:])] for x in ids if x.startswith("Y") and x[1:].isdigit() and int(x[1:]) < len(hype)]
         who = [w.lower() for w in [t.get("creator")] + list(t.get("names") or []) if w and len(str(w)) > 3]
         if not src and who:
-            src = [h for h in hype if any(w in (h.get("channel", "") + " " + h.get("title", "")).lower() for w in who)][:2]
+            src = match_source(t, hype)
             t["footage_urls"] += [h["url"] for h in src if h["url"] not in t["footage_urls"]]
         if mom:
             src = [mom[0]] + src
@@ -536,6 +560,11 @@ TODAY'S HEADLINES:
     cands = [t for t in data["shorts"] if str(t.get("subject", "")).lower() != "spec"] or data["shorts"]
     strong = [t for t in cands if passes(t)]
     shorts = strong + [t for t in cands if t not in strong]      # weak ones only as last-resort spares
+    dropped_live = [t for t in shorts if t.get("event_live_only")]
+    if dropped_live:
+        log(f"   dropped {len(dropped_live)} idea(s) about an event day that is still LIVE (results not final)")
+    shorts = [t for t in shorts if not t.get("event_live_only")]
+    strong = [t for t in strong if not t.get("event_live_only")]
     shorts.sort(key=lambda t: (t not in strong, -total(t)))
     ev_c = [t for t in shorts if t.get("event")]
     if events and ev_c and n_shorts and ev_c[0] not in shorts[:n_shorts]:
