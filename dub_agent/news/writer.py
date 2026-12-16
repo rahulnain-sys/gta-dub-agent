@@ -445,6 +445,7 @@ def write_script(topic: dict, facts: dict, footage: list[dict], fmt: str, cfg: d
                    "This is an ENTERTAINMENT video (movies/series/reality shows/stars/music).")
     facts_txt = "\n".join([(f"EVENT (official name, from the broadcast): {topic.get('event_title')}" if topic.get("event_title") else "EVENT: -"),
                            f"ON SCREEN (what the footage actually shows): {facts.get('on_screen') or '-'}",
+                           f"IN THE VIDEO (from its own captions): {facts.get('in_video') or '-'}",
                            f"LATEST EVENT DATE: {facts.get('latest_date', '?')} (today: {time.strftime('%Y-%m-%d')})",
                            "BACKGROUND (old - max one line, always with its month): "
                            + "; ".join(str(x) for x in (facts.get("background") or [])[:5]),

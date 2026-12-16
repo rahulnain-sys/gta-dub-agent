@@ -177,8 +177,12 @@ def clean_cookies(path: str) -> str | None:
         return _CLEAN_CACHE[key]
     text = src.read_text(encoding="utf-8-sig", errors="replace")
     good = []
+    import re as _re
     for ln in text.splitlines():
         raw = ln.strip("\r")
+        # a cookies.txt pasted through a chat/notes app gets its domains turned into markdown links:
+        # "[meet.google.com](http://meet.google.com/)" -> "meet.google.com"
+        raw = _re.sub(r"\[([^\]\s]+)\]\(https?://[^)\s]*\)", r"\1", raw)
         if not raw.strip() or (raw.startswith("#") and not raw.startswith("#HttpOnly_")):
             continue
         parts = raw.split("\t")

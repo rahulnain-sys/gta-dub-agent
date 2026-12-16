@@ -274,7 +274,7 @@ EVENT_NOTE = (" This is an ESPORTS BROADCAST: mark as junk (junk=true, score 0) 
 
 
 def mine_video(cfg: dict, x: dict, media: Path, k: int = 2, sample_if_no_heatmap: bool = False,
-               event: bool = False, info: dict | None = None) -> list[dict]:
+               event: bool = False, info: dict | None = None, windows: list | None = None) -> list[dict]:
     """Moments of ONE video: its 'most replayed' spots (or, when YouTube has no graph yet - a fresh upload -
     k evenly spaced samples), each downloaded as a 360p clip, transcribed and described by Claude Haiku."""
     import yt_dlp
@@ -284,10 +284,18 @@ def mine_video(cfg: dict, x: dict, media: Path, k: int = 2, sample_if_no_heatmap
     from ..discover import cookie_opts
     media.mkdir(parents=True, exist_ok=True)
     if info is None:
-        with yt_dlp.YoutubeDL({"quiet": True, "skip_download": True, "noplaylist": True, **cookie_opts()}) as y:
-            info = y.extract_info(x["url"], download=False)
+        try:
+            with yt_dlp.YoutubeDL({"quiet": True, "skip_download": True, "noplaylist": True, **cookie_opts()}) as y:
+                info = y.extract_info(x["url"], download=False)
+        except Exception as e:  # noqa: BLE001
+            if any(w in str(e).lower() for w in _BLOCK_WORDS):
+                raise VideoBlocked("YouTube asks to sign in / confirm age for this video - refresh cookies.txt") from None
+            raise
     dur = float(info.get("duration") or 0)
-    peaks = _peaks(info.get("heatmap") or [], dur, k)
+    if windows:                       # the minutes where the story happens (found in the video's captions)
+        peaks = [(float(a), float(b), 1.0) for a, b in windows]
+    else:
+        peaks = _peaks(info.get("heatmap") or [], dur, k)
     sampled = False
     if not peaks and sample_if_no_heatmap and dur > 60:
         lo, hi = (0.35, 0.95) if event else (0.08, 0.92)       # an esports day: matches are in the later part
@@ -297,7 +305,7 @@ def mine_video(cfg: dict, x: dict, media: Path, k: int = 2, sample_if_no_heatmap
     out = []
     chapters = "; ".join(f"{int(c.get('start_time', 0)) // 60}m {c.get('title', '')}" for c in (info.get("chapters") or [])[:12])
     for s, e, v in peaks:
-        a, b = max(0.0, s - 12), min(dur, max(e, s) + 25)
+        a, b = (max(0.0, s - 3), min(dur, e + 5)) if windows else (max(0.0, s - 12), min(dur, max(e, s) + 25))
         clip = media / f"{info['id']}_m{int(a)}.mp4"
         if not clip.exists():
             opts = {"quiet": True, "noplaylist": True, "format": "bv*[height<=360]+ba/b[height<=360]/b",
@@ -358,3 +366,109 @@ def mine_moments(cfg: dict, hype: list[dict], work: Path) -> list[dict]:
     if moments:
         log(f"   {len(moments)} moments found: " + "; ".join(f"{m['creator']}: {m['what'][:50]}" for m in moments[:3]))
     return moments
+
+
+# ------------------------------------------------------------------------- find the story INSIDE the video
+class VideoBlocked(RuntimeError):
+    """The video can't be downloaded (age-restricted without valid cookies, private, members-only)."""
+
+
+_BLOCK_WORDS = ("confirm your age", "sign in to confirm", "age-restricted", "members-only", "private video",
+                "video unavailable", "join this channel")
+
+
+def _captions(info: dict, ydl) -> list[tuple[float, str]]:
+    """YouTube's own captions of the video as [(seconds, text)] - free, no download of the video."""
+    import json as _json
+    pools = [info.get("subtitles") or {}, info.get("automatic_captions") or {}]
+    order = []
+    for pool in pools:
+        keys = list(pool)
+        order += [k for k in keys if k.endswith("-orig")] + [k for k in keys if k in ("hi", "en", "en-IN", "hi-IN")]
+    for lang in dict.fromkeys(order):
+        fmts = (pools[0].get(lang) or pools[1].get(lang) or [])
+        f = next((x for x in fmts if x.get("ext") == "json3"), None)
+        if not f:
+            continue
+        try:
+            data = _json.loads(ydl.urlopen(f["url"]).read().decode("utf-8", "replace"))
+        except Exception:  # noqa: BLE001
+            continue
+        out = []
+        for ev in data.get("events") or []:
+            txt = "".join(sg.get("utf8", "") for sg in ev.get("segs") or []).strip()
+            if txt and txt != "\n":
+                out.append((ev.get("tStartMs", 0) / 1000.0, txt.replace("\n", " ")))
+        if out:
+            return out
+    return []
+
+
+LOCATE = """Below is the auto-transcript of a YouTube video by {channel}: "{title}" ({mins} min), as [mm:ss] lines.
+A Short is planned with this story: {story}
+Find WHERE in the video this story actually happens. Return the 1-3 best moments (start/end in seconds, each 20-60 s)
+that show it, and say honestly if the story is not in this video (e.g. the title promises something the video
+does not contain, or it happens in a different video).
+Return JSON only: {{"found": true, "moments": [{{"start": 0, "end": 0, "what": "what happens there (max 15 words)"}}],
+"what_happens": "2 sentences: what really happens in the video about this story", "not_found_reason": ""}}
+TRANSCRIPT:
+{tx}"""
+
+
+def locate_story(cfg: dict, url: str, title: str, story: str, budget: int = 40000) -> dict:
+    """Read the video's own captions (no download, ~0.2 cents of Haiku) and find the minutes where the story
+    happens. Raises VideoBlocked when YouTube refuses the video (age-restricted with dead cookies etc.).
+    Returns {"found": bool|None, "moments": [...], "what_happens": str, "info": {...}} - found None = no captions."""
+    import yt_dlp
+
+    from .. import llm
+    from ..discover import cookie_opts
+    try:
+        with yt_dlp.YoutubeDL({"quiet": True, "skip_download": True, "noplaylist": True, **cookie_opts()}) as y:
+            info = y.extract_info(url, download=False)
+            lines = _captions(info, y)
+    except Exception as e:  # noqa: BLE001
+        msg = str(e).lower()
+        if any(w in msg for w in _BLOCK_WORDS):
+            raise VideoBlocked("YouTube asks to sign in / confirm age for this video - refresh cookies.txt "
+                               "(see README: cookies) or skip it") from None
+        raise
+    small = {"id": info.get("id"), "title": info.get("title"), "channel": info.get("channel"),
+             "duration": info.get("duration"), "heatmap": info.get("heatmap")}
+    if not lines:
+        return {"found": None, "moments": [], "what_happens": "", "info": small}
+    # 20-second chunks; long streams are thinned evenly so the whole video is covered within the budget
+    chunks, cur, t0 = [], [], None
+    for t, txt in lines:
+        if t0 is None:
+            t0 = t
+        cur.append(txt)
+        if t - t0 >= 20:
+            chunks.append((t0, " ".join(cur)[:220]))
+            cur, t0 = [], None
+    if cur:
+        chunks.append((t0 or 0.0, " ".join(cur)[:220]))
+    total = sum(len(c[1]) + 9 for c in chunks)
+    if total > budget:
+        step = total / budget
+        chunks = [c for i, c in enumerate(chunks) if int(i % max(1, round(step))) == 0]
+    tx = "\n".join(f"[{int(t) // 60:02d}:{int(t) % 60:02d}] {c}" for t, c in chunks)[:budget]
+    dur = float(info.get("duration") or 0)
+    try:
+        r, _ = llm.ask_json(cfg, LOCATE.format(channel=info.get("channel", ""), title=info.get("title", ""),
+                                               mins=int(dur // 60), story=story, tx=tx),
+                            task="fast", key="found", max_tokens=1200, step="story locator")
+    except Exception as e:  # noqa: BLE001
+        warn(f"   story locator failed ({str(e)[:80]})")
+        return {"found": None, "moments": [], "what_happens": "", "info": small}
+    moms = []
+    for m in r.get("moments") or []:
+        try:
+            a, b = float(m["start"]), float(m["end"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if 0 <= a < b <= dur + 5:
+            moms.append({"start": a, "end": min(b, a + 60), "what": str(m.get("what", ""))[:120]})
+    return {"found": bool(r.get("found")) and bool(moms), "moments": moms[:3],
+            "what_happens": str(r.get("what_happens") or ""), "why_not": str(r.get("not_found_reason") or ""),
+            "info": small}

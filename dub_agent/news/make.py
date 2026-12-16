@@ -104,13 +104,38 @@ def _gather_footage(topic: dict, fmt: str, cfg: dict, work: Path, footage_urls: 
         best = sorted(topic["event_vods"], key=lambda v: ("[map]" in v["title"].lower(), float(v.get("hours") or 0)))[0]
         src, ev = {"url": best["url"], "title": best["title"], "channel": best.get("channel", "")}, True
     if src:
-        log(f"   story footage: moments of {src.get('title', src['url'])[:70]}")
+        from .scout import VideoBlocked, locate_story
+        vf = topic.get("verified") or {}
+        if not ev and not vf.get("windows") and vf.get("status") not in ("blocked",):
+            try:                          # find the minutes where the story happens, from the video's captions
+                r = locate_story(cfg, src["url"], src.get("title", ""),
+                                 f"{topic.get('title', '')} - " + " -> ".join(map(str, topic.get("story") or [])))
+                if r["found"]:
+                    vf = {"status": "found", "windows": [[m["start"], m["end"]] for m in r["moments"]],
+                          "what_happens": r["what_happens"]}
+                elif r["found"] is False:
+                    raise RuntimeError("STORY NOT IN THE VIDEO - stopped before the script (no Opus cost): "
+                                       f"{r.get('why_not') or r.get('what_happens') or 'the captions do not contain it'}")
+            except VideoBlocked as e:
+                vf = {"status": "blocked", "why": str(e)}
+        if vf.get("status") == "blocked":
+            raise RuntimeError("VIDEO BLOCKED - stopped before the script (no Opus cost): " + vf.get("why", "") +
+                               ". Fix once: export a fresh cookies.txt (README -> cookies), then pick again.")
+        if vf.get("what_happens"):
+            topic["_what_happens"] = vf["what_happens"]
+        log(f"   story footage: {'the located minutes' if vf.get('windows') else 'moments'} of "
+            f"{src.get('title', src['url'])[:70]}")
         try:
             moms = mine_video(cfg, {"url": src["url"], "views": src.get("views"), "hours": src.get("hours")},
-                              work / "moments", 3, sample_if_no_heatmap=True, event=ev)
+                              work / "moments", 3, sample_if_no_heatmap=True, event=ev, windows=vf.get("windows"))
+        except VideoBlocked as e:
+            raise RuntimeError("VIDEO BLOCKED - stopped before the script (no Opus cost): " + str(e)) from None
         except Exception as e:  # noqa: BLE001
             warn(f"   could not mine the story video ({str(e)[:80]})")
             moms = []
+        if not moms and not ev:
+            raise RuntimeError("could not get any clip of the story's own video - stopped before the script "
+                               "(another creator video would not show this story)")
         if moms and not topic.get("moment"):
             topic["moment"] = dict(moms[0], said="\n".join(m.get("said") or "" for m in moms)[:1800])
         for m in moms:
@@ -181,6 +206,9 @@ def make_one(topic: dict, fmt: str, tdir: Path, cfg: dict, headlines: list[dict]
         items = _gather_footage(topic, fmt, cfg, work, footage_urls)
         write_json(tdir / "footage.json", items)
     topic["_footage_used"] = [it.get("id") or F.video_id(it["url"]) for it in items]
+    if topic.get("_what_happens") and not facts.get("in_video"):
+        facts["in_video"] = topic["_what_happens"]          # what really happens, from the video's own captions
+        write_json(tdir / "facts.json", facts)
     # 2b) does the footage SHOW the story? (Haiku, ~0.2 cents) - stop before the Opus script if not
     if fmt == "short" and not (tdir / "script.json").exists() and not topic.get("user_subject"):
         from .factcheck import footage_check
@@ -431,6 +459,42 @@ def _score(t: dict) -> float:
         return 0.0
 
 
+def verify_options(opts: list[dict], cfg: dict) -> list[dict]:
+    """Before you choose: for every idea built on a creator's video, read that video's own captions (free download
+    of text, ~0.2 cents of Haiku) and find the minute where the story happens. Ideas whose story is NOT in the
+    video, or whose video YouTube won't give us (age-restricted with expired cookies), go to the bottom, marked.
+    Without this, 3 of 3 picks on 16 Dec failed only after their research and scans were paid for."""
+    from .scout import VideoBlocked, locate_story
+    if not cfg.get("news", {}).get("verify_options", True):
+        return opts
+    log(f"Checking each idea against its video's captions ({sum(1 for t in opts if t.get('source_videos'))} to check)...")
+    for t in opts:
+        if t.get("event") or not t.get("source_videos"):
+            continue
+        sv = t["source_videos"][0]
+        story = f"{t.get('title', '')} - " + " -> ".join(map(str, t.get("story") or []))
+        try:
+            r = locate_story(cfg, sv["url"], sv.get("title", ""), story)
+        except VideoBlocked as e:
+            t["verified"] = {"status": "blocked", "why": str(e)}
+            continue
+        except Exception as e:  # noqa: BLE001
+            t["verified"] = {"status": "error", "why": str(e)[:120]}
+            continue
+        if r["found"] is None:
+            t["verified"] = {"status": "no_captions"}
+        elif r["found"]:
+            m0 = r["moments"][0]
+            t["verified"] = {"status": "found", "at": f"{int(m0['start']) // 60}:{int(m0['start']) % 60:02d}",
+                             "windows": [[m["start"], m["end"]] for m in r["moments"]],
+                             "what_happens": r["what_happens"]}
+        else:
+            t["verified"] = {"status": "not_found", "why": r.get("why_not") or r.get("what_happens", "")}
+    rank = {"found": 0, None: 1, "no_captions": 1, "error": 1, "not_found": 3, "blocked": 3}
+    opts.sort(key=lambda t: rank.get((t.get("verified") or {}).get("status"), 1))
+    return opts
+
+
 def options(cfg: dict, count: int = 10, focus: str = "auto", topic: str | None = None) -> Path:
     """Research everything, then show `count` rated Short ideas. Nothing is voiced or rendered (cost ~3-5 cents).
     You choose:   python -m dub_agent pick 2 5"""
@@ -439,13 +503,18 @@ def options(cfg: dict, count: int = 10, focus: str = "auto", topic: str | None =
     batch = ensure_dir(Path(cfg["output_dir"]) / f"{stamp}_options")
     log(f"Brain: {'Claude (Anthropic API)' if llm.provider(cfg) == 'anthropic' else 'Gemini'} - finding {count} options")
     plan, headlines = _research_and_pick(cfg, batch, max(1, count - 2), 0, focus, topic)
-    opts = plan["shorts"][:count]
+    opts = verify_options(plan["shorts"][:count], cfg)
     write_json(batch / OPTIONS_FILE, {"made": stamp, "focus": focus, "options": opts, "headlines": headlines})
     write_json(Path(cfg["work_dir"]) / "memory" / "last_options.json", {"dir": str(batch)})
     lines = [f"\n{'#':>2}  {'SCORE':>5}  {'FMT':<4} {'FRESH':>5} {'STORY':>5} {'INDIA':>5} {'VIS':>3}  TITLE / why now"]
     for i, t in enumerate(opts, 1):
         sc = t.get("scorecard") or {}
-        tag = " [EVENT]" if t.get("event") else " [MOMENT]" if t.get("moment") else ""
+        v = t.get("verified") or {}
+        tag = (" [EVENT]" if t.get("event") else " [MOMENT]" if t.get("moment") else "") + (
+            f"  [FOUND IN VIDEO at {v['at']}]" if v.get("status") == "found" else
+            "  [NOT IN THE VIDEO - skip]" if v.get("status") == "not_found" else
+            "  [BLOCKED: age-restricted - refresh cookies]" if v.get("status") == "blocked" else
+            "  [unchecked: no captions yet]" if v.get("status") == "no_captions" else "")
         lines.append(f"{i:>2}  {_score(t):>5.0f}  {str(sc.get('format', '-')):<4} {str(sc.get('fresh', '-')):>5} "
                      f"{str(sc.get('story', '-')):>5} {str(sc.get('india', '-')):>5} {str(sc.get('visual', '-')):>3}  "
                      f"{t.get('title', '')}{tag}")

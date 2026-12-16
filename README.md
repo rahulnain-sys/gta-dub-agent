@@ -370,3 +370,20 @@ and "Techno rented a $500K Lamborghini" (Episode 11 footage, narration about the
 - No video reuse: clips from videos our Shorts used in the last 10 days are excluded.
 - Scripts tell what happens on screen; narrating a video's title, upload time, views or "episode N" is banned,
   caught by a rule check and fixed by the final review.
+
+### v14.1 - options are checked against the video itself (16 Dec 2026)
+- `options` now reads each creator idea's video captions (text only, ~0.2 cents each) and finds the minute where
+  the story happens. The list shows [FOUND IN VIDEO at 20:00], [NOT IN THE VIDEO - skip] or
+  [BLOCKED: age-restricted - refresh cookies]; good ones are listed first.
+- `pick` cuts its footage from exactly those minutes (not random samples of a 10-hour stream), and stops
+  immediately - before research spend on scans - when the video is blocked or the story isn't in it.
+- cookies.txt lines that were turned into markdown links ("[meet.google.com](http://...)") are repaired.
+
+#### Cookies (needed for age-restricted GTA 6 videos)
+YouTube marks many GTA 6 streams 18+. Without fresh cookies from an adult, signed-in account they can't be downloaded.
+1. Open a private/incognito window in Chrome/Edge, sign in to YouTube (an adult account).
+2. In that same window open https://www.youtube.com/robots.txt
+3. Click the "Get cookies.txt LOCALLY" extension (allow it in incognito) -> Export -> save as
+   C:\clip-agent\gta-dub-agent\cookies.txt  (do not open/paste it anywhere else)
+4. Close the private window right away (otherwise YouTube rotates the cookies and they stop working).
+5. In .env:  DUB_COOKIES_FILE=C:\clip-agent\gta-dub-agent\cookies.txt
