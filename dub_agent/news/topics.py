@@ -219,9 +219,18 @@ def scan_hype(cfg: dict, focus: str = "auto") -> list[dict]:
     with ThreadPoolExecutor(max_workers=6) as ex:
         items = [x for lst in ex.map(one, handles) for x in lst]
     items.sort(key=lambda x: -x["hype"])
+    stars = {s.lower() for s in cfg.get("news", {}).get("star_creators") or []}
+    keep, per = [], {}
+    for x in items:                            # each star creator's 2 newest long uploads survive the top-30 cut
+        h = str(x.get("handle", "")).lower()
+        if h in stars and not x.get("is_short") and per.get(h, 0) < 2:
+            per[h] = per.get(h, 0) + 1
+            x["star"] = True
+            keep.append(x)
     log(f"   {len(items)} recent uploads; hottest: " + "; ".join(f"{x['title'][:40]} ({x['views'] // 1000}K in {x['hours']:.0f}h)"
                                                           for x in items[:3]))
-    return items[:30]
+    top = items[:30]
+    return top + [x for x in keep if x not in top]
 
 
 def trend_digest(cfg: dict, focus: str, subject: str | None, headlines: list[dict], hype: list[dict],
@@ -451,7 +460,11 @@ def pick_topics(headlines: list[dict], cfg: dict, n_shorts: int, n_long: int, fo
   creator's/channel's own video or stream (a Y id), a most-replayed moment (an M id) or a finished official broadcast
   (an E id) - and that id MUST be FIRST in based_on. The video will be scanned: if the story is not on screen in it,
   the idea is thrown away. A story that only exists in headlines / news sites / the digest (a website guide, sales
-  data, "players found...", an article) has no original footage: put it in "rejected", never in "shorts"."""
+  data, "players found...", an article) has no original footage: put it in "rejected", never in "shorts".
+  Build the idea from WHAT IS ON SCREEN (an M moment's description / what they say), not from the video's title:
+  "GamerFleet Hit Day 100. Then Came the Elections" was thrown away because the clips show walking and fighting,
+  not an election. Prefer M moments of the big Indian creators (Techno Gamerz, GamerFleet, Ajjubhai/Total Gaming,
+  Mythpat, Live Insaan, Casetoo...) - that is where every 100K+ benchmark Short came from."""
                  if cfg.get("news", {}).get("original_only", True) and not manual_topic else "")
     prompt = f"""
 Today is {time.strftime('%A %d %B %Y')}.
@@ -538,6 +551,15 @@ TODAY'S HEADLINES:
         t["footage_urls"] = [hype[int(x[1:])]["url"] for x in ids
                              if x.startswith("Y") and x[1:].isdigit() and int(x[1:]) < len(hype)]
         evs = [events[int(x[1:])] for x in ids if x.startswith("E") and x[1:].isdigit() and int(x[1:]) < len(events)]
+        ev_src = []
+        if evs and str(t.get("subject", "")).lower() != "result":
+            # an E broadcast that is NOT a match result (a patch show, a lore animation from the same official
+            # channel) is just an original upload: no standings needed, the matching broadcast is the source
+            vods = [v for v in (evs[0].get("vods") or []) if not v.get("live")]
+            tw = _words(t.get("title", "") + " " + " ".join(map(str, t.get("story") or [])))
+            vods.sort(key=lambda v: -len(tw & _words(v.get("title", ""))))
+            ev_src = [dict(v, channel=v.get("channel", "")) for v in vods[:1]]
+            evs = []
         if evs:
             t["event"] = evs[0]["name"]
             fin = [v for v in (evs[0].get("vods") or []) if not v.get("live")]
@@ -559,12 +581,15 @@ TODAY'S HEADLINES:
         # the idea was built on is its source whatever the channel - options then SCAN it and drop the idea if
         # the story is not on screen, so a wrong pairing costs ~1 cent at options time, never a failed pick
         own = [h for h in src if crn and len(crn) > 3 and crn in f"{h.get('channel', '')}{h.get('handle', '')}".lower().replace(" ", "")]
-        src = own or (src if original_only else [])
+        # a named creator's story needs THEIR upload (17 Dec: a Techno Gamerz idea was paired with a Dattrax video
+        # and only the scan caught it); another channel's video is the source only when no creator is named
+        src = own or (src if original_only and len(crn) <= 3 else [])
         if not src and len(cr) > 3:
             src = match_source(t, hype)
             t["footage_urls"] += [h["url"] for h in src if h["url"] not in t["footage_urls"]]
         if mom:
             src = [mom[0]] + src
+        src = ev_src + [h for h in src if h.get("url") not in {e.get("url") for e in ev_src}]
         t["source_videos"] = [{"title": h.get("title", ""), "channel": h.get("channel", ""), "url": h.get("url", ""),
                                "views": h.get("views"), "hours": h.get("hours")} for h in src[:3]]
     data["long"] = data["long"][:n_long]

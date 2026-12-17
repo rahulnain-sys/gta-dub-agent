@@ -9,6 +9,7 @@ Tasks pick the model:  "write" = scripts + topic choice (Sonnet), "fast" = resea
 from __future__ import annotations
 
 import base64
+import re
 import io
 import os
 import subprocess
@@ -143,12 +144,28 @@ def _parse_any(text: str):
     return None
 
 
+_BAD_DOMAINS: set = set()
+
+
+class CreditsExhausted(RuntimeError):
+    """The Anthropic balance is empty. Never swallowed: a Short made after this point would be a degraded one
+    (no research, Roman-text voice), so the run stops instead."""
+
+
+def _blocked_domains(msg: str) -> set:
+    """'The following domains are not accessible to our user agent: a.com, b.com' -> {"a.com", "b.com"}"""
+    m = re.search(r"following domains?[^:]*:\s*([^\"'}\]]+)", msg, re.I)
+    if not m:
+        return set()
+    return {d.strip(" .[]'\"").lower() for d in re.split(r"[,\s]+", m.group(1)) if "." in d}
+
+
 def _anthropic_call(cfg: dict, content, task: str, web: bool, max_searches: int, max_tokens: int, system: str,
                     step: str = "other", domains: list[str] | None = None):
     import anthropic
     tools = [{"type": "web_search_20250305", "name": "web_search", "max_uses": int(max_searches)}] if web else []
     if tools and domains:
-        tools[0]["allowed_domains"] = list(domains)      # search ONLY these sites (official sources first)
+        tools[0]["allowed_domains"] = [d for d in domains if d not in _BAD_DOMAINS] or list(domains)      # search ONLY these sites (official sources first)
     last = None
     for model in _model_for(cfg, task):
         messages = [{"role": "user", "content": content}]
@@ -185,9 +202,20 @@ def _anthropic_call(cfg: dict, content, task: str, web: bool, max_searches: int,
                 if getattr(e, "status_code", 0) == 529:
                     time.sleep(20 * (attempt + 1))
                     continue
+                bad = _blocked_domains(str(e))
+                if bad and tools and tools[0].get("allowed_domains"):
+                    # web search refuses some sites (they block its crawler): drop them, remember, retry
+                    _BAD_DOMAINS.update(bad)
+                    left = [d for d in tools[0]["allowed_domains"] if d not in _BAD_DOMAINS]
+                    warn(f"   web search can't read {', '.join(sorted(bad))} - searching without them")
+                    if not left:
+                        tools[0].pop("allowed_domains")
+                    else:
+                        tools[0]["allowed_domains"] = left
+                    continue
                 if "credit" in str(e).lower() or "billing" in str(e).lower():
-                    raise RuntimeError("Anthropic credit balance is too low - add credits in console.anthropic.com "
-                                       "(Plans & Billing)") from e
+                    raise CreditsExhausted("Anthropic credit balance is too low - add credits in console.anthropic.com "
+                                           "(Plans & Billing)") from e
                 raise
     raise RuntimeError(f"Claude request failed: {last}")
 

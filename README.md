@@ -401,6 +401,22 @@ Bigg Boss 1-2.7K, movies/OTT under 1.3K.
   the background is the frame that SHOWS the story (from the footage check), and the creator's face is the
   sharpest HD facecam frame, much bigger. Install rembg for a clean cut-out:  python -m pip install rembg onnxruntime
 
+### v16.1 - fixes from the first v16 run + star-creator moments (17 Dec 2026)
+- Free Fire lore / patch-show ideas were dropped for "no FINAL standings": anything from an esports broadcaster's
+  channel was treated as a match result. Only a result story needs standings now; the rest use the broadcast as a
+  normal source video.
+- An idea that names a creator (Techno Gamerz...) must use THAT creator's upload; it was paired with another
+  channel's video and only the scan caught it (wasted ~1 cent). Now dropped before any scan.
+- Footage check is stricter: the moment the TITLE promises must be visible in a named scene (key_moment_visible).
+  Before, "shows the story" passed while saying "the actual moment is not shown" (1-in-a-billion, Indian Theft Auto).
+  Options now also print `ON SCREEN:` - what the scanned clip really shows.
+- `[MOMENT]` tag was on every scanned idea; it now marks only real most-replayed moments.
+- Fact check 400 "The following domains are not accessible": those sites are dropped and the search retried.
+- Credits empty: the run STOPS (no Short with no research and a Roman-text voice, no further picks).
+- Story locator / footage check token limits raised (every call was being made twice).
+- Moment miner now mines the newest long upload of each STAR creator first (news: star_creators, 10 videos) - the
+  benchmark's 100K+ Shorts are all one on-screen moment from these creators. Their uploads always reach the picker.
+
 ### v16 - options come only from original videos, scanned BEFORE they are listed (17 Dec 2026)
 - Bug: uploads from the watch-list channels (GamerFleet, Techno Gamerz...) had no channel name, so a creator story
   could never be tied to the creator's own video - it was treated as news, searched for random footage, and failed

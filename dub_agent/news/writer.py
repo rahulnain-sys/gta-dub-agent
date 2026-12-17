@@ -294,6 +294,8 @@ def finish_script(data: dict, facts: dict, cfg: dict) -> dict:
               + "\nNARRATION LINES (" + str(len(lines)) + "):\n" + "\n".join(f"{k + 1}. {ln}" for k, ln in enumerate(lines)))
     try:
         r, _ = llm.ask_json(cfg, prompt, task="fast", key="speak", max_tokens=7000, system=FINISHER, step="finish (Haiku)")
+    except llm.CreditsExhausted:
+        raise
     except Exception as e:  # noqa: BLE001
         warn(f"   finishing step failed ({str(e)[:80]}) - voice will read the Roman text")
         return data

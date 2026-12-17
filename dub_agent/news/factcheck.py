@@ -436,7 +436,12 @@ WHAT IS SAID IN THE SOURCE (auto-transcript, may be partial):
 Answer honestly: does this footage SHOW the story's key moment(s) - the thing in the title (e.g. the Lamborghini
 being rented; the match / chicken dinner / standings of the tournament day)? Ads, promos, presenters, a
 different episode or a different game do NOT count.
-Return JSON only: {{"shows_story": true, "key_refs": ["v1#3"], "missing": "what the footage does not show, or ''",
+key_moment_visible: true ONLY if the exact moment the TITLE promises (the thing a viewer clicks for - the reveal,
+the fail, the cheat working, the result) is visible in at least one scene you can name. If the footage only shows
+the setting / generic gameplay around it, or you can only guess it from the video title, it is false - and then
+shows_story is false too. Missing side details (a view count, an opinion line) do not matter.
+Return JSON only, "missing" max 30 words: {{"shows_story": true, "key_moment_visible": true, "key_refs": ["v1#3"],
+"missing": "what the footage does not show, or ''",
 "story_from_footage": "1-2 sentences: what actually happens in this footage that a Short can tell"}}"""
 
 
@@ -455,7 +460,7 @@ def footage_check(topic: dict, items: list[dict], facts: dict, cfg: dict) -> dic
     try:
         r, _ = llm.ask_json(cfg, SHOWS.format(title=topic.get("title", ""), story=" -> ".join(map(str, topic.get("story") or [])),
                                               kind=kind, cat=cat[:9000], said=str(facts.get("said") or "")[:1500] or "(none)"),
-                            task="fast", key="shows_story", max_tokens=800, step="footage check")
+                            task="fast", key="shows_story", max_tokens=1600, step="footage check")
     except Exception as e:  # noqa: BLE001
         warn(f"   footage check failed ({str(e)[:80]}) - continuing")
         return {"shows_story": True}

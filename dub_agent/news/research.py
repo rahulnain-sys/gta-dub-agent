@@ -124,6 +124,8 @@ Return JSON only (no markdown):
             log(f"   research: {len(data.get('confirmed', []))} confirmed, {len(data.get('claimed', []))} claims, "
                 f"{len(data['sources'])} sources")
             return data
+        except llm.CreditsExhausted:
+            raise
         except Exception as e:  # noqa: BLE001
             warn(f"Web research failed ({str(e)[:120]}) - script will use today's headlines only.")
             return {"summary": topic.get("angle", ""), "confirmed": [], "claimed": [], "timeline": [], "numbers": [],

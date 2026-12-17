@@ -137,7 +137,11 @@ DEFAULTS: dict = {
         "cover_face": True,
         "event_radar": True,          # official esports broadcasters + Indian orgs: live / finished events
         "event_channels": {},         # {} = built-in list (news/events.py)
-        "moment_videos": 6,
+        "moment_videos": 10,
+        # the creators the benchmark's 100K+ Shorts are about: their newest long uploads are ALWAYS mined for
+        # moments first (what happens on screen -> the idea), whatever their views per hour
+        "star_creators": ["@TechnoGamerzOfficial", "@GamerFleet", "@TotalGaming093", "@Mythpat", "@liveinsaan",
+                          "@thecasetoopapa", "@triggeredinsaan", "@CarryisLive", "@BeastBoyShub", "@FukraInsaan"],
         "caption_upper": True,
         "short_caption_size": 100,
         "short_caption_bottom": 590,  # px from the bottom (keeps clear of the Shorts title/buttons)

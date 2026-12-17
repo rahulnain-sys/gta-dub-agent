@@ -373,7 +373,8 @@ def _research_and_pick(cfg: dict, batch: Path, n_shorts: int, n_long: int, focus
     if not topic:
         hype = E.as_hype(ev_rows) + scan_hype(cfg, focus) + discover_trending(cfg, focus, [e["name"] for e in events[:3]])
         seen = set()
-        hype = [x for x in sorted(hype, key=lambda x: -x["hype"]) if not (x["url"] in seen or seen.add(x["url"]))][:45]
+        hype = [x for x in sorted(hype, key=lambda x: -x["hype"]) if not (x["url"] in seen or seen.add(x["url"]))]
+        hype = hype[:45] + [x for x in hype[45:] if x.get("star")]      # star creators' uploads always stay
     else:
         hype = discover_trending(cfg, "auto", [topic])[:15]
     moments = []
@@ -425,6 +426,11 @@ def _attempt(fmt, t, d, cfg, headlines, minutes, engine, footage_urls, results) 
         results.append(r)
         return True
     except Exception as e:  # noqa: BLE001
+        from ..llm import CreditsExhausted
+        if isinstance(e, CreditsExhausted):
+            (d / "FAILED.txt").write_text(f"Not finished: {e}\nAdd credits, then:  python -m dub_agent pick ...\n",
+                                          encoding="utf-8")
+            raise
         stopped = any(w in str(e) for w in ("stopped before", "STALE", "UNFINISHED", "BLOCKED"))
         hint = ("This idea was stopped on purpose (it would have made a bad Short). Pick another option."
                 if stopped else f"Retry this one:  python -m dub_agent rerender \"{d}\"")
@@ -458,7 +464,11 @@ def run(cfg: dict, n_shorts: int = 2, n_long: int = 0, minutes: float = 10, focu
         k += 1
         if k > n_shorts:
             log(f"   using a spare topic to reach {n_shorts} Shorts")
-        made += _attempt("short", t, batch / f"short_{k:02d}", cfg, headlines, minutes, engine, None, results)
+        try:
+            made += _attempt("short", t, batch / f"short_{k:02d}", cfg, headlines, minutes, engine, None, results)
+        except RuntimeError as e:
+            warn(f"STOPPED: {e}")
+            break
     _finish_batch(batch, results)
     return results
 
@@ -516,6 +526,7 @@ def _deep_check(t: dict, cfg: dict) -> None:
     n = cfg.get("news", {})
     max_h = float(n.get("max_story_age_days", 7)) * 24
     title = str(t.get("title", ""))[:55]
+    had_moment = bool(t.get("moment"))
     try:
         vids = [v for v in t.get("source_videos") or [] if v.get("hours") is not None]
         if t.get("source_videos") and not t.get("event") and vids and all(float(v["hours"]) > max_h for v in vids):
@@ -531,13 +542,20 @@ def _deep_check(t: dict, cfg: dict) -> None:
         fc = footage_check(t, items, {"said": said}, cfg)
         if fc.get("shows_story") is False:
             raise RuntimeError("the scanned clips do not show it: " + str(fc.get("missing") or "")[:140])
+        if fc.get("key_moment_visible") is False:
+            raise RuntimeError("the moment the title promises is not on screen: " + str(fc.get("missing") or "")[:140])
         t["_footage"], t["_footage_check"] = items, fc
+        if not had_moment:
+            t["_mined_moment"] = True             # moment now holds the scanned clip - not a 'most replayed' moment
         src = items[0] if items else {}
         sec = min((float(x["start"]) for x in src.get("lowres_sections") or []), default=0.0)
         t["verified"] = {"status": "scanned", "video": f"{src.get('channel', '')}: {src.get('title', '')}"[:70],
                          "at": f"{int(sec) // 60}:{int(sec) % 60:02d}"}
         log(f"   OK   {title}  <- {t['verified']['video']} @ {t['verified']['at']}")
     except Exception as e:  # noqa: BLE001
+        from ..llm import CreditsExhausted
+        if isinstance(e, CreditsExhausted):
+            raise
         why = re.sub(r" - stopped before[^:]*:\s*", ": ", str(e))
         t["verified"] = {"status": "blocked" if "BLOCKED" in str(e) else "not_found", "why": why[:200]}
         log(f"   DROP {title}  ({why[:120]})")
@@ -616,7 +634,7 @@ def options(cfg: dict, count: int = 10, focus: str = "auto", topic: str | None =
     for i, t in enumerate(opts, 1):
         sc = t.get("scorecard") or {}
         v = t.get("verified") or {}
-        tag = (" [EVENT]" if t.get("event") else " [MOMENT]" if t.get("moment") else "") + (
+        tag = (" [EVENT]" if t.get("event") else " [MOMENT]" if t.get("moment") and not t.get("_mined_moment") else "") + (
             f"  [SCANNED: {v.get('video', '')} @ {v['at']}]" if v.get("status") == "scanned" else
             f"  [FOUND IN VIDEO at {v['at']}]" if v.get("status") == "found" else
             f"  [FOOTAGE: {len(v.get('videos') or [])} matching video(s)]" if v.get("status") == "footage" else
@@ -629,6 +647,9 @@ def options(cfg: dict, count: int = 10, focus: str = "auto", topic: str | None =
         lines.append(f"{'':>17}{str(t.get('why_now', ''))[:110]}")
         if t.get("story"):
             lines.append(f"{'':>17}story: " + " -> ".join(str(b)[:40] for b in t["story"][:4]))
+        seen = str((t.get("_footage_check") or {}).get("story_from_footage") or "")
+        if seen:
+            lines.append(f"{'':>17}ON SCREEN: {seen[:200]}")
     lines.append("\nScore = 7 scores out of 70 (50+ = strong). [SCANNED] = the original video was downloaded and the "
                  "story was seen on screen; pick uses exactly those clips. "
                  "Make your two:   python -m dub_agent pick 1 3")
@@ -678,6 +699,10 @@ def pick(cfg: dict, numbers: list[int], from_dir: str | None = None, engine: str
         if fl.exists() and "STALE" in fl.read_text(encoding="utf-8", errors="ignore"):
             (d_ / "facts.json").unlink(missing_ok=True)          # research again, now with the creator's upload as proof
         log(f"   making option {n_}: {t.get('title')}")
-        _attempt("short", t, src / f"short_{n_:02d}", cfg, data.get("headlines") or [], 10, engine, None, results)
+        try:
+            _attempt("short", t, src / f"short_{n_:02d}", cfg, data.get("headlines") or [], 10, engine, None, results)
+        except RuntimeError as e:             # credits ran out: the next picks would fail the same way
+            warn(f"STOPPED: {e}. Nothing more was attempted; pick the rest again after adding credits.")
+            break
     _finish_batch(src, results)
     return results

@@ -347,7 +347,15 @@ def mine_moments(cfg: dict, hype: list[dict], work: Path) -> list[dict]:
     want = int(n.get("moment_videos", 5))
     if want <= 0:
         return []
-    pool = [x for x in hype if x.get("group") == "gaming" and not x.get("is_short") and x.get("hours", 99) <= 72][: want * 2]
+    pool = [x for x in hype if x.get("group") == "gaming" and not x.get("is_short") and x.get("hours", 99) <= 72]
+    # star creators first (newest upload of each), like the benchmark: its 100K+ Shorts are all one specific moment
+    # from Techno Gamerz / GamerFleet / Ajjubhai / Mythpat... - an official brand channel's patch show is not that
+    stars, seen_c = [], set()
+    for x in sorted((x for x in pool if x.get("star")), key=lambda x: float(x.get("hours") or 99)):
+        if x.get("handle") not in seen_c:
+            seen_c.add(x.get("handle"))
+            stars.append(x)
+    pool = (stars + [x for x in pool if x not in stars])[: want * 2]
     if not pool:
         return []
     media = work / "moments"
@@ -468,7 +476,7 @@ def locate_story(cfg: dict, url: str, title: str, story: str, budget: int = 4000
         r, _ = llm.ask_json(cfg, LOCATE.format(channel=info.get("channel", ""), title=info.get("title", ""),
                                                mins=int(dur // 60), story=story, tx=tx, chapters=chap,
                                                desc=str(info.get("description") or "")[:1200]),
-                            task="fast", key="found", max_tokens=1200, step="story locator")
+                            task="fast", key="found", max_tokens=2400, step="story locator")
     except Exception as e:  # noqa: BLE001
         warn(f"   story locator failed ({str(e)[:80]})")
         return {"found": None, "moments": [], "what_happens": "", "info": small}
