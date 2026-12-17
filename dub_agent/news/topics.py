@@ -60,7 +60,13 @@ DEFAULT_WATCH = {
                "@Jokerkihavelii", "@RONGAMING72", "@CarryisLive", "@officialscoutop", "@MortaLyt", "@JONATHANGAMINGYT",
                "@PAYALGAMING", "@GyanGaming", "@DynamoGaming", "@SnaxGaming", "@8bitthug",
                "@S8ULGG", "@GodLikeEsportss", "@KRAFTONINDIAESPORTS", "@PUBGMOBILEEsports", "@PUBGEsports",
-               "@TeamInsaneEsports", "@Goblin_Official", "@ClutchGodYT", "@SpowerYT", "@NODWINGaming"],
+               "@TeamInsaneEsports", "@Goblin_Official", "@ClutchGodYT", "@SpowerYT", "@NODWINGaming",
+               # GTA VI's most-watched creators worldwide (Streams Charts, launch window) - big moments + footage
+               "@IShowSpeed", "@TypicalGamer", "@KaiCenat", "@WindahBasudara", "@LOUDCoringa", "@DjMaRiiO",
+               "@IlloJuan",
+               # biggest dedicated GTA channels: secrets, stunts, walkthroughs, patch breakdowns
+               "@Nought", "@SpeirsTheAmazingHD", "@GTASeriesVideos", "@OneSpotGaming", "@DarkViperAU", "@TGG",
+               "@Shirrako", "@BenGun", "@Dimucc"],
     "entertainment": ["@jiohotstarreality", "@colorstv", "@MTVIndiaa", "@SharkTankIndia"],
 }
 
@@ -202,6 +208,8 @@ def scan_hype(cfg: dict, focus: str = "auto") -> list[dict]:
             feed = _rss(cid) if cid else None
         except Exception:  # noqa: BLE001
             feed = None
+        if feed is None:
+            missing.append(h)
         out = []
         for e in feed or []:
             if not e.get("timestamp"):
@@ -216,8 +224,12 @@ def scan_hype(cfg: dict, focus: str = "auto") -> list[dict]:
                         "views": e.get("views", 0), "hours": hours, "hours_exact": True, "is_short": e.get("is_short"),
                         "hype": e.get("views", 0) / hours ** 0.8, "published": e["timestamp"]})
         return out
+    missing: list[str] = []
     with ThreadPoolExecutor(max_workers=6) as ex:
         items = [x for lst in ex.map(one, handles) for x in lst]
+    if missing:
+        warn(f"   {len(missing)} channel(s) could not be read (wrong handle? fix in config news: watch_channels): "
+             + ", ".join(sorted(missing)[:15]))
     items.sort(key=lambda x: -x["hype"])
     stars = {s.lower() for s in cfg.get("news", {}).get("star_creators") or []}
     keep, per = [], {}

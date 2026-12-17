@@ -401,6 +401,15 @@ Bigg Boss 1-2.7K, movies/OTT under 1.3K.
   the background is the frame that SHOWS the story (from the footage check), and the creator's face is the
   sharpest HD facecam frame, much bigger. Install rembg for a clean cut-out:  python -m pip install rembg onnxruntime
 
+### v16.2 - GTA VI's top creators worldwide on the watch list (17 Dec 2026)
+- Added (Streams Charts launch ranking + biggest GTA channels): IShowSpeed, Typical Gamer, Kai Cenat, Windah
+  Basudara, LOUD Coringa, DjMaRiiO, IlloJuan, Nought, SpeirsTheAmazingHD, GTA Series Videos, OneSpot Gaming,
+  DarkViperAU, TGG, Shirrako, BenGun, Dimucc. (CarryMinati, Techno Gamerz, Mythpat, Shreeman Legend were already in.)
+- star_creators (mined for moments first, in this order): the Indian stars, then Shreeman Legend, then IShowSpeed,
+  Kai Cenat, Typical Gamer.
+- A handle YouTube can't find is now reported once per run ("could not be read") - fix it in config.yaml.
+  If your config.yaml has its own news: watch_channels, add the new handles there (the built-in list is not used).
+
 ### v16.1 - fixes from the first v16 run + star-creator moments (17 Dec 2026)
 - Free Fire lore / patch-show ideas were dropped for "no FINAL standings": anything from an esports broadcaster's
   channel was treated as a match result. Only a result story needs standings now; the rest use the broadcast as a

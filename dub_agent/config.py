@@ -141,7 +141,11 @@ DEFAULTS: dict = {
         # the creators the benchmark's 100K+ Shorts are about: their newest long uploads are ALWAYS mined for
         # moments first (what happens on screen -> the idea), whatever their views per hour
         "star_creators": ["@TechnoGamerzOfficial", "@GamerFleet", "@TotalGaming093", "@Mythpat", "@liveinsaan",
-                          "@thecasetoopapa", "@triggeredinsaan", "@CarryisLive", "@BeastBoyShub", "@FukraInsaan"],
+                          "@thecasetoopapa", "@triggeredinsaan", "@CarryisLive", "@BeastBoyShub", "@FukraInsaan",
+                          "@shreemanlegendliveofficial",
+                          # global GTA VI top 3 (Streams Charts): mined only after the Indian stars above
+                          "@IShowSpeed", "@KaiCenat", "@TypicalGamer"],
+        # order = priority: the moment miner takes star uploads in this order, newest upload of each
         "caption_upper": True,
         "short_caption_size": 100,
         "short_caption_bottom": 590,  # px from the bottom (keeps clear of the Shorts title/buttons)
