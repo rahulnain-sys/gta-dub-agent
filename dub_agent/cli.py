@@ -62,7 +62,7 @@ def cmd_options(a, cfg):
     from .news.make import options
     n = cfg["news"]
     topic = " ".join(a.subject).strip() if a.subject else None
-    options(cfg, count=max(3, a.count or int(cfg["news"].get("options_count", 5))), focus=a.focus or n.get("focus", "auto"), topic=topic)
+    options(cfg, count=max(3, a.count or int(cfg["news"].get("options_count", 10))), focus=a.focus or n.get("focus", "auto"), topic=topic)
 
 
 def cmd_pick(a, cfg):
@@ -444,9 +444,9 @@ def main(argv=None):
     rv.add_argument("short_dir")
     rv.set_defaults(func=cmd_review)
 
-    op = sub.add_parser("options", help="research today's news -> the 5 best checked Short ideas to choose from (nothing rendered)")
+    op = sub.add_parser("options", help="research today's news -> the 10 best checked Short ideas to choose from (nothing rendered)")
     op.add_argument("subject", nargs="*", help='optional: limit the ideas to your subject, e.g. "PMGC 2026"')
-    op.add_argument("--count", type=int, help="how many options (default 5)")
+    op.add_argument("--count", type=int, help="how many options (default 10)")
     op.add_argument("--focus", choices=["auto", "gaming", "entertainment"])
     op.set_defaults(func=cmd_options)
 

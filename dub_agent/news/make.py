@@ -535,7 +535,7 @@ def verify_options(opts: list[dict], cfg: dict) -> list[dict]:
     return opts
 
 
-def options(cfg: dict, count: int = 5, focus: str = "auto", topic: str | None = None) -> Path:
+def options(cfg: dict, count: int = 10, focus: str = "auto", topic: str | None = None) -> Path:
     """Research everything, then show `count` rated Short ideas. Nothing is voiced or rendered (cost ~3-5 cents).
     You choose:   python -m dub_agent pick 2 5"""
     from .. import llm
@@ -543,7 +543,7 @@ def options(cfg: dict, count: int = 5, focus: str = "auto", topic: str | None = 
     batch = ensure_dir(Path(cfg["output_dir"]) / f"{stamp}_options")
     log(f"Brain: {'Claude (Anthropic API)' if llm.provider(cfg) == 'anthropic' else 'Gemini'} - finding {count} options")
     plan, headlines = _research_and_pick(cfg, batch, count, 0, focus, topic)    # ~count+2 candidates
-    checked = verify_options(plan["shorts"][:count + 3], cfg)
+    checked = verify_options(plan["shorts"][:count + 4], cfg)
     good = [t for t in checked if (t.get("verified") or {}).get("status") not in ("not_found", "blocked")]
     bad = [t for t in checked if t not in good]
     if bad:
