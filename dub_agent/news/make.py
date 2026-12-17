@@ -7,6 +7,7 @@ python -m dub_agent make --shorts 5 --no-long  only Shorts
 from __future__ import annotations
 
 import datetime as dt
+import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -113,7 +114,7 @@ def _gather_footage(topic: dict, fmt: str, cfg: dict, work: Path, footage_urls: 
                 if r["found"]:
                     vf = {"status": "found", "windows": [[m["start"], m["end"]] for m in r["moments"]],
                           "what_happens": r["what_happens"]}
-                elif r["found"] is False:
+                elif r["found"] is False and _title_overlap(topic, src.get("title", "")) < 3:
                     raise RuntimeError("STORY NOT IN THE VIDEO - stopped before the script (no Opus cost): "
                                        f"{r.get('why_not') or r.get('what_happens') or 'the captions do not contain it'}")
             except VideoBlocked as e:
@@ -411,7 +412,10 @@ def _attempt(fmt, t, d, cfg, headlines, minutes, engine, footage_urls, results) 
         results.append(r)
         return True
     except Exception as e:  # noqa: BLE001
-        (d / "FAILED.txt").write_text(f"Not finished: {e}\nRetry this one:  python -m dub_agent rerender \"{d}\"\n",
+        stopped = any(w in str(e) for w in ("stopped before", "STALE", "UNFINISHED", "BLOCKED"))
+        hint = ("This idea was stopped on purpose (it would have made a bad Short). Pick another option."
+                if stopped else f"Retry this one:  python -m dub_agent rerender \"{d}\"")
+        (d / "FAILED.txt").write_text(f"Not finished: {e}\n{hint}\n",
                                       encoding="utf-8")
         warn(f"{d.name} FAILED: {str(e)[:200]}")
         return False
@@ -459,6 +463,37 @@ def _score(t: dict) -> float:
         return 0.0
 
 
+_GENERIC = {"gta", "the", "and", "game", "games", "video", "new", "with", "from", "this", "that", "his", "her",
+            "after", "then", "they", "was", "has", "had", "for", "how", "why", "what", "you", "your", "out", "now",
+            "2026", "gameplay", "hindi", "live", "part", "episode", "day", "one", "got", "gets", "its"}
+
+
+def _kw(text: str) -> set:
+    return {w for w in re.findall(r"[a-z0-9$]+", (text or "").lower()) if len(w) > 2 and w not in _GENERIC}
+
+
+def _title_overlap(t: dict, title: str) -> int:
+    return len(_kw(t.get("title", "")) & _kw(title))
+
+
+def _probe_footage(t: dict, cfg: dict) -> None:
+    """News / secret / glitch ideas: search YouTube (free, titles only) for footage of exactly this story. An idea
+    with no video whose title shares 2+ key words with it can't be shown, so it doesn't belong in the options."""
+    try:
+        found = F.search_footage(t, cfg, 6, None)
+    except Exception as e:  # noqa: BLE001
+        t["verified"] = {"status": "error", "why": str(e)[:100]}
+        return
+    keys = _kw(t.get("title", "")) | _kw(" ".join(map(str, t.get("story") or [])))
+    scored = sorted(((len(keys & _kw(it.get("title", ""))), it) for it in found), key=lambda x: -x[0])
+    good = [it for sc, it in scored if sc >= 2]
+    if good:
+        t["footage_urls"] = list(dict.fromkeys([it["url"] for it in good] + list(t.get("footage_urls") or [])))
+        t["verified"] = {"status": "footage", "videos": [it.get("title", "")[:60] for it in good[:3]]}
+    else:
+        t["verified"] = {"status": "not_found", "why": "no YouTube video shows this exact story"}
+
+
 def verify_options(opts: list[dict], cfg: dict) -> list[dict]:
     """Before you choose: for every idea built on a creator's video, read that video's own captions (free download
     of text, ~0.2 cents of Haiku) and find the minute where the story happens. Ideas whose story is NOT in the
@@ -469,7 +504,10 @@ def verify_options(opts: list[dict], cfg: dict) -> list[dict]:
         return opts
     log(f"Checking each idea against its video's captions ({sum(1 for t in opts if t.get('source_videos'))} to check)...")
     for t in opts:
-        if t.get("event") or not t.get("source_videos"):
+        if t.get("event"):
+            continue
+        if not t.get("source_videos"):
+            _probe_footage(t, cfg)           # a news / secret / glitch story: is there footage of exactly this?
             continue
         sv = t["source_videos"][0]
         story = f"{t.get('title', '')} - " + " -> ".join(map(str, t.get("story") or []))
@@ -481,6 +519,8 @@ def verify_options(opts: list[dict], cfg: dict) -> list[dict]:
         except Exception as e:  # noqa: BLE001
             t["verified"] = {"status": "error", "why": str(e)[:120]}
             continue
+        if r["found"] is False and _title_overlap(t, sv.get("title", "")) >= 3:
+            r["found"] = None                 # the video's own title clearly matches: transcript too weak to overrule
         if r["found"] is None:
             t["verified"] = {"status": "no_captions"}
         elif r["found"]:
@@ -490,7 +530,7 @@ def verify_options(opts: list[dict], cfg: dict) -> list[dict]:
                              "what_happens": r["what_happens"]}
         else:
             t["verified"] = {"status": "not_found", "why": r.get("why_not") or r.get("what_happens", "")}
-    rank = {"found": 0, None: 1, "no_captions": 1, "error": 1, "not_found": 3, "blocked": 3}
+    rank = {"found": 0, "footage": 0, None: 1, "no_captions": 1, "error": 1, "not_found": 3, "blocked": 3}
     opts.sort(key=lambda t: rank.get((t.get("verified") or {}).get("status"), 1))
     return opts
 
@@ -509,7 +549,9 @@ def options(cfg: dict, count: int = 5, focus: str = "auto", topic: str | None = 
     if bad:
         log(f"   {len(bad)} idea(s) dropped after checking their video: "
             + "; ".join(f"{t.get('title', '')[:50]} ({(t.get('verified') or {}).get('status')})" for t in bad))
-    opts = (good + bad)[:count]
+    opts = good[:count]                       # an idea that failed its check is never shown
+    if len(opts) < count:
+        log(f"   only {len(opts)} idea(s) passed the checks today")
     write_json(batch / OPTIONS_FILE, {"made": stamp, "focus": focus, "options": opts, "headlines": headlines})
     write_json(Path(cfg["work_dir"]) / "memory" / "last_options.json", {"dir": str(batch)})
     lines = [f"\n{'#':>2}  {'SCORE':>5}  {'FMT':<4} {'FRESH':>5} {'STORY':>5} {'INDIA':>5} {'VIS':>3}  TITLE / why now"]
@@ -518,6 +560,7 @@ def options(cfg: dict, count: int = 5, focus: str = "auto", topic: str | None = 
         v = t.get("verified") or {}
         tag = (" [EVENT]" if t.get("event") else " [MOMENT]" if t.get("moment") else "") + (
             f"  [FOUND IN VIDEO at {v['at']}]" if v.get("status") == "found" else
+            f"  [FOOTAGE: {len(v.get('videos') or [])} matching video(s)]" if v.get("status") == "footage" else
             "  [NOT IN THE VIDEO - skip]" if v.get("status") == "not_found" else
             "  [BLOCKED: age-restricted - refresh cookies]" if v.get("status") == "blocked" else
             "  [unchecked: no captions yet]" if v.get("status") == "no_captions" else "")
@@ -556,6 +599,14 @@ def pick(cfg: dict, numbers: list[int], from_dir: str | None = None, engine: str
     results: list[Path] = []
     for n_ in numbers:
         t = opts[n_ - 1]
+        cr = str(t.get("creator") or "").lower().strip()
+        if t.get("source_videos") and not t.get("moment") and not (
+                len(cr) > 3 and any(cr in str(v.get("channel", "")).lower() for v in t["source_videos"])):
+            t.pop("source_videos", None)          # options before v15.1 tied news stories to random GTA 6 videos
+            t.pop("verified", None)
+            d0 = src / f"short_{n_:02d}"
+            for f in ("facts.json", "footage.json", "FAILED.txt"):
+                (d0 / f).unlink(missing_ok=True)
         if "source_videos" not in t and hype:      # options made before v13.8: find the creator's upload again
             from .topics import match_source
             hit = match_source(t, hype)

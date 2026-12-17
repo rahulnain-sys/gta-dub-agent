@@ -382,18 +382,27 @@ _STOP = {"the", "and", "his", "her", "was", "did", "not", "with", "from", "that"
          "new", "got", "has", "had", "for", "after", "then", "they", "one", "who", "how", "why"}
 
 
+def _words(t: str) -> set:
+    return {w for w in re.findall(r"[a-z0-9$]+", (t or "").lower()) if len(w) > 2 and w not in _STOP}
+
+
 def match_source(t: dict, hype: list[dict], k: int = 2) -> list[dict]:
-    """The creator's upload this story is about: same creator AND the most words in common with the story title
-    (then the newest). Picking simply the creator's most-viewed video gave an older episode's footage."""
-    who = [str(w).lower() for w in [t.get("creator")] + list(t.get("names") or []) if w and len(str(w)) > 3]
-    words = {w for w in re.findall(r"[a-z0-9$]+", str(t.get("title", "")).lower()) if len(w) > 2 and w not in _STOP}
-    cands = [h for h in hype if who and any(w in (h.get("channel", "") + " " + h.get("title", "")).lower() for w in who)]
+    """The creator's upload this story is about. Only for a CREATOR story (t["creator"] names a person/channel) and
+    only videos from that creator's channel that share at least 2 words with the story title (then the newest).
+    v14 also matched on topic names like "GTA 6" - so a Beebom news story got some random GTA 6 stream as its
+    'source' and then failed because the story wasn't in it."""
+    who = str(t.get("creator") or "").lower().strip()
+    if len(who) < 4:
+        return []
+    who_w = _words(who)
+    words = _words(t.get("title", "")) - who_w
+    cands = [h for h in hype if who in str(h.get("channel", "")).lower() or
+             (who_w and who_w <= _words(h.get("channel", "")))]
 
     def score(h):
-        tw = set(re.findall(r"[a-z0-9$]+", h.get("title", "").lower()))
-        return (len(words & tw), -float(h.get("hours") or 999))
+        return (len(words & _words(h.get("title", ""))), -float(h.get("hours") or 999))
     cands.sort(key=score, reverse=True)
-    return [h for h in cands if score(h)[0] > 0][:k] or cands[:1]
+    return [h for h in cands if score(h)[0] >= 2][:k]
 
 
 def pick_topics(headlines: list[dict], cfg: dict, n_shorts: int, n_long: int, focus: str = "auto",
@@ -530,6 +539,10 @@ TODAY'S HEADLINES:
             t["footage_urls"] = [mom[0]["url"]] + [u for u in t["footage_urls"] if u != mom[0]["url"]]
         # the creator's own upload IS the evidence for a creator story (news sites rarely write about a stream)
         src = [hype[int(x[1:])] for x in ids if x.startswith("Y") and x[1:].isdigit() and int(x[1:]) < len(hype)]
+        t["footage_urls"] += [h["url"] for h in src if h["url"] not in t["footage_urls"]]
+        cr = str(t.get("creator") or "").lower().strip()
+        # a Y video is the story's PROOF only when it is the creator's own upload; otherwise just footage
+        src = [h for h in src if cr and len(cr) > 3 and cr in str(h.get("channel", "")).lower()]
         who = [w.lower() for w in [t.get("creator")] + list(t.get("names") or []) if w and len(str(w)) > 3]
         if not src and who:
             src = match_source(t, hype)

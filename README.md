@@ -400,3 +400,14 @@ Bigg Boss 1-2.7K, movies/OTT under 1.3K.
 - Covers like the benchmark: "GTA 6" big + a 1-3 word curiosity hook ("STOLEN = MINE?", "BREAKFAST?", "6 STAR?"),
   the background is the frame that SHOWS the story (from the footage check), and the creator's face is the
   sharpest HD facecam frame, much bigger. Install rembg for a clean cut-out:  python -m pip install rembg onnxruntime
+
+### v15.1 - options only show ideas that passed a check (17 Dec 2026)
+- Bug: a news story (Beebom: register a tank in your garage) got a random GTA 6 stream as its "source video",
+  because the topic name "GTA 6" matched every GTA 6 video. Only a CREATOR story (the creator's own channel, 2+ title
+  words in common) gets a source video now.
+- News / secret / glitch ideas are checked by searching YouTube for footage of exactly that story (titles only,
+  free); no matching video = not shown.
+- Creator ideas: the caption check now also reads the description and chapters, judges by meaning (Hindi auto
+  captions are poor), says "not sure" instead of "not found" when the transcript is too weak, and a video whose own
+  title clearly matches the story is never rejected on its transcript alone.
+- Ideas that fail a check are never listed - you may see fewer than 5 on a slow day.

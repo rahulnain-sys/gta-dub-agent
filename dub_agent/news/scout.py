@@ -407,11 +407,17 @@ def _captions(info: dict, ydl) -> list[tuple[float, str]]:
 
 
 LOCATE = """Below is the auto-transcript of a YouTube video by {channel}: "{title}" ({mins} min), as [mm:ss] lines.
+It is YouTube's AUTOMATIC transcript: Hindi/Hinglish gameplay talk is transcribed badly (names and English game words
+come out wrong or in Devanagari, a lot of what happens on screen is never said). So also use the description and
+chapters, and judge by MEANING (a "taxi" story may be said as "taxi", "टैक्सी", "gaadi", "cab"). Say not-found only
+when you are sure the video is about something else.
+DESCRIPTION: {desc}
+CHAPTERS: {chapters}
 A Short is planned with this story: {story}
 Find WHERE in the video this story actually happens. Return the 1-3 best moments (start/end in seconds, each 20-60 s)
 that show it, and say honestly if the story is not in this video (e.g. the title promises something the video
 does not contain, or it happens in a different video).
-Return JSON only: {{"found": true, "moments": [{{"start": 0, "end": 0, "what": "what happens there (max 15 words)"}}],
+Return JSON only: {{"found": true, "sure": true, "moments": [{{"start": 0, "end": 0, "what": "what happens there (max 15 words)"}}],
 "what_happens": "2 sentences: what really happens in the video about this story", "not_found_reason": ""}}
 TRANSCRIPT:
 {tx}"""
@@ -457,8 +463,11 @@ def locate_story(cfg: dict, url: str, title: str, story: str, budget: int = 4000
     tx = "\n".join(f"[{int(t) // 60:02d}:{int(t) % 60:02d}] {c}" for t, c in chunks)[:budget]
     dur = float(info.get("duration") or 0)
     try:
+        chap = "; ".join(f"{int(c.get('start_time', 0)) // 60}:{int(c.get('start_time', 0)) % 60:02d} {c.get('title', '')}"
+                         for c in (info.get("chapters") or [])[:25]) or "none"
         r, _ = llm.ask_json(cfg, LOCATE.format(channel=info.get("channel", ""), title=info.get("title", ""),
-                                               mins=int(dur // 60), story=story, tx=tx),
+                                               mins=int(dur // 60), story=story, tx=tx, chapters=chap,
+                                               desc=str(info.get("description") or "")[:1200]),
                             task="fast", key="found", max_tokens=1200, step="story locator")
     except Exception as e:  # noqa: BLE001
         warn(f"   story locator failed ({str(e)[:80]})")
@@ -471,6 +480,9 @@ def locate_story(cfg: dict, url: str, title: str, story: str, budget: int = 4000
             continue
         if 0 <= a < b <= dur + 5:
             moms.append({"start": a, "end": min(b, a + 60), "what": str(m.get("what", ""))[:120]})
-    return {"found": bool(r.get("found")) and bool(moms), "moments": moms[:3],
+    found = bool(r.get("found")) and bool(moms)
+    if not found and r.get("sure") is False:
+        found = None                        # the transcript was too poor to decide -> let the footage check judge
+    return {"found": found, "moments": moms[:3],
             "what_happens": str(r.get("what_happens") or ""), "why_not": str(r.get("not_found_reason") or ""),
             "info": small}
