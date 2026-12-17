@@ -209,7 +209,10 @@ def scan_hype(cfg: dict, focus: str = "auto") -> list[dict]:
             hours = max(1.0, (time.time() - e["timestamp"]) / 3600)
             if hours > 96:
                 continue
+            # the channel name is what ties a creator story to the creator's OWN upload (it was missing before
+            # v16, so GamerFleet / Techno Gamerz stories never got their source video and failed at pick)
             out.append({"title": e["title"], "source": f"YouTube {h}", "group": g, "url": f"https://www.youtube.com/watch?v={e['id']}",
+                        "channel": e.get("channel") or h.lstrip("@"), "handle": h,
                         "views": e.get("views", 0), "hours": hours, "hours_exact": True, "is_short": e.get("is_short"),
                         "hype": e.get("views", 0) / hours ** 0.8, "published": e["timestamp"]})
         return out
@@ -396,8 +399,10 @@ def match_source(t: dict, hype: list[dict], k: int = 2) -> list[dict]:
         return []
     who_w = _words(who)
     words = _words(t.get("title", "")) - who_w
-    cands = [h for h in hype if who in str(h.get("channel", "")).lower() or
-             (who_w and who_w <= _words(h.get("channel", "")))]
+    def chan(h):
+        return f"{h.get('channel', '')} {h.get('handle', '')}".lower()
+    cands = [h for h in hype if who in chan(h) or who.replace(" ", "") in chan(h).replace(" ", "") or
+             (who_w and who_w <= _words(chan(h)))]
 
     def score(h):
         return (len(words & _words(h.get("title", ""))), -float(h.get("hours") or 999))
@@ -441,6 +446,13 @@ def pick_topics(headlines: list[dict], cfg: dict, n_shorts: int, n_long: int, fo
     events = events or []
     from .events import events_text
     ev_txt = events_text(events)
+    orig_rule = ("""
+  ORIGINAL FOOTAGE ONLY: every Short MUST be built on ONE original upload in which the story happens on screen - a
+  creator's/channel's own video or stream (a Y id), a most-replayed moment (an M id) or a finished official broadcast
+  (an E id) - and that id MUST be FIRST in based_on. The video will be scanned: if the story is not on screen in it,
+  the idea is thrown away. A story that only exists in headlines / news sites / the digest (a website guide, sales
+  data, "players found...", an article) has no original footage: put it in "rejected", never in "shorts"."""
+                 if cfg.get("news", {}).get("original_only", True) and not manual_topic else "")
     prompt = f"""
 Today is {time.strftime('%A %d %B %Y')}.
 You run content strategy for a fast-growing Hindi/Hinglish YouTube channel about gaming + entertainment news.
@@ -466,7 +478,7 @@ For each topic give:
 - the candidate's title, story and based_on must describe the SAME development: never title one event (Apex's new
   roster) while the facts you point to are about an older one (a player leaving another team months ago)
 - based_on: the ids it comes from, e.g. ["M1"], ["E0", "D3"], ["D3", "Y5"] (M = moment, E = live/finished esports
-  event, D = research digest, Y = YouTube hype list, number = headline)
+  event, D = research digest, Y = YouTube hype list, number = headline){orig_rule}
 - stories: (long ROUNDUP only) list of 4-6 {{"headline": "...", "footage_queries": ["..."]}}
 - why_now: why this is hot today
 - story: 4 short CONCRETE beats from the facts/moment: setup, what went wrong or surprised, the turn, the payoff
@@ -519,6 +531,7 @@ TODAY'S HEADLINES:
         for st in t.get("stories") or []:      # roundup: footage for every story
             t["footage_queries"] += [q for q in (st.get("footage_queries") or [])[:2] if q not in t["footage_queries"]]
     stories = digest.get("stories") or []
+    original_only = bool(cfg.get("news", {}).get("original_only", True))
     for t in data["long"] + data["shorts"]:     # carry the digest facts + hyped source video into each topic
         ids = [str(x).strip().upper() for x in (t.get("based_on") or [])]
         t["digest"] = [stories[int(x[1:])] for x in ids if x.startswith("D") and x[1:].isdigit() and int(x[1:]) < len(stories)]
@@ -541,10 +554,13 @@ TODAY'S HEADLINES:
         src = [hype[int(x[1:])] for x in ids if x.startswith("Y") and x[1:].isdigit() and int(x[1:]) < len(hype)]
         t["footage_urls"] += [h["url"] for h in src if h["url"] not in t["footage_urls"]]
         cr = str(t.get("creator") or "").lower().strip()
-        # a Y video is the story's PROOF only when it is the creator's own upload; otherwise just footage
-        src = [h for h in src if cr and len(cr) > 3 and cr in str(h.get("channel", "")).lower()]
-        who = [w.lower() for w in [t.get("creator")] + list(t.get("names") or []) if w and len(str(w)) > 3]
-        if not src and who:
+        crn = cr.replace(" ", "")
+        # a Y video is the story's PROOF when it is the creator's own upload; with original_only (v16) the Y video
+        # the idea was built on is its source whatever the channel - options then SCAN it and drop the idea if
+        # the story is not on screen, so a wrong pairing costs ~1 cent at options time, never a failed pick
+        own = [h for h in src if crn and len(crn) > 3 and crn in f"{h.get('channel', '')}{h.get('handle', '')}".lower().replace(" ", "")]
+        src = own or (src if original_only else [])
+        if not src and len(cr) > 3:
             src = match_source(t, hype)
             t["footage_urls"] += [h["url"] for h in src if h["url"] not in t["footage_urls"]]
         if mom:
@@ -579,6 +595,11 @@ TODAY'S HEADLINES:
         except (TypeError, ValueError):
             return True
     cands = [t for t in data["shorts"] if str(t.get("subject", "")).lower() != "spec"] or data["shorts"]
+    if original_only and not manual_topic:      # no original upload / broadcast = no footage of the story = no idea
+        no_src = [t for t in cands if not (t.get("source_videos") or t.get("event_vods") or t.get("moment"))]
+        for t in no_src:
+            log(f"   no original video: {str(t.get('title', ''))[:60]} - dropped (news-only story)")
+        cands = [t for t in cands if t not in no_src]
     strong = [t for t in cands if passes(t)]
     shorts = strong + [t for t in cands if t not in strong]      # weak ones only as last-resort spares
     dropped_live = [t for t in shorts if t.get("event_live_only")]

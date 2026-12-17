@@ -86,7 +86,8 @@ def _freshness_gate(topic: dict, facts: dict, fmt: str, cfg: dict) -> None:
                            f"max_story_age_days higher.)")
 
 
-def _gather_footage(topic: dict, fmt: str, cfg: dict, work: Path, footage_urls: list[str] | None) -> list[dict]:
+def _gather_footage(topic: dict, fmt: str, cfg: dict, work: Path, footage_urls: list[str] | None,
+                    search: bool = True) -> list[dict]:
     """Footage that SHOWS the story:
       creator story -> moments of THAT upload only (its most-replayed spots, or samples when it is too fresh for
                        the graph) - never an older episode
@@ -153,6 +154,10 @@ def _gather_footage(topic: dict, fmt: str, cfg: dict, work: Path, footage_urls: 
     want = 0 if (creator_story and story) else max(0, n_pick - len(story))
     if not story:
         want = max(want, 1)
+    if not search:                            # options / original_only: the story's own video or nothing
+        if not story:
+            raise RuntimeError("no clip of the original video could be made")
+        want = 0
     items = []
     if want:
         topic["_exclude_ids"] = sorted((used - own))
@@ -190,6 +195,10 @@ def make_one(topic: dict, fmt: str, tdir: Path, cfg: dict, headlines: list[dict]
     log(f"\n=== {('LONG' if fmt == 'long' else 'SHORT')}: {topic.get('title')}  [{topic.get('category')}]")
     # 1) research
     facts = read_json(tdir / "facts.json") if (tdir / "facts.json").exists() else research(topic, cfg, headlines)
+    if topic.get("_official_standings") and not facts.get("official_standings"):
+        facts["official_standings"] = topic["_official_standings"]     # read when the options were made
+        facts.setdefault("confirmed", []).insert(
+            0, "OFFICIAL STANDINGS from the organiser's broadcast: " + facts["official_standings"].replace("\n", "; "))
     if topic.get("event_vods") and "official_standings" not in facts:
         from .factcheck import official_standings      # the organiser's own standings screen beats every website
         facts["official_standings"] = official_standings(topic, cfg)
@@ -203,8 +212,12 @@ def make_one(topic: dict, fmt: str, tdir: Path, cfg: dict, headlines: list[dict]
     items = read_json(tdir / "footage.json") if (tdir / "footage.json").exists() else []
     if items and not any(it.get("scenes") for it in items):
         items = [F.prepare_and_scan(it, cfg, work, topic) for it in items]   # earlier run logged nothing -> redo
+    if not items and topic.get("_footage"):
+        items = topic["_footage"]             # scanned + checked when the options were made: no new search
+        write_json(tdir / "footage.json", items)
     if not items:
-        items = _gather_footage(topic, fmt, cfg, work, footage_urls)
+        strict = bool(cfg.get("news", {}).get("original_only", True)) and fmt == "short" and not topic.get("user_subject")
+        items = _gather_footage(topic, fmt, cfg, work, footage_urls, search=not strict)
         write_json(tdir / "footage.json", items)
     topic["_footage_used"] = [it.get("id") or F.video_id(it["url"]) for it in items]
     if topic.get("_what_happens") and not facts.get("in_video"):
@@ -213,7 +226,7 @@ def make_one(topic: dict, fmt: str, tdir: Path, cfg: dict, headlines: list[dict]
     # 2b) does the footage SHOW the story? (Haiku, ~0.2 cents) - stop before the Opus script if not
     if fmt == "short" and not (tdir / "script.json").exists() and not topic.get("user_subject"):
         from .factcheck import footage_check
-        fc0 = facts.get("footage_check") or footage_check(topic, items, facts, cfg)
+        fc0 = facts.get("footage_check") or topic.get("_footage_check") or footage_check(topic, items, facts, cfg)
         facts["footage_check"] = fc0
         write_json(tdir / "facts.json", facts)
         if fc0.get("shows_story") is False:
@@ -494,6 +507,42 @@ def _probe_footage(t: dict, cfg: dict) -> None:
         t["verified"] = {"status": "not_found", "why": "no YouTube video shows this exact story"}
 
 
+def _deep_check(t: dict, cfg: dict) -> None:
+    """v16, original_only: do NOW, before you choose, exactly what pick would do - take the story's minutes from
+    the ORIGINAL upload / stream / broadcast (located in its captions, or its most-replayed spots), download and
+    scan them, then let Haiku judge whether the story is on screen. Only a pass is listed, and pick reuses these
+    clips, so a listed idea can no longer fail on 'footage does not show the story'. ~1-2 cents per idea."""
+    from .factcheck import footage_check
+    n = cfg.get("news", {})
+    max_h = float(n.get("max_story_age_days", 7)) * 24
+    title = str(t.get("title", ""))[:55]
+    try:
+        vids = [v for v in t.get("source_videos") or [] if v.get("hours") is not None]
+        if t.get("source_videos") and not t.get("event") and vids and all(float(v["hours"]) > max_h for v in vids):
+            raise RuntimeError("the original video is older than the freshness limit")
+        if t.get("event"):
+            from .factcheck import official_standings
+            st = official_standings(t, cfg)
+            if not st:
+                raise RuntimeError("no FINAL standings on the official broadcast yet")
+            t["_official_standings"] = st
+        items = _gather_footage(t, "short", cfg, Path(cfg["work_dir"]), None, search=False)
+        said = (t.get("moment") or {}).get("said") or t.get("_what_happens") or ""
+        fc = footage_check(t, items, {"said": said}, cfg)
+        if fc.get("shows_story") is False:
+            raise RuntimeError("the scanned clips do not show it: " + str(fc.get("missing") or "")[:140])
+        t["_footage"], t["_footage_check"] = items, fc
+        src = items[0] if items else {}
+        sec = min((float(x["start"]) for x in src.get("lowres_sections") or []), default=0.0)
+        t["verified"] = {"status": "scanned", "video": f"{src.get('channel', '')}: {src.get('title', '')}"[:70],
+                         "at": f"{int(sec) // 60}:{int(sec) % 60:02d}"}
+        log(f"   OK   {title}  <- {t['verified']['video']} @ {t['verified']['at']}")
+    except Exception as e:  # noqa: BLE001
+        why = re.sub(r" - stopped before[^:]*:\s*", ": ", str(e))
+        t["verified"] = {"status": "blocked" if "BLOCKED" in str(e) else "not_found", "why": why[:200]}
+        log(f"   DROP {title}  ({why[:120]})")
+
+
 def verify_options(opts: list[dict], cfg: dict) -> list[dict]:
     """Before you choose: for every idea built on a creator's video, read that video's own captions (free download
     of text, ~0.2 cents of Haiku) and find the minute where the story happens. Ideas whose story is NOT in the
@@ -501,6 +550,14 @@ def verify_options(opts: list[dict], cfg: dict) -> list[dict]:
     Without this, 3 of 3 picks on 16 Dec failed only after their research and scans were paid for."""
     from .scout import VideoBlocked, locate_story
     if not cfg.get("news", {}).get("verify_options", True):
+        return opts
+    if cfg.get("news", {}).get("original_only", True):
+        log(f"Scanning the original video of each idea ({len(opts)}) - only ideas whose story is ON SCREEN are listed...")
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            list(ex.map(lambda t: _deep_check(t, cfg), [t for t in opts if not t.get("user_subject")]))
+        for t in opts:
+            if t.get("user_subject"):
+                t["verified"] = t.get("verified") or {"status": "no_captions"}
         return opts
     log(f"Checking each idea against its video's captions ({sum(1 for t in opts if t.get('source_videos'))} to check)...")
     for t in opts:
@@ -536,7 +593,8 @@ def verify_options(opts: list[dict], cfg: dict) -> list[dict]:
 
 
 def options(cfg: dict, count: int = 10, focus: str = "auto", topic: str | None = None) -> Path:
-    """Research everything, then show `count` rated Short ideas. Nothing is voiced or rendered (cost ~3-5 cents).
+    """Research everything, then show `count` rated Short ideas. Nothing is voiced or rendered. With original_only
+    (default) each idea's original video is scanned first (~1-2 cents per idea, ~20-35 cents for a full list).
     You choose:   python -m dub_agent pick 2 5"""
     from .. import llm
     stamp = dt.datetime.now().strftime("%Y%m%d_%H%M")
@@ -559,6 +617,7 @@ def options(cfg: dict, count: int = 10, focus: str = "auto", topic: str | None =
         sc = t.get("scorecard") or {}
         v = t.get("verified") or {}
         tag = (" [EVENT]" if t.get("event") else " [MOMENT]" if t.get("moment") else "") + (
+            f"  [SCANNED: {v.get('video', '')} @ {v['at']}]" if v.get("status") == "scanned" else
             f"  [FOUND IN VIDEO at {v['at']}]" if v.get("status") == "found" else
             f"  [FOOTAGE: {len(v.get('videos') or [])} matching video(s)]" if v.get("status") == "footage" else
             "  [NOT IN THE VIDEO - skip]" if v.get("status") == "not_found" else
@@ -570,7 +629,8 @@ def options(cfg: dict, count: int = 10, focus: str = "auto", topic: str | None =
         lines.append(f"{'':>17}{str(t.get('why_now', ''))[:110]}")
         if t.get("story"):
             lines.append(f"{'':>17}story: " + " -> ".join(str(b)[:40] for b in t["story"][:4]))
-    lines.append("\nScore = 7 scores out of 70 (50+ = strong). [FOUND IN VIDEO] = checked against the video. "
+    lines.append("\nScore = 7 scores out of 70 (50+ = strong). [SCANNED] = the original video was downloaded and the "
+                 "story was seen on screen; pick uses exactly those clips. "
                  "Make your two:   python -m dub_agent pick 1 3")
     txt = "\n".join(lines)
     (batch / "OPTIONS.txt").write_text(txt, encoding="utf-8")
@@ -600,7 +660,7 @@ def pick(cfg: dict, numbers: list[int], from_dir: str | None = None, engine: str
     for n_ in numbers:
         t = opts[n_ - 1]
         cr = str(t.get("creator") or "").lower().strip()
-        if t.get("source_videos") and not t.get("moment") and not (
+        if t.get("source_videos") and not t.get("moment") and not t.get("_footage") and not (
                 len(cr) > 3 and any(cr in str(v.get("channel", "")).lower() for v in t["source_videos"])):
             t.pop("source_videos", None)          # options before v15.1 tied news stories to random GTA 6 videos
             t.pop("verified", None)

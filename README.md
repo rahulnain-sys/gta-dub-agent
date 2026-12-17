@@ -401,6 +401,21 @@ Bigg Boss 1-2.7K, movies/OTT under 1.3K.
   the background is the frame that SHOWS the story (from the footage check), and the creator's face is the
   sharpest HD facecam frame, much bigger. Install rembg for a clean cut-out:  python -m pip install rembg onnxruntime
 
+### v16 - options come only from original videos, scanned BEFORE they are listed (17 Dec 2026)
+- Bug: uploads from the watch-list channels (GamerFleet, Techno Gamerz...) had no channel name, so a creator story
+  could never be tied to the creator's own video - it was treated as news, searched for random footage, and failed
+  at pick (GamerFleet Lilyville: "STALE"). The channel name is now read from the channel feed.
+- Every option must be built on ONE original upload: a creator's/channel's own video or stream, a most-replayed
+  moment, or a finished official broadcast. News-only stories (website guides, sales data, "players found...")
+  are rejected by the topic picker and never listed.
+- options now does exactly what pick used to do after you paid for it: finds the story's minutes in the original
+  video, downloads and scans them, and checks the story is ON SCREEN. Only passes are listed, shown as
+  `[SCANNED: channel: video @ mm:ss]`. Events also need the final standings read from the official broadcast.
+- pick reuses those scanned clips and never searches YouTube for other footage, so a listed idea can no longer
+  fail on "footage does not show the story" or "stale". Expect fewer than 10 ideas on a slow day - that is the point.
+- Cost moves from pick to options: ~1-2 cents per idea scanned (~20-35 cents for a full list). Turn off with
+  `news: original_only: false` in config.yaml (old behaviour).
+
 ### v15.1 - options only show ideas that passed a check (17 Dec 2026)
 - Bug: a news story (Beebom: register a tank in your garage) got a random GTA 6 stream as its "source video",
   because the topic name "GTA 6" matched every GTA 6 video. Only a CREATOR story (the creator's own channel, 2+ title

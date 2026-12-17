@@ -577,6 +577,7 @@ def _rss(cid: str) -> list[dict] | None:
     ns = {"a": "http://www.w3.org/2005/Atom", "yt": "http://www.youtube.com/xml/schemas/2015",
           "m": "http://search.yahoo.com/mrss/"}
     out = []
+    author = root.findtext("a:author/a:name", default="", namespaces=ns) or root.findtext("a:title", default="", namespaces=ns)
     for e in root.findall("a:entry", ns):
         vid = e.findtext("yt:videoId", default="", namespaces=ns)
         link = (e.find("a:link", ns).get("href") if e.find("a:link", ns) is not None else "") or ""
@@ -588,7 +589,7 @@ def _rss(cid: str) -> list[dict] | None:
         except ValueError:
             ts = None
         out.append({"id": vid, "title": e.findtext("a:title", default="", namespaces=ns),
-                    "is_short": "/shorts/" in link, "timestamp": ts,
+                    "is_short": "/shorts/" in link, "timestamp": ts, "channel": author,
                     "views": int(stats.get("views", 0)) if stats is not None else 0,
                     "thumbnail": thumb.get("url") if thumb is not None else ""})
     return out
