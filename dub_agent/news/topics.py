@@ -66,7 +66,10 @@ DEFAULT_WATCH = {
                "@IlloJuan",
                # biggest dedicated GTA channels: secrets, stunts, walkthroughs, patch breakdowns
                "@Nought", "@SpeirsTheAmazingHD", "@GTASeriesVideos", "@OneSpotGaming", "@DarkViperAU", "@TGG",
-               "@Shirrako", "@BenGun", "@Dimucc"],
+               "@Shirrako", "@BenGun", "@Dimucc",
+               # BGMI: official channels, creators, teams, watch-party streamers
+               "@BattlegroundsMobileIN", "@8bitGoldy", "@NeyooYT", "@RevenantEsports", "@TeamSoulOfficial",
+               "@OrangutanEsports", "@TeamXSparkOfficial"],
     "entertainment": ["@jiohotstarreality", "@colorstv", "@MTVIndiaa", "@SharkTankIndia"],
 }
 

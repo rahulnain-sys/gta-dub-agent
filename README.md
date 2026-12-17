@@ -401,6 +401,14 @@ Bigg Boss 1-2.7K, movies/OTT under 1.3K.
   the background is the frame that SHOWS the story (from the footage check), and the creator's face is the
   sharpest HD facecam frame, much bigger. Install rembg for a clean cut-out:  python -m pip install rembg onnxruntime
 
+### v16.3 - BGMI creators, teams and official channels (17 Dec 2026)
+- Watch list + event radar: 8bit Goldy, Neyoo, Revenant, Team SouL, Orangutan, Team XSpark, the BGMI official
+  channel (already in: KRAFTON India Esports, NODWIN, Scout, Mortal, Jonathan, Snax, 8bit Thug, Joker, Dynamo,
+  GodLike, S8UL...). Event radar now also checks 8bit Thug, Goldy, Joker, Neyoo, Dynamo and the teams for watch
+  parties / finals streams.
+- star_creators: Scout, Mortal, Jonathan, Snax, Goldy, Thug, Joker, Neyoo after the GTA stars, before the global ones.
+- New handles are best guesses; the run lists any it can't read ("could not be read") - send them over to fix.
+
 ### v16.2 - GTA VI's top creators worldwide on the watch list (17 Dec 2026)
 - Added (Streams Charts launch ranking + biggest GTA channels): IShowSpeed, Typical Gamer, Kai Cenat, Windah
   Basudara, LOUD Coringa, DjMaRiiO, IlloJuan, Nought, SpeirsTheAmazingHD, GTA Series Videos, OneSpot Gaming,

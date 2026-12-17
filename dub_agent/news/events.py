@@ -33,7 +33,11 @@ DEFAULT_EVENT_CHANNELS = {
     # Indian orgs + pro players who stream watch parties / scrims / finals
     "orgs": ["@S8ULGG", "@GodLikeEsportss", "@officialscoutop", "@JONATHANGAMINGYT", "@MortaLyt",
              "@TeamInsaneEsports", "@SnaxGaming", "@Goblin_Official", "@ClutchGodYT", "@SpowerYT",
-             "@ReckoningEsports", "@TeamTamilas", "@K9Esports"],
+             "@ReckoningEsports", "@TeamTamilas", "@K9Esports",
+             # added 17 Dec 2026 (BGMI creators, teams, watch-party streamers) - not yet checked on YouTube; the
+             # hype scan reports any handle it can't read
+             "@8bitthug", "@8bitGoldy", "@Jokerkihavelii", "@NeyooYT", "@RevenantEsports", "@TeamSoulOfficial",
+             "@OrangutanEsports", "@TeamXSparkOfficial", "@DynamoGaming"],
 }
 
 # words that make a stream an EVENT (not a casual stream)
