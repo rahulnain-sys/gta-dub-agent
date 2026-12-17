@@ -74,6 +74,21 @@ DEFAULT_WATCH = {
 }
 
 
+GTA_RE = re.compile(r"\bgta\b|gta ?(6|vi|v|5)\b|grand theft|vice city|leonida|los santos", re.I)
+GAME_RE = re.compile(GTA_RE.pattern + r"|minecraft|fortnite|bgmi|pubg|free ?fire|valorant|call of duty|\bcod\b|"
+                     r"warzone|roblox|fifa|ea fc|elden ring|red dead|rdr ?2|gameplay|walkthrough|speedrun|"
+                     r"part \d+|ending|boss|mission|\bmods?\b|cheats?\b|glitch", re.I)
+
+
+def is_gta_title(t: str) -> bool:
+    return bool(GTA_RE.search(t or ""))
+
+
+def is_game_title(t: str) -> bool:
+    """An upload / stream of a GAME (not an IRL vlog, just-chatting, reaction or travel stream)."""
+    return bool(GAME_RE.search(t or ""))
+
+
 def _ts(text: str | None) -> float | None:
     if not text:
         return None
@@ -235,9 +250,12 @@ def scan_hype(cfg: dict, focus: str = "auto") -> list[dict]:
              + ", ".join(sorted(missing)[:15]))
     items.sort(key=lambda x: -x["hype"])
     stars = {s.lower() for s in cfg.get("news", {}).get("star_creators") or []}
+    game_only = {s.lower() for s in cfg.get("news", {}).get("game_only_stars") or []}
     keep, per = [], {}
     for x in items:                            # each star creator's 2 newest long uploads survive the top-30 cut
         h = str(x.get("handle", "")).lower()
+        if h in game_only and not is_game_title(x.get("title", "")):
+            continue                           # IShowSpeed / Kai Cenat IRL stream: not a star upload
         if h in stars and not x.get("is_short") and per.get(h, 0) < 2:
             per[h] = per.get(h, 0) + 1
             x["star"] = True
@@ -479,7 +497,9 @@ def pick_topics(headlines: list[dict], cfg: dict, n_shorts: int, n_long: int, fo
   Build the idea from WHAT IS ON SCREEN (an M moment's description / what they say), not from the video's title:
   "GamerFleet Hit Day 100. Then Came the Elections" was thrown away because the clips show walking and fighting,
   not an election. Prefer M moments of the big Indian creators (Techno Gamerz, GamerFleet, Ajjubhai/Total Gaming,
-  Mythpat, Live Insaan, Casetoo...) - that is where every 100K+ benchmark Short came from."""
+  Mythpat, Live Insaan, Casetoo...) - that is where every 100K+ benchmark Short came from.
+  PRIORITY: GTA 6 moments first (Indian creators, then IShowSpeed / Kai Cenat / Typical Gamer PLAYING a game -
+  never their IRL streams), then BGMI (creator streams, watch parties, tournament drama), then the rest."""
                  if cfg.get("news", {}).get("original_only", True) and not manual_topic else "")
     prompt = f"""
 Today is {time.strftime('%A %d %B %Y')}.

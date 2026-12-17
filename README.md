@@ -401,6 +401,14 @@ Bigg Boss 1-2.7K, movies/OTT under 1.3K.
   the background is the frame that SHOWS the story (from the footage check), and the creator's face is the
   sharpest HD facecam frame, much bigger. Install rembg for a clean cut-out:  python -m pip install rembg onnxruntime
 
+### v16.4 - GTA 6 first, then BGMI; global stars only when they play a game (17 Dec 2026)
+- Moment miner order: every star's GTA 6 upload first, then BGMI and the rest; inside each group the
+  star_creators order (Indian GTA stars, Shreeman Legend, IShowSpeed / Kai Cenat / Typical Gamer, then the BGMI
+  creators). One upload per creator.
+- IShowSpeed, Kai Cenat and Typical Gamer count only when the title names a game (GTA, Minecraft, Fortnite,
+  gameplay, mission, ending...) - an IRL / just-chatting live is skipped. Config: news: game_only_stars.
+- Topic picker is told the same priority.
+
 ### v16.3 - BGMI creators, teams and official channels (17 Dec 2026)
 - Watch list + event radar: 8bit Goldy, Neyoo, Revenant, Team SouL, Orangutan, Team XSpark, the BGMI official
   channel (already in: KRAFTON India Esports, NODWIN, Scout, Mortal, Jonathan, Snax, 8bit Thug, Joker, Dynamo,

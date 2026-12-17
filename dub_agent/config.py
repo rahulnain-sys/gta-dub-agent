@@ -143,11 +143,13 @@ DEFAULTS: dict = {
         "star_creators": ["@TechnoGamerzOfficial", "@GamerFleet", "@TotalGaming093", "@Mythpat", "@liveinsaan",
                           "@thecasetoopapa", "@triggeredinsaan", "@CarryisLive", "@BeastBoyShub", "@FukraInsaan",
                           "@shreemanlegendliveofficial",
+                          # global GTA VI top 3 (Streams Charts) - only an upload/stream of a GAME counts (below)
+                          "@IShowSpeed", "@KaiCenat", "@TypicalGamer",
                           # BGMI creators: their streams / watch parties are where esports drama happens on camera
                           "@officialscoutop", "@MortaLyt", "@JONATHANGAMINGYT", "@SnaxGaming", "@8bitGoldy",
-                          "@8bitthug", "@Jokerkihavelii", "@NeyooYT",
-                          # global GTA VI top 3 (Streams Charts): mined only after the Indian stars above
-                          "@IShowSpeed", "@KaiCenat", "@TypicalGamer"],
+                          "@8bitthug", "@Jokerkihavelii", "@NeyooYT"],
+        # these stars count only when the upload's title names a game (an IRL / "just chatting" live is skipped)
+        "game_only_stars": ["@IShowSpeed", "@KaiCenat", "@TypicalGamer"],
         # order = priority: the moment miner takes star uploads in this order, newest upload of each
         "caption_upper": True,
         "short_caption_size": 100,

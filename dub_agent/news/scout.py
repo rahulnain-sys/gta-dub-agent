@@ -351,9 +351,12 @@ def mine_moments(cfg: dict, hype: list[dict], work: Path) -> list[dict]:
     # star creators first (newest upload of each), like the benchmark: its 100K+ Shorts are all one specific moment
     # from Techno Gamerz / GamerFleet / Ajjubhai / Mythpat... - an official brand channel's patch show is not that
     stars, seen_c = [], set()
+    from .topics import is_gta_title
     rank = {s.lower(): i for i, s in enumerate(n.get("star_creators") or [])}
+    # GTA 6 first (any star), then the rest (BGMI...) - each group in star_creators order, newest first
     for x in sorted((x for x in pool if x.get("star")),
-                    key=lambda x: (rank.get(str(x.get("handle", "")).lower(), 99), float(x.get("hours") or 99))):
+                    key=lambda x: (not is_gta_title(x.get("title", "")),
+                                   rank.get(str(x.get("handle", "")).lower(), 99), float(x.get("hours") or 99))):
         if x.get("handle") not in seen_c:
             seen_c.add(x.get("handle"))
             stars.append(x)
