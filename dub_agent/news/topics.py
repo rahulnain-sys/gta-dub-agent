@@ -296,11 +296,25 @@ Benchmark channel (same format, 5.6K subs) - its last 30 Shorts:
    27K "Live Insaan Wanted 6-Star Police in GTA 6. He Got This Far 🎮"
    22K "Kai Cenat Robbed All 8 Big Banks in GTA 6 in One Run. Then He Counted the Cash 🎮"
   Its weakest: 3.8K-9K = game trivia with no creator (album charts, radio ads, award nominations).
+UPDATE 17 Dec 2026 (views after 1-2 weeks):
+  Benchmark: 186K "Techno Gamerz Stole a Car in GTA 6, Then Registered It in His Name" | 165K "GamerFleet Played GTA 6
+  for 66 Hours" | 102K "Techno Gamerz Went for Breakfast in GTA 6. It Was a Robbery" | 38K "GTA 6's New Patch Killed
+  These Glitches. One Money Glitch Still Works" | 36K "Live Insaan Wanted 6-Star Police" | 33K "Casetoo Used GTA 6
+  Cheats to Blow Up a Line of Fire Trucks" | 27K "A GTA 6 Player Rode Outside a Plane to Reach Los Santos" | 25-27K
+  GTA 6 secrets (portal to old Vice City, creepiest room code, secret labs under the sea).
+  OURS: 17.6K "Techno Gamerz Explored Vice City in GTA 6, Episode 11" (creator + GTA 6 works even for us) | 3.2K
+  "Techno Gamerz Bought His First House" | esports RESULTS (Revenant/GodLike/Soul standings, BGMI finals points):
+  0.8-1.5K every time | Bigg Boss / Scout 1.1-2.7K | movies/OTT/trailers 40-1.2K.
+  => ~9 of 10 Shorts should be lanes 1-3 below. Esports results and entertainment only when truly huge.
 OUR channel so far (27 subs): best 2.7-2.8K = Indian creator moments (Scout in Bigg Boss, Techno Gamerz in GTA 6,
   Sheru bhai, PMGC watch party). WORST 85-570 = Hollywood/OTT trailers (Soldier Boy 336, Simpsons 570),
   foreign streamers with no action (Ninja quit 85, Kai Cenat review 218), patch notes (BGMI 4.7 148), "X views in
   Y hours" trailer stats.
 
+FORMAT SCORE by lane (use it for "format" in the scorecard - it is what the data says):
+  creator moment in GTA 6/the game of the moment 9-10 | game secret / glitch / cheat 8 | viral player stunt clip 7 |
+  biggest game news with a twist 6 | esports result / standings 3 (only a dramatic Indian-team moment scores 6) |
+  reality show / movies / OTT 2.
 THE WINNING FORMATS (use these, in this order):
   1) CREATOR MOMENT - an Indian creator did something specific/funny/crazy in a game:
      "<Creator> <did specific thing> in <Game>. <Twist sentence>"  - footage = his own stream/video at that moment.
@@ -348,17 +362,13 @@ Score every candidate 0-10 on each:
   STORY  - is there an actual event with a payoff (decision, result, reveal, conflict)? "a video has many views" = 0
 Only pick a topic if TOTAL (format..clear, 7 scores) >= 50, FORMAT, FRESH, VISUAL and NOVEL are all >= 5, and
 STORY >= 6. A MOMENT (M) from an Indian creator's video is usually the strongest pick - prefer them.
-NOT A STORY (reject): a creator simply playing / exploring / streaming / starting "Episode N" of a series, "X tried
-Y", "X went live", a routine upload. A creator's video is a story only when something SPECIFIC happened in it:
-a record, a fail, a rage moment, a secret found, a fight, a win/loss with a number, a reveal. Title test: if the
-title could describe yesterday's episode too ("Techno Gamerz Explored Vice City, Episode 11"), it is not news.
+A BIG creator's new GTA 6 episode IS worth a Short (ours got 17.6K) - but tell ONE specific thing that happens in it
+(a theft, a fail, a reveal, a record), not "he explored". "X went live" / "X tried Y" with nothing specific: reject.
 LIVE EVENTS (E): only a FINISHED day/stage is a story - the result of a day that is still being played is not
 (mid-day tables change every match). Name the event exactly as the organiser does in its broadcast title (e.g.
-"Google Play Arena BGMI Pro Grand Finals", not "BGMI finals"). When a major esports event was played in the last 24 h (PMGC, PGC, BGIS, BMPS, EWC,
-VCT, FFWS...), at least ONE candidate MUST be about it - the day's result, the Indian team's run, the clutch / chicken
-dinner that decided the day, the trophy lift, prize money or MVP - built on facts from the digest and the event's
-most-replayed moment (M) when there is one. FRESH = 10 for these. Never skip a live major event because it is
-"not a creator moment": for an Indian audience it IS the news of the day.
+"Google Play Arena BGMI Pro Grand Finals", not "BGMI finals"). Our standings/result Shorts got 0.8-1.5K views, so
+an event candidate only when it has a dramatic moment (an Indian team's comeback, a famous player's clutch, the trophy
+lift) - never a points table. At most ONE event candidate per list.
 Prefer one strong story over two weak ones.
 Use OUR CHANNEL results: do more of what WORKED, avoid what FLOPPED. Learn title style from the benchmark.
 TITLE CHECK before you output: English, creator name first, specific action, short twist sentence, 45-90 characters,
@@ -548,8 +558,6 @@ TODAY'S HEADLINES:
         return bool(re.search(r"\b(episode|ep\.?)\s*\d+", tt, re.I)) and bool(routine.search(tt)) and not t.get("event")
 
     def passes(t):
-        if _routine(t):
-            return False
         sc = t.get("scorecard") or {}
         try:
             return (total(t) >= 50 and all(float(sc.get(k, 5)) >= 5 for k in ("format", "fresh", "visual", "novel"))
@@ -566,10 +574,8 @@ TODAY'S HEADLINES:
     shorts = [t for t in shorts if not t.get("event_live_only")]
     strong = [t for t in strong if not t.get("event_live_only")]
     shorts.sort(key=lambda t: (t not in strong, -total(t)))
-    ev_c = [t for t in shorts if t.get("event")]
-    if events and ev_c and n_shorts and ev_c[0] not in shorts[:n_shorts]:
-        shorts.remove(ev_c[0])                  # a live/just-played major event always gets one of today's slots
-        shorts.insert(max(0, n_shorts - 1), ev_c[0])
+    # (v13 forced an esports slot into every run; our esports-result Shorts got 0.8-1.5K views vs 3-17K for creator
+    # stories, so events now compete on score like everything else)
     for r in (data.get("rejected") or [])[:6]:
         log(f"   rejected: {str(r.get('title', ''))[:60]} - {str(r.get('reason', ''))[:70]}")
     for t in shorts:

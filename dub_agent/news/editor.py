@@ -1086,6 +1086,45 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
     return out
 
 
+def _best_face(footage, cfg, tmp, CV):
+    """The creator's sharpest facecam frame, from HD (not the 360p preview: a 100-px face looks cheap next to the
+    benchmark's covers), cut out with rembg when installed. Tries up to 8 moments and keeps the sharpest."""
+    from PIL import Image
+    best = None
+    for vi, it in enumerate(footage):
+        cams = sorted([sc for sc in (it.get("scenes") or []) if sc.get("facecam") and not sc.get("junk")],
+                      key=lambda x: -float(x.get("score") or 0))[:3]
+        for sc in cams:
+            a, b = float(sc["start"]), float(sc["end"])
+            try:
+                F.ensure_hd(it, [(a, min(b, a + 6))], cfg, Path(cfg["work_dir"]))
+            except Exception:  # noqa: BLE001
+                pass
+            for k, t in enumerate((a + 0.6, a + (b - a) * 0.5, max(a, b - 0.8))):
+                loc = F.locate(it, t, allow_proxy=False) or F.locate(it, t, allow_proxy=True)
+                if not loc:
+                    continue
+                f = tmp / f"cam_{vi}_{int(a)}_{k}.png"
+                try:
+                    _grab(loc[0], loc[1], f)
+                    img = np.asarray(Image.open(f).convert("L"), dtype=np.float32)
+                    x, y, w, h = (float(v) for v in sc["facecam"])
+                    H_, W_ = img.shape[:2]
+                    crop = img[int(y * H_):int((y + h) * H_), int(x * W_):int((x + w) * W_)]
+                    if crop.shape[0] < 20 or crop.shape[1] < 20:
+                        continue
+                    lap = 4 * crop[1:-1, 1:-1] - crop[:-2, 1:-1] - crop[2:, 1:-1] - crop[1:-1, :-2] - crop[1:-1, 2:]
+                    sharp = float(lap.var())
+                    q = sharp * (1.0 + crop.shape[0] / 400.0) * (1.5 if loc[2] else 1.0)
+                    if best is None or q > best[0]:
+                        best = (q, f, sc["facecam"])
+                except Exception:  # noqa: BLE001
+                    continue
+    if not best:
+        return None
+    return CV.face_cutout(best[1], best[2], tmp / "cover_face.png")
+
+
 def _cover_secs(n: dict, total: float) -> float:
     return min(float(n.get("cover_image_seconds", 0.7)), max(0.4, total / 6))
 
@@ -1108,9 +1147,13 @@ def _short_thumbnail(vdir, video, script, shots, footage, refs, tmp, pc, cfg, lo
     bg = tmp / "thumb_bg.png"
     made = False
     cand = []
-    ref = refs.get(str(script.get("cover_scene")))
-    if ref and not ref[1].get("junk"):
-        cand.append(ref)
+    # the frame that SHOWS the story (the stolen car, the diner robbery) - what the benchmark's covers are built on
+    facts_p = vdir / "facts.json"
+    keys = (read_json(facts_p).get("footage_check") or {}).get("key_refs") if facts_p.exists() else None
+    for r_ in [script.get("cover_scene")] + list(keys or []):
+        ref = refs.get(str(r_))
+        if ref and not ref[1].get("junk") and not ref[1].get("facecam") and ref not in cand:
+            cand.append(ref)
     cand += [(sh["vi"], sh["scene"]) for sh in shots if sh.get("file") and sh.get("first") and sh.get("vi") is not None][:3]
     for vi, sc in cand:
         try:
@@ -1148,21 +1191,7 @@ def _short_thumbnail(vdir, video, script, shots, footage, refs, tmp, pc, cfg, lo
     # 2) the creator's face, when the story is about them and a facecam was detected
     face = None
     if script.get("cover_face", True) and n.get("cover_face", True):
-        for vi, it in enumerate(footage):
-            cams = [sc for sc in (it.get("scenes") or []) if sc.get("facecam") and not sc.get("junk")]
-            if not cams:
-                continue
-            sc = max(cams, key=lambda x: float(x.get("score") or 0))
-            loc = F.locate(it, float(sc["start"]) + 0.5, allow_proxy=True)
-            if not loc:
-                continue
-            try:
-                raw = _grab(loc[0], loc[1], tmp / "cover_cam.png")
-                face = CV.face_cutout(raw, sc["facecam"], tmp / "cover_face.png")
-            except Exception:  # noqa: BLE001
-                face = None
-            if face:
-                break
+        face = _best_face(footage, cfg, tmp, CV)
     try:
         out = CV.compose(scene, subject, hook, vdir / "thumbnail.jpg", face, logo,
                          accent=_rgb(str(n.get("accent", "#FFE600"))))

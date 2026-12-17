@@ -495,15 +495,21 @@ def verify_options(opts: list[dict], cfg: dict) -> list[dict]:
     return opts
 
 
-def options(cfg: dict, count: int = 10, focus: str = "auto", topic: str | None = None) -> Path:
+def options(cfg: dict, count: int = 5, focus: str = "auto", topic: str | None = None) -> Path:
     """Research everything, then show `count` rated Short ideas. Nothing is voiced or rendered (cost ~3-5 cents).
     You choose:   python -m dub_agent pick 2 5"""
     from .. import llm
     stamp = dt.datetime.now().strftime("%Y%m%d_%H%M")
     batch = ensure_dir(Path(cfg["output_dir"]) / f"{stamp}_options")
     log(f"Brain: {'Claude (Anthropic API)' if llm.provider(cfg) == 'anthropic' else 'Gemini'} - finding {count} options")
-    plan, headlines = _research_and_pick(cfg, batch, max(1, count - 2), 0, focus, topic)
-    opts = verify_options(plan["shorts"][:count], cfg)
+    plan, headlines = _research_and_pick(cfg, batch, count, 0, focus, topic)    # ~count+2 candidates
+    checked = verify_options(plan["shorts"][:count + 3], cfg)
+    good = [t for t in checked if (t.get("verified") or {}).get("status") not in ("not_found", "blocked")]
+    bad = [t for t in checked if t not in good]
+    if bad:
+        log(f"   {len(bad)} idea(s) dropped after checking their video: "
+            + "; ".join(f"{t.get('title', '')[:50]} ({(t.get('verified') or {}).get('status')})" for t in bad))
+    opts = (good + bad)[:count]
     write_json(batch / OPTIONS_FILE, {"made": stamp, "focus": focus, "options": opts, "headlines": headlines})
     write_json(Path(cfg["work_dir"]) / "memory" / "last_options.json", {"dir": str(batch)})
     lines = [f"\n{'#':>2}  {'SCORE':>5}  {'FMT':<4} {'FRESH':>5} {'STORY':>5} {'INDIA':>5} {'VIS':>3}  TITLE / why now"]
@@ -521,7 +527,8 @@ def options(cfg: dict, count: int = 10, focus: str = "auto", topic: str | None =
         lines.append(f"{'':>17}{str(t.get('why_now', ''))[:110]}")
         if t.get("story"):
             lines.append(f"{'':>17}story: " + " -> ".join(str(b)[:40] for b in t["story"][:4]))
-    lines.append("\nScore = 7 scores out of 70 (50+ = strong). Make your two:   python -m dub_agent pick 1 3")
+    lines.append("\nScore = 7 scores out of 70 (50+ = strong). [FOUND IN VIDEO] = checked against the video. "
+                 "Make your two:   python -m dub_agent pick 1 3")
     txt = "\n".join(lines)
     (batch / "OPTIONS.txt").write_text(txt, encoding="utf-8")
     print(txt)

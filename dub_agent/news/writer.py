@@ -149,9 +149,12 @@ WRITING RULES:
 
 COVER / THUMBNAIL (built like the benchmark: a dramatic scene + the subject in giant white letters + a yellow
 hook banner + the creator's face when a creator is the story):
-- "cover_subject": 1-3 words, the game / event / creator people recognise: "GTA 6", "PMGC 2026", "SCOUT", "BGMI".
-- "cover_hook": 2-4 words in the yellow banner = the stake or the shock, NOT a view count: "8 OUT OF 9",
-  "RED HULK?!", "THE BIG ONE", "INDIA NO. 1?", "8 BANKS ROBBED", "REAL OR MOD?". English or simple Hinglish.
+- "cover_subject": 1-3 words in giant letters: the GAME when the story happens in a game ("GTA 6", "BGMI") - the
+  creator's FACE goes on the cover, so his name doesn't need to; otherwise the event/creator ("PMGC 2026").
+- "cover_hook": 1-3 words in the yellow banner that make people NEED to know - a curiosity question or equation,
+  never a summary. The benchmark's best covers (100K+ views): "STOLEN = MINE?", "BREAKFAST?", "6 STAR?",
+  "66 HOURS / THE END", "MONEY GLITCH STILL WORKS", "8 OUT OF 9", "RED HULK?!". Bad (ours, ~1K views): "VICE CITY
+  EXPLORED", "TWO CO-OWNERS!", "15TH OF 16" (a summary or a table rank). Max 18 characters.
 - "cover_scene_prompt": ONE vivid English sentence describing a single cinematic picture of the story for an image
   generator, e.g. "a golden trophy standing on a wet neon Vice City street at sunset, with an old 1998 game
   cartridge circled in red at its base" / "a polar bear and a tiger walking through a luxury jewellery store, the
@@ -552,8 +555,10 @@ TITLE formula that wins on this niche (benchmark: 842K "Ajjubhai Made GTA 6 Spea
 Car in GTA 6, Then Registered It in His Name 🎮", 84K "Techno Gamerz Went for Breakfast in GTA 6. It Was a Robbery 🎮"):
 English, the Indian creator's NAME FIRST, a specific concrete action in past tense, then a short twist sentence,
 45-90 characters, ends with 🎮 (🎬 for entertainment). No Hinglish, no vague "shocking".
-COVER: a big SUBJECT (1-3 words: the game/event/creator) + a yellow HOOK banner (2-4 words: the stake, e.g. "8 OUT OF
-9", "RED HULK?!", "8 BANKS ROBBED"); cover_text = the same as one line with key words in *stars*. HOOK: max 8 spoken Hinglish words that make you NEED the next sentence.
+COVER: a big SUBJECT (the game, e.g. "GTA 6" - the creator's face is on the cover) + a yellow HOOK banner of 1-3
+words that is a curiosity question/equation, not a summary ("STOLEN = MINE?", "BREAKFAST?", "6 STAR?", "8 OUT OF 9");
+a summary hook ("VICE CITY EXPLORED", "15TH OF 16") scores 4 at most; cover_text = the same as one line with key
+words in *stars*. HOOK: max 8 spoken Hinglish words that make you NEED the next sentence.
 A title, cover or hook built on a VIEW COUNT ("14 Million Views in 12 Hours", "72 Lakh Views") scores 3 at most:
 rewrite it around the event itself, using only the facts given. Nothing beyond the facts.
 If any score is below 8, rewrite that part (keep facts identical). A hook rewrite must come with "hook_speak": the

@@ -387,3 +387,16 @@ YouTube marks many GTA 6 streams 18+. Without fresh cookies from an adult, signe
    C:\clip-agent\gta-dub-agent\cookies.txt  (do not open/paste it anywhere else)
 4. Close the private window right away (otherwise YouTube rotates the cookies and they stop working).
 5. In .env:  DUB_COOKIES_FILE=C:\clip-agent\gta-dub-agent\cookies.txt
+
+### v15 - what the numbers say (17 Dec 2026)
+Benchmark Shorts (1-2 weeks old): creator moments in GTA 6 102-186K, GTA 6 secrets/glitches/cheats 25-38K, viral
+player stunts ~27K. Ours: Techno Episode 11 17.6K, Techno's house 3.2K, every esports standings Short 0.8-1.5K,
+Bigg Boss 1-2.7K, movies/OTT under 1.3K.
+- Topic picker scores "format" by lane from that data; no forced esports slot any more; at most one event idea,
+  only with a dramatic moment, never a points table.
+- Trend scout searches the lanes that get views: GTA 6 hindi/gameplay/live, secrets, easter eggs, glitches,
+  cheat codes, funny moments, stunts, big Indian creators.
+- `options` shows the 5 best CHECKED ideas (asks for 7-8, checks each against its video, drops the failures).
+- Covers like the benchmark: "GTA 6" big + a 1-3 word curiosity hook ("STOLEN = MINE?", "BREAKFAST?", "6 STAR?"),
+  the background is the frame that SHOWS the story (from the footage check), and the creator's face is the
+  sharpest HD facecam frame, much bigger. Install rembg for a clean cut-out:  python -m pip install rembg onnxruntime

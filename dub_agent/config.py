@@ -97,6 +97,7 @@ DEFAULTS: dict = {
                 "question_roman": "Aapki kya raay hai?", "question_speak": "आपकी क्या राय है?"},
         "fixed_signoff": True,        # every video ends with the cta line above (the writer's own nudge is removed)
         "max_story_age_days": 7,
+        "options_count": 5,           # python -m dub_agent options -> this many checked ideas
         "verify_options": True,       # options: find each creator story in its video's captions (~0.2 cents each)
         "footage_check": True,        # Haiku checks the footage SHOWS the story before the Opus script (~0.2 cents)
         "footage_reuse_days": 10,     # never reuse a video our Shorts used in the last N days      # a Short about something older than this is stopped BEFORE the script is paid for

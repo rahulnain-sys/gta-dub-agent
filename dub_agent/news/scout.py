@@ -26,9 +26,11 @@ PERF = MEM / "performance.json"
 
 # broad discovery searches; the scout also adds the hottest names from today's news/digest
 DISCOVERY = {
-    "gaming": ["BGMI tournament", "BGMI live", "PUBG Mobile esports", "Free Fire India", "Valorant India",
-               "esports India", "Indian gamer live", "GTA 6", "new game trailer", "streamer funny moments india",
-               "gaming vlog india"],
+    # the lanes that get views (Dec 2026 data): Indian creators in GTA 6, GTA 6 secrets/glitches/cheats, viral clips
+    "gaming": ["GTA 6 hindi", "GTA 6 gameplay hindi", "GTA 6 live hindi", "GTA 6 secret", "GTA 6 easter egg",
+               "GTA 6 glitch", "GTA 6 cheat code", "GTA 6 funny moments", "GTA 6 crazy stunt", "GTA 6 money glitch",
+               "techno gamerz gta 6", "live insaan gta 6", "BGMI live", "Indian gamer live",
+               "streamer funny moments india"],
     "entertainment": ["Bigg Boss", "Roadies", "Splitsvilla", "Shark Tank India", "Khatron Ke Khiladi",
                       "Bollywood trailer", "box office collection", "celebrity viral video india"],
 }

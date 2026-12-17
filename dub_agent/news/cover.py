@@ -203,7 +203,7 @@ def compose(bg: Path, subject: str, hook: str, out: Path, face: tuple[Path, bool
     from PIL import Image, ImageDraw, ImageFilter
     img = grade(_fit(Image.open(bg).convert("RGB"), W, H)).convert("RGBA")
     has_face = bool(face)
-    cy = 820 if has_face else 700                          # centre of the headline block
+    cy = 720 if has_face else 700                          # centre of the headline block
     # soft dark halo behind the headline so it reads on any picture
     halo = Image.new("L", (W, H), 0)
     ImageDraw.Draw(halo).ellipse((-200, cy - 380, W + 200, cy + 360), fill=120)
@@ -219,18 +219,21 @@ def compose(bg: Path, subject: str, hook: str, out: Path, face: tuple[Path, bool
         fp, cut = face
         try:
             fi = Image.open(fp).convert("RGBA")
-            if cut:
+            from PIL import ImageFilter as _F
+            if cut:                                   # the benchmark's look: a BIG face, bottom half, cut out
                 fi = fi.crop(fi.getbbox() or (0, 0, fi.width, fi.height))
-                th = 820
+                th = 1000
                 fi = fi.resize((int(fi.width * th / fi.height), th), Image.LANCZOS)
-                if fi.width > 1000:
-                    fi = fi.resize((1000, int(fi.height * 1000 / fi.width)), Image.LANCZOS)
-                img.alpha_composite(fi, ((W - fi.width) // 2, H - fi.height - 60))
+                if fi.width > 1080:
+                    fi = fi.resize((1080, int(fi.height * 1080 / fi.width)), Image.LANCZOS)
+                fi = fi.filter(_F.UnsharpMask(radius=2, percent=90, threshold=2))
+                img.alpha_composite(fi, ((W - fi.width) // 2, H - fi.height))
             else:
-                bw = 760
+                bw = 900
                 fi = fi.resize((bw, int(fi.height * bw / fi.width)), Image.LANCZOS)
-                if fi.height > 640:
-                    fi = fi.crop((0, 0, bw, 640))
+                fi = fi.filter(_F.UnsharpMask(radius=2, percent=90, threshold=2))
+                if fi.height > 760:
+                    fi = fi.crop((0, 0, bw, 760))
                 frame = Image.new("RGBA", (fi.width + 24, fi.height + 24), (*accent, 255))
                 frame.alpha_composite(fi, (12, 12))
                 frame = frame.rotate(-2.5, expand=True, resample=Image.BICUBIC)
