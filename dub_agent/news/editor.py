@@ -792,6 +792,10 @@ def _ass_long(script, beats, timeline, total, pc, cfg, vdir, credit) -> tuple[Pa
 
 
 # ------------------------------------------------------------------------------------------------ main
+def n_allow_raw(cfg: dict) -> bool:
+    return bool(cfg.get("news", {}).get("allow_raw_audio", False))
+
+
 def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
     vdir = Path(vdir)
     meta = read_json(vdir / "meta.json")
@@ -806,6 +810,11 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
     for old in tmp.glob("shot_*.mp4"):
         old.unlink(missing_ok=True)
     beats = script["beats"]
+    if not n_allow_raw(cfg):
+        # never the creator's own voice in our Short (18 Dec: a 2-3 s reaction clip played mid-Short) - a raw beat
+        # without narration is dropped, one with narration is voiced like every other beat
+        beats = [dict(b, raw=False, raw_seconds=0) for b in beats if not (b.get("raw") and not str(b.get("narration") or "").strip())]
+        script["beats"] = beats
     if not beats:
         raise RuntimeError("script has no beats")
     for k, b in enumerate(beats):                    # scripts written before roles existed
