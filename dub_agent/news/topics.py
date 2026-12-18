@@ -204,7 +204,7 @@ def gather_headlines(cfg: dict) -> list[dict]:
 
 # ------------------------------------------------------------------ hype scan (free)
 
-def scan_hype(cfg: dict, focus: str = "auto") -> list[dict]:
+def scan_hype(cfg: dict, focus: str = "auto", keep_all: bool = False) -> list[dict]:
     """Newest uploads + streams of the watch channels, ranked by views per hour (what is blowing up right now)."""
     from ..discover import _channel_id, _rss
     w = cfg.get("news", {}).get("watch_channels") or DEFAULT_WATCH
@@ -262,6 +262,8 @@ def scan_hype(cfg: dict, focus: str = "auto") -> list[dict]:
             keep.append(x)
     log(f"   {len(items)} recent uploads; hottest: " + "; ".join(f"{x['title'][:40]} ({x['views'] // 1000}K in {x['hours']:.0f}h)"
                                                           for x in items[:3]))
+    if keep_all:
+        return items
     top = items[:30]
     return top + [x for x in keep if x not in top]
 

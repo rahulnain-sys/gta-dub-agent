@@ -401,6 +401,20 @@ Bigg Boss 1-2.7K, movies/OTT under 1.3K.
   the background is the frame that SHOWS the story (from the footage check), and the creator's face is the
   sharpest HD facecam frame, much bigger. Install rembg for a clean cut-out:  python -m pip install rembg onnxruntime
 
+### v17 - `gta`: footage first, the simple way (18 Dec 2026)
+```
+python -m dub_agent gta          # newest GTA 6 videos -> their best moments -> Short ideas (~1 cent per video)
+python -m dub_agent pick 1 3     # make them (same pick as before)
+```
+- Takes the newest GTA 6 uploads/streams (last 72 h, title names GTA) of the watch list - star creators first, one
+  video per channel, never a video a Short used in the last 10 days. IRL / BGMI / non-GTA videos are skipped.
+- Downloads only its best 40-60 s spots (YouTube's most-replayed graph; for a fresh video, the most exciting
+  minutes found in its captions), watches them, and THEN writes the idea from what is on screen. A clip with no
+  story (menus, driving around) is skipped. So the footage check can't fail at pick - the idea IS the footage.
+- No news feeds, Google News, Reddit, event radar, trend scout, research digest or topic-picker call (that one
+  alone was ~17 cents). No web research at pick either: the facts are the clips + what the creator says.
+- Settings: news: gta_videos (8), gta_max_hours (72). `options` still exists for news / BGMI / events.
+
 ### v16.4 - GTA 6 first, then BGMI; global stars only when they play a game (17 Dec 2026)
 - Moment miner order: every star's GTA 6 upload first, then BGMI and the rest; inside each group the
   star_creators order (Indian GTA stars, Shreeman Legend, IShowSpeed / Kai Cenat / Typical Gamer, then the BGMI

@@ -698,6 +698,8 @@ def pick(cfg: dict, numbers: list[int], from_dir: str | None = None, engine: str
         fl = d_ / "FAILED.txt"
         if fl.exists() and "STALE" in fl.read_text(encoding="utf-8", errors="ignore"):
             (d_ / "facts.json").unlink(missing_ok=True)          # research again, now with the creator's upload as proof
+        if t.get("_facts") and not (d_ / "facts.json").exists():
+            write_json(ensure_dir(d_) / "facts.json", t["_facts"])   # footage-first: the facts ARE the clips
         log(f"   making option {n_}: {t.get('title')}")
         try:
             _attempt("short", t, src / f"short_{n_:02d}", cfg, data.get("headlines") or [], 10, engine, None, results)

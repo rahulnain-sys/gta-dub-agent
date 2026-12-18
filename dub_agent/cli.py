@@ -65,6 +65,11 @@ def cmd_options(a, cfg):
     options(cfg, count=max(3, a.count or int(cfg["news"].get("options_count", 10))), focus=a.focus or n.get("focus", "auto"), topic=topic)
 
 
+def cmd_gta(a, cfg):
+    from .news.gta import gta_options
+    gta_options(cfg, videos=max(1, a.videos or int(cfg["news"].get("gta_videos", 8))))
+
+
 def cmd_pick(a, cfg):
     from .news.make import pick
     pick(cfg, [int(x) for x in a.numbers], a.from_dir, a.engine)
@@ -443,6 +448,11 @@ def main(argv=None):
     rv = sub.add_parser("review", help="Opus watches a finished video and rates it: UPLOAD / FIX FIRST / SKIP")
     rv.add_argument("short_dir")
     rv.set_defaults(func=cmd_review)
+
+    gt = sub.add_parser("gta", help="FOOTAGE FIRST: newest GTA 6 videos of the watch list -> their best moments -> "
+                                    "Short ideas written from what is on screen (then: pick N)")
+    gt.add_argument("--videos", type=int, help="how many GTA 6 videos to watch (default 8, ~1 cent each)")
+    gt.set_defaults(func=cmd_gta)
 
     op = sub.add_parser("options", help="research today's news -> the 10 best checked Short ideas to choose from (nothing rendered)")
     op.add_argument("subject", nargs="*", help='optional: limit the ideas to your subject, e.g. "PMGC 2026"')
