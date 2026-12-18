@@ -239,7 +239,10 @@ def official_standings(topic: dict, cfg: dict) -> str:
                 if not ok_:
                     warn(f"   official standings: download took over {limit:.0f}s - skipped (web sources only)")
                     for f in media.glob(f"{info['id']}_tail*"):
-                        f.unlink(missing_ok=True)
+                        try:                    # Windows: the stopped downloader may still hold the file
+                            f.unlink(missing_ok=True)
+                        except OSError:
+                            pass                # WinError 32 - left behind, removed by `clean` later
                     continue
             if not clip.exists():
                 continue
