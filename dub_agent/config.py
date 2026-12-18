@@ -98,6 +98,7 @@ DEFAULTS: dict = {
         "fixed_signoff": True,        # every video ends with the cta line above (the writer's own nudge is removed)
         "max_story_age_days": 7,
         "options_count": 10,          # python -m dub_agent options -> this many checked ideas
+        "allow_raw_audio": False,     # NEVER play the creator's own voice / game sound in a Short (raw beats off)
         "original_only": True,        # v16: every option comes from an original upload/stream/broadcast and is SCANNED
                                       # before it is listed; pick uses those clips (never a YouTube search)
         "verify_options": True,       # options: find each creator story in its video's captions (~0.2 cents each)

@@ -122,9 +122,8 @@ WRITING RULES:
                target: police chase ya bank heist?", "Zelda ne art direction sahi jeeta ya GTA 6 ka haq tha?"
                Bad (never): generic or random ("Best start? car mode ya wall jump"), a quiz whose answer we
                just said, "aapko kaisa laga?", "kya aap agree karte ho?", anything not about this story.
-- "raw": true on a beat = play that scene's ORIGINAL audio (a streamer's reaction/quote) for max 10 seconds with NO
-  narration (narration ""). Use 0-3 raw beats in a long video, 0-1 in a Short (2-4 s, right after the hook works
-  best), only when the original sound is the point. Give "raw_seconds" (2-10).
+- "raw": ALWAYS false, "raw_seconds" 0. The creator's own voice / original audio is NEVER played in our videos:
+  every beat is narrated by our voice. To use a creator's quote, say it in our narration ("Techno bole: ...").
 - "label": the SECTION LABEL shown in a small dark pill above the captions for the whole beat, like a chapter of
   the story - 2-4 words, CAPS, English or simple Hinglish: "GTA 6 WINS GOTY", "ONE WENT TO ZELDA", "FIRST OUT IN 1998",
   "LOST: ART DIRECTION", "DAY 1 LEADER", "INDIA'S BEST", "THE CLUTCH", "ZONE NE MAARA" (the take beat: what it MEANS, not "MY TAKE"), "+ SUBSCRIBE" (the
@@ -327,7 +326,7 @@ def _finished(text: str) -> bool:
     return bool(t) and t[-1] in _END_OK
 
 
-def clean_beats(raw_beats: list, truncated: bool = False) -> tuple[list[dict], bool]:
+def clean_beats(raw_beats: list, truncated: bool = False, allow_raw: bool = False) -> tuple[list[dict], bool]:
     """Normalise the model's beats. Returns (beats, dropped_unfinished_tail).
 
     The LAST beat is dropped when the answer was cut off at the token limit, or when it plainly stops
@@ -337,9 +336,9 @@ def clean_beats(raw_beats: list, truncated: bool = False) -> tuple[list[dict], b
         if not isinstance(b, dict):
             continue
         narr = re.sub(r"\s+", " ", str(b.get("narration") or "")).strip()
-        raw = bool(b.get("raw"))
-        if not narr and not raw:
-            continue
+        raw = bool(b.get("raw")) and allow_raw
+        if not narr:
+            continue                  # a raw (creator-voice) beat has no narration: never used unless allowed
         role = str(b.get("role") or "").strip().lower()
         try:
             rs = min(10.0, max(2.0, float(b.get("raw_seconds") or 4))) if raw else 0
@@ -485,7 +484,8 @@ FOOTAGE SCENES you can show (pick the scene that matches what the narration says
     info: dict = {}
     data, _ = llm.ask_json(cfg, prompt, task=task, key="beats", max_tokens=max_tokens,
                            system=WRITER_RULES + "\n" + STYLE, step=f"script ({fmt})", info=info)
-    beats, dropped = clean_beats(data.get("beats"), bool(info.get("truncated")))
+    beats, dropped = clean_beats(data.get("beats"), bool(info.get("truncated")),
+                                 bool(cfg.get("news", {}).get("allow_raw_audio", False)))
     if dropped:
         warn("   the script's last line was unfinished - removed it and rebuilt the ending")
     cta = n.get("cta", {})

@@ -401,6 +401,12 @@ Bigg Boss 1-2.7K, movies/OTT under 1.3K.
   the background is the frame that SHOWS the story (from the footage check), and the creator's face is the
   sharpest HD facecam frame, much bigger. Install rembg for a clean cut-out:  python -m pip install rembg onnxruntime
 
+### v17.1 - never the creator's own voice (18 Dec 2026)
+- A Short played 2-3 s of the creator's real voice: the script writer could mark a beat "raw" (play the original
+  audio, no narration). Raw beats are now OFF: the writer is told never to use them, they are removed when the
+  script is read, and the renderer drops any left in an older script.json (a raw beat that also has narration is
+  simply voiced). Only our voice-over + music + sound effects are heard. (Opt back in: news: allow_raw_audio: true.)
+
 ### v17 - `gta`: footage first, the simple way (18 Dec 2026)
 ```
 python -m dub_agent gta          # newest GTA 6 videos -> their best moments -> Short ideas (~1 cent per video)
