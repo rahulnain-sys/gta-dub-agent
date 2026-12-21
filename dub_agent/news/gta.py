@@ -23,11 +23,43 @@ from pathlib import Path
 
 from ..utils import ensure_dir, log, warn, write_json
 
-GENERIC = ("the 2 most exciting, funny or surprising moments of this video - a chase, crash, robbery, stunt, fail, "
-           "secret found, big reaction, a twist - each something a 45-second Short can show from start to payoff")
+import re
+
+# what each game's ideas are built from (footage first). Add a game here + its creators in config to support it.
+GAMES = {
+    "gta": {
+        "label": "GTA 6", "stars_key": "star_creators",
+        "title_re": r"\bgta\b|gta ?(6|vi|v|5)\b|grand theft|vice city|leonida|los santos",
+        "generic": "the 2 most exciting, funny or surprising moments of this video - a chase, crash, robbery, stunt, "
+                   "fail, secret found, big reaction, a twist - each something a 45-second Short can show from start "
+                   "to payoff",
+        "lens": "Indian gaming creators (and the biggest global streamers) doing something specific, funny or crazy "
+                "in GTA 6: stunts, heists, chases, secrets, fails, reactions.",
+        "title": '"<Creator> <did a specific thing> in GTA 6. <Short twist>."',
+        "cover_eg": '"STOLEN = MINE?", "6 STAR?"',
+        "search": ["GTA 6 hindi", "GTA 6 funny moments", "GTA 6 gameplay"],
+    },
+    "bgmi": {
+        "label": "BGMI", "stars_key": "bgmi_stars", "events": True,
+        "title_re": r"\bbgmi\b|battlegrounds|\bpubg\b|krafton|\bbgis\b|\bbmps\b|\bbmoc\b|\bpmgc\b|\bpmwc\b|"
+                    r"\bpmsl\b|google play arena|conqueror|chicken dinner|\bscrims?\b|\b(1|one) ?v(s)? ?[234]\b",
+        "generic": "the 2 most exciting moments of this video - a clutch, a 1v3/1v4, a chicken dinner, the final "
+                   "circle, a crazy fight, a funny fail, a rage or big emotional reaction, a team celebration or trophy "
+                   "- each something a 45-second Short can show from start to payoff",
+        "lens": "Indian BGMI creators, pro players and official tournaments: clutches, 1v4s, chicken dinners, funny or "
+                "rage moments on stream, watch-party reactions, the decisive moment of a match day. Creator moments "
+                "and dramatic Indian-team moments work; a points table or a plain result does NOT (our standings Shorts "
+                "got 0.8-1.5K views). For an official broadcast the story is ONE decisive on-screen moment (the clutch, "
+                "the final circle, the winners celebrating) and only numbers readable on screen.",
+        "title": '"<Creator / Team> <did a specific thing> in BGMI. <Short twist>." (for a tournament: "<Team> '
+                 '<did X> in <Event>. <Twist>.")',
+        "cover_eg": '"1 VS 4?", "LAST CIRCLE?"',
+        "search": ["BGMI live clutch", "BGMI funny moments hindi", "BGMI tournament highlights"],
+    },
+}
 
 IDEA = """You are the idea + hook strategist of "Khabar Yaha Waha Ki", a Hindi voice-over Shorts channel about
-Indian gaming creators in GTA 6. Goal: views AND subscribers.
+{lens} Goal: views AND subscribers.
 
 Below is what is ON SCREEN in the most hyped parts of ONE fresh video ({channel}: "{title}", {views:,} views,
 uploaded {hours:.0f}h ago) - scene by scene with timings - plus what is said (Hindi auto-captions are poor).
@@ -44,7 +76,7 @@ what goes wrong or surprises, the payoff. Never add anything that is not in the 
 invented police chase, money amount or quote). If nothing here is a story (menus, loading, talking head, ads,
 generic driving with no event), return "ideas": [] with why_not.
 For each idea:
-- title: "<Creator> <did a specific thing> in GTA 6. <Short twist>." English, 45-90 characters, past tense,
+- title: {title_shape} English, 45-90 characters, past tense,
   creator name first, ends with " 🎮", no view counts. Use the outlier title shapes above when they fit.
 - hooks: 3 different first spoken lines (Hinglish, max 12 words, the first 2 seconds decide everything):
   A = curiosity gap (a question the viewer must see answered), B = stakes / shock (what was at risk, what went
@@ -53,11 +85,11 @@ For each idea:
 - story: 4 beats, each a CONCRETE thing visible in the scenes: setup -> what went wrong / surprised -> the turn
   -> payoff (end on an open question that makes people comment and follow for part 2).
 - key_refs: the scene refs that show the story, in order (e.g. ["v1#2", "v1#5"]).
-- cover: 3 cover text options, 1-3 words each, CAPS, curiosity ("STOLEN = MINE?", "6 STAR?") - "GTA 6" is added.
+- cover: 3 cover text options, 1-3 words each, CAPS, curiosity ({cover_eg}) - "{game}" is added.
 - thumbnail_prompt: a ChatGPT image prompt for a 9:16 YouTube Shorts cover of THIS moment: the exact scene
   (place, car, action, lighting) as a dramatic, sharp, high-contrast game screenshot look, big empty space at the
-  top for "GTA 6" + the cover text, no real person's face, no logos.
-- viral: 1-10 with "why_viral" (max 15 words): would a GTA 6 fan stop, watch to the end and share it?
+  top for "{game}" + the cover text, no real person's face, no logos.
+- viral: 1-10 with "why_viral" (max 15 words): would a {game} fan stop, watch to the end and share it?
 Return JSON only: {{"ideas": [{{"title": "...", "angle": "one line", "hooks": {{"A": {{"line": "...", "why": "..."}},
 "B": {{...}}, "C": {{...}}}}, "best_hook": "A", "story": ["...", "...", "...", "..."], "key_refs": ["v1#2"],
 "on_screen": "2 sentences: what these clips really show", "cover": ["...", "...", "..."],
@@ -80,27 +112,36 @@ def _learn(cfg: dict) -> str:
     return "\n".join(p for p in parts if p)[:6000] or "(no data yet)"
 
 
-def _candidates(cfg: dict, n: int, wide: bool = False) -> list[dict]:
+def _candidates(cfg: dict, n: int, wide: bool = False, game: str = "gta", pool: list | None = None) -> list[dict]:
     from .scout import recent_footage
-    from .topics import is_gta_title, scan_hype
+    from .topics import scan_hype
+    g = GAMES[game]
     nc = cfg.get("news", {})
     used = recent_footage(float(nc.get("footage_reuse_days", 10)))
-    max_h = float(nc.get("gta_max_hours", 72))
-    rank = {s.lower(): i for i, s in enumerate(nc.get("star_creators") or [])}
-    pool = scan_hype(cfg, "gaming", keep_all=True)
+    max_h = float(nc.get(f"{game}_max_hours", nc.get("gta_max_hours", 72)))
+    rank = {s.lower(): i for i, s in enumerate(nc.get(g["stars_key"]) or [])}
+    title_re = re.compile(g["title_re"], re.I)
+    pool = list(pool if pool is not None else scan_hype(cfg, "gaming", keep_all=True))
+    if g.get("events"):                        # official tournament broadcasts + org watch parties (finished ones)
+        try:
+            from .events import scan_events
+            pool += [dict(x, handle=x.get("channel"), event=True) for x in scan_events(cfg)
+                     if not x.get("live") and x.get("hours") is not None]
+        except Exception as e:  # noqa: BLE001
+            warn(f"   event radar skipped ({str(e)[:60]})")
     if wide:
         try:
             from .scout import discover_trending
             pool += [dict(x, handle=x.get("channel_url") or x.get("channel")) for x in
-                     discover_trending(cfg, "gaming", ["GTA 6 hindi", "GTA 6 funny moments", "GTA 6 gameplay"])]
+                     discover_trending(cfg, "gaming", g["search"])]
         except Exception as e:  # noqa: BLE001
             warn(f"   trend scout skipped ({str(e)[:60]})")
     seen_url = set()
     vids = []
     for x in pool:
         vid = x["url"].split("v=")[-1][:11]
-        if (vid in seen_url or vid in used or x.get("is_short") or not is_gta_title(x.get("title", ""))
-                or float(x.get("hours") or 999) > max_h):
+        if (vid in seen_url or vid in used or x.get("is_short") or not title_re.search(x.get("title", ""))
+                or x.get("live") or float(x.get("hours") or 999) > max_h):
             continue
         seen_url.add(vid)
         vids.append(x)
@@ -111,7 +152,10 @@ def _candidates(cfg: dict, n: int, wide: bool = False) -> list[dict]:
             continue
         seen.add(x.get("handle"))
         out.append(x)
-    log(f"   {len(vids)} GTA 6 upload(s) in the last {max_h:.0f}h; checking {min(n, len(out))}: "
+    for x in out:
+        x["star"] = x.get("star") or str(x.get("handle", "")).lower() in rank
+        x["_game"] = game
+    log(f"   {len(vids)} {g['label']} upload(s) in the last {max_h:.0f}h; checking {min(n, len(out))}: "
         + "; ".join(f"{x.get('channel', '')}: {x['title'][:40]}" for x in out[:n]))
     return out[:n]
 
@@ -120,9 +164,10 @@ def _moments(x: dict, cfg: dict, media: Path) -> list[dict]:
     """The most hyped parts: 'most replayed' spots + the most exciting minutes in the captions (not overlapping)."""
     from .scout import locate_story, mine_video
     k = int(cfg.get("news", {}).get("gta_moments_per_video", 4))
-    moms = mine_video(cfg, x, media, max(1, k - 2))                 # replay graph (empty for a very fresh video)
+    ev = bool(x.get("event"))                 # tournament broadcast: ads / caster desk / countdown are junk
+    moms = mine_video(cfg, x, media, max(1, k - 2), event=ev)        # replay graph (empty for a very fresh video)
     try:
-        r = locate_story(cfg, x["url"], x["title"], GENERIC)
+        r = locate_story(cfg, x["url"], x["title"], GAMES[x.get("_game", "gta")]["generic"])
         have = [(m["start"], m["end"]) for m in moms]
         win = [[m["start"], m["end"]] for m in r.get("moments") or []
                if all(m["end"] < a - 5 or m["start"] > b + 5 for a, b in have)][: k - len(moms)]
@@ -132,9 +177,9 @@ def _moments(x: dict, cfg: dict, media: Path) -> list[dict]:
             raise
         win = []
     if win:
-        moms += mine_video(cfg, x, media, len(win), windows=win)
+        moms += mine_video(cfg, x, media, len(win), windows=win, event=ev)
     if not moms:
-        moms = mine_video(cfg, x, media, 3, sample_if_no_heatmap=True)
+        moms = mine_video(cfg, x, media, 3, sample_if_no_heatmap=True, event=ev)
     return moms
 
 
@@ -162,7 +207,9 @@ def _one(x: dict, cfg: dict, media: Path, learn: str) -> list[dict]:
                                for m in moms])
     said = "\n".join(m.get("said") or "" for m in moms)[:2400]
     try:
-        r, _ = llm.ask_json(cfg, IDEA.format(channel=x.get("channel", ""), title=x["title"],
+        g = GAMES[x.get("_game", "gta")]
+        r, _ = llm.ask_json(cfg, IDEA.format(lens=g["lens"], title_shape=g["title"], cover_eg=g["cover_eg"],
+                                             game=g["label"], channel=x.get("channel", ""), title=x["title"],
                                              views=int(x.get("views") or 0), hours=float(x.get("hours") or 0),
                                              cat=scene_catalog(items, 30, 0.0)[:12000], said=said or "(none)",
                                              learn=learn),
@@ -193,7 +240,7 @@ def _one(x: dict, cfg: dict, media: Path, learn: str) -> list[dict]:
         t = {"title": str(i["title"]), "hook": hook, "hooks": hooks, "best_hook": best,
              "angle": str(i.get("angle") or ""), "story": [str(b) for b in i["story"]][:5], "format": "story",
              "subject": "creator", "category": "gaming", "creator": x.get("channel", ""),
-             "names": [x.get("channel", ""), "GTA 6"], "footage_queries": [x["title"]], "footage_urls": [x["url"]],
+             "names": [x.get("channel", ""), GAMES[x.get("_game", "gta")]["label"]], "game": x.get("_game", "gta"), "footage_queries": [x["title"]], "footage_urls": [x["url"]],
              "source_videos": [src], "key_refs": refs, "cover_lines": [str(c) for c in i.get("cover") or []][:3],
              "thumbnail_prompt": str(i.get("thumbnail_prompt") or ""), "why_viral": str(i.get("why_viral") or ""),
              "why_now": f"{int(x.get('views') or 0):,} views, uploaded {float(x.get('hours') or 0):.0f}h ago",
@@ -216,27 +263,32 @@ def _one(x: dict, cfg: dict, media: Path, learn: str) -> list[dict]:
     return out
 
 
-def gta_options(cfg: dict, videos: int = 8, wide: bool = False) -> Path:
+def gta_options(cfg: dict, videos: int = 8, wide: bool = False, games: list[str] | None = None) -> Path:
+    """games: ["gta"] (default), ["bgmi"] or both - `videos` newest videos are watched PER game."""
     from .. import llm
     from .make import OPTIONS_FILE, _finish_batch
+    from .topics import scan_hype
+    games = [g for g in (games or ["gta"]) if g in GAMES] or ["gta"]
+    labels = " + ".join(GAMES[g]["label"] for g in games)
     stamp = dt.datetime.now().strftime("%Y%m%d_%H%M")
     batch = ensure_dir(Path(cfg["output_dir"]) / f"{stamp}_options")
-    log(f"Footage first: the newest GTA 6 videos -> their most hyped moments -> Shorts ideas ({llm.brain_name(cfg)})")
-    cands = _candidates(cfg, videos, wide)
+    log(f"Footage first: the newest {labels} videos -> their most hyped moments -> Shorts ideas ({llm.brain_name(cfg)})")
+    pool = scan_hype(cfg, "gaming", keep_all=True)
+    cands = [x for g in games for x in _candidates(cfg, videos, wide, g, pool)]
     if not cands:
-        warn("No fresh GTA 6 upload found. Try:  python -m dub_agent gta --wide   (or later)")
+        warn(f"No fresh {labels} upload found. Try again with --wide, or later.")
         return batch
     learn = _learn(cfg)
     media = Path(cfg["work_dir"]) / "moments"
     with ThreadPoolExecutor(max_workers=2) as ex:
         found = [t for lst in ex.map(lambda x: _one(x, cfg, media, learn), cands) for t in lst]
     opts = sorted(found, key=lambda t: -t["scorecard"]["total"])
-    write_json(batch / OPTIONS_FILE, {"made": stamp, "focus": "gta", "options": opts, "headlines": []})
+    write_json(batch / OPTIONS_FILE, {"made": stamp, "focus": "+".join(games), "options": opts, "headlines": []})
     write_json(ensure_dir(Path(cfg["work_dir"]) / "memory") / "last_options.json", {"dir": str(batch)})
-    lines = [f"\n{len(opts)} GTA 6 Short idea(s) - each written from clips already downloaded and watched:"]
+    lines = [f"\n{len(opts)} {labels} Short idea(s) - each written from clips already downloaded and watched:"]
     for i, t in enumerate(opts, 1):
         v = t["verified"]
-        lines += [f"\n{i:>2}. {t['title']}   [viral {t['scorecard']['story']}/10: {t.get('why_viral', '')[:70]}]",
+        lines += [f"\n{i:>2}. [{GAMES[t.get('game', 'gta')]['label']}] {t['title']}   [viral {t['scorecard']['story']}/10: {t.get('why_viral', '')[:70]}]",
                   f"    from {v['video']} @ {v['at']}  ({t['why_now']})",
                   f"    ON SCREEN: {t['_footage_check']['story_from_footage'][:220]}",
                   "    story: " + " -> ".join(str(b)[:45] for b in t["story"][:4])]
