@@ -388,8 +388,16 @@ def cmd_check(a, cfg):
     for k in ("ANTHROPIC_API_KEY", "GEMINI_API_KEY", "SARVAM_API_KEY", "ELEVENLABS_API_KEY"):
         log(f"{k}: {'set' if env(k) else 'not set'}")
     from . import llm
-    log(f"Brain for news videos: {'Claude' if llm.provider(cfg) == 'anthropic' else 'Gemini'}")
-    if env("ANTHROPIC_API_KEY"):
+    log(f"Brain for news videos: {llm.brain_name(cfg)}")
+    log(f"Claude Code (for --plan): {llm._claude_bin() or 'NOT INSTALLED - https://claude.com/claude-code'}")
+    if llm._claude_bin() and a.plan:
+        try:
+            data, _ = llm.ask_json(cfg, 'Return {"ok": true}', task="fast", key="ok", step="check")
+            log("Claude Code: connected - Claude steps will use your plan (no API credits)")
+        except BaseException as e:  # noqa: BLE001
+            log(f"Claude Code: NOT ready ({str(e)[:200]})")
+            ok = False
+    if env("ANTHROPIC_API_KEY") and not a.plan:
         try:
             data, _ = llm.ask_json(cfg, 'Return {"ok": true}', task="fast", key="ok", max_tokens=50)
             log(f"Claude: connected ({llm._acfg(cfg)['fast_model']} answered)")
@@ -415,6 +423,9 @@ def cmd_check(a, cfg):
 def main(argv=None):
     p = argparse.ArgumentParser(prog="dub_agent", description="GTA story-dub agent: discover -> scan -> write -> voice -> render -> schedule")
     p.add_argument("--config", help="path to config.yaml")
+    p.add_argument("--plan", action="store_true",
+                   help="use Claude Code on your Claude Pro/Max plan for every Claude step (no API credits). "
+                        "Without it: the API setup as before")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     r = sub.add_parser("run", help="make an episode and/or shorts from video URL(s) you choose")
@@ -555,6 +566,8 @@ def main(argv=None):
 
     a = p.parse_args(argv)
     cfg = load_config(a.config)
+    if a.plan:
+        cfg.setdefault("brain", {})["provider"] = "claude_code"
     if a.cmd not in ("check", "auth", "discover", "schedule", "add-creator", "models", "approve", "reject", "pending"):
         need_binary("ffmpeg")
         need_binary("ffprobe")

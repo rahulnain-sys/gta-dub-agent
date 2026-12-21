@@ -1,5 +1,5 @@
-"""One brain for the news agent: Claude via Claude Code on your Pro plan (default when `claude` is installed),
-the Anthropic API (paid per call) when brain: provider is "anthropic", Gemini otherwise.
+"""One brain for the news agent: Claude (Anthropic API) when ANTHROPIC_API_KEY is set, Gemini otherwise - and, opt-in
+with --plan, Claude Code on your Claude Pro/Max plan (no API credits).
 
     ask_json(cfg, prompt, task)        -> (dict, sources)     text/JSON answers, optional live web search
     scan_video(path, start, length,..) -> [scene, ...]        footage scene log (Claude looks at frame sheets)
@@ -29,13 +29,13 @@ _BAD_MODELS: set[str] = set()
 # --------------------------------------------------------------------------- provider / models
 def provider(cfg: dict) -> str:
     """Which brain family: "anthropic" (Claude - via Claude Code or the API) or "gemini"."""
+    if uses_plan(cfg):
+        return "anthropic"
     p = str(cfg.get("brain", {}).get("provider", "auto")).lower()
-    if p in ("anthropic", "claude", "claude_code", "claude-code", "pro"):
+    if p in ("anthropic", "claude"):
         return "anthropic"
     if p == "gemini":
         return "gemini"
-    if _claude_bin():
-        return "anthropic"
     return "anthropic" if os.environ.get("ANTHROPIC_API_KEY", "").strip() else "gemini"
 
 
@@ -44,13 +44,15 @@ def _claude_bin() -> str | None:
     return os.environ.get("DUB_CLAUDE_BIN") or shutil.which("claude") or shutil.which("claude.cmd")
 
 
+PLAN_NAMES = ("claude_code", "claude-code", "plan", "pro")
+
+
 def uses_plan(cfg: dict) -> bool:
     """True = every Claude call runs through the local Claude Code CLI on your Pro/Max subscription (no API
-    credits). Default whenever `claude` is installed, unless brain: provider is "anthropic" (pay per call)."""
+    credits). OPT-IN: `python -m dub_agent --plan ...`, DUB_BRAIN=plan in .env, or brain: provider: claude_code.
+    Without it nothing changes: the API (ANTHROPIC_API_KEY) or Gemini, exactly as before."""
     p = str(cfg.get("brain", {}).get("provider", "auto")).lower()
-    if p in ("anthropic", "api", "gemini"):
-        return False
-    return bool(_claude_bin())
+    return (p in PLAN_NAMES or os.environ.get("DUB_BRAIN", "").strip().lower() in PLAN_NAMES) and bool(_claude_bin())
 
 
 def brain_name(cfg: dict) -> str:
