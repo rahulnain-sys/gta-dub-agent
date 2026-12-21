@@ -28,15 +28,25 @@ Return JSON only:
 {{"lines": [{{"line": 1, "match": 1-10, "shows": "what the frames actually show (max 12 words)",
              "problem": "'' or what is wrong (mismatch, wrong game/person, empty/black/blurry frame, text covering faces,
                          unreadable card, wrong number on screen)"}}],
- "scores": {{"story": 1-10, "scene_match": 1-10, "hook_and_cover": 1-10, "visual_quality": 1-10,
-             "text_on_screen": 1-10, "ending": 1-10}},
+ "scores": {{"hook": 1-10, "readability": 1-10, "motion": 1-10, "variety": 1-10, "composition": 1-10,
+             "accuracy": 1-10, "sound_sync": 1-10, "scene_match": 1-10}},
  "overall": 1-10,
  "verdict": "UPLOAD" | "FIX FIRST" | "SKIP",
  "why": "2 sentences max",
  "fixes": ["concrete fix, e.g. 'line 4: replace scene v2#3 (trailer) with Techno's gameplay v1#6'"],
  "better_title": "only if clearly better, else ''"}}
-Rules: UPLOAD only if overall >= 7, scene_match >= 7 and no line below 5. SKIP if the story is not worth posting or
-facts look wrong. Be specific; never praise for its own sake."""
+SCORES (the same rubric the 100K+ channels use):
+  hook = the first 2 s (cover + first line + first picture) make a fast scroller stop
+  readability = captions / pills / cards readable on a phone, never covering faces or the action
+  motion = the picture keeps moving (no frozen frame or long static card)
+  variety = shots change every 2-3 s, no shot or picture repeated
+  composition = the subject is centred and big in the 9:16 frame, no black bars or tiny letterboxed video
+  accuracy = every claim matches the facts and what the footage shows
+  sound_sync = the picture changes land on the words they belong to (judge from line timings vs frames)
+  scene_match = the frames show what each line says
+Rules: UPLOAD only if the average of the 8 scores is 8 or more AND no score is below 7 AND no line below 5.
+SKIP if the story is not worth posting or facts look wrong. Otherwise FIX FIRST. Be specific; never praise for its
+own sake."""
 
 
 def _frames(mp4: Path, timeline: list[dict], total: float, tmp: Path) -> list[bytes]:
@@ -77,6 +87,8 @@ def review(vdir: Path, mp4: Path, cfg: dict) -> dict | None:
     mode = str(a.get("video_review", "off")).lower()
     meta = read_json(vdir / "meta.json") if (vdir / "meta.json").exists() else {}
     fmt = meta.get("format", "short")
+    if llm.uses_plan(cfg) and mode in ("off", ""):
+        mode = "short"                         # on the Pro plan the review costs no credits: always review Shorts
     if mode in ("off", "false", "no", "0") or (mode == "short" and fmt != "short") or llm.provider(cfg) != "anthropic":
         return None
     tl_p = vdir / "timeline.json"
@@ -109,10 +121,19 @@ def review(vdir: Path, mp4: Path, cfg: dict) -> dict | None:
         return None
     cost = llm.USAGE["cost"] - before
     r["review_cost_usd"] = round(cost, 4)
+    sc0 = {k: float(v) for k, v in (r.get("scores") or {}).items() if str(v).replace(".", "", 1).isdigit()}
+    if sc0:                                    # enforce the pass rule ourselves: avg >= 8, nothing below 7
+        avg = sum(sc0.values()) / len(sc0)
+        r["average"] = round(avg, 1)
+        if r.get("verdict") == "UPLOAD" and (avg < 8 or min(sc0.values()) < 7):
+            r["verdict"] = "FIX FIRST"
+            r["why"] = (f"average {avg:.1f}, lowest {min(sc0, key=sc0.get)} {min(sc0.values()):.0f} - needs 8+ "
+                        f"average and nothing under 7. " + str(r.get("why") or ""))
     write_json(vdir / "review.json", r)
     sc = r.get("scores") or {}
     bad = [x for x in (r.get("lines") or []) if isinstance(x, dict) and float(x.get("match") or 10) < 6]
-    txt = [f"OPUS REVIEW: {r.get('verdict', '?')}  -  overall {r.get('overall', '?')}/10",
+    txt = [f"REVIEW: {r.get('verdict', '?')}  -  average {r.get('average', r.get('overall', '?'))}/10 "
+           f"(pass = 8+ average, nothing under 7)",
            "  " + "  ".join(f"{k} {v}" for k, v in sc.items()),
            f"  {r.get('why', '')}"]
     for x in bad:
@@ -121,7 +142,7 @@ def review(vdir: Path, mp4: Path, cfg: dict) -> dict | None:
         txt.append(f"  FIX: {f}")
     if r.get("better_title"):
         txt.append(f"  better title: {r['better_title']}")
-    txt.append(f"  (review cost ${cost:.3f})")
+    txt.append("  (reviewed on your Pro plan - no API cost)" if llm.uses_plan(cfg) else f"  (review cost ${cost:.3f})")
     block = "\n".join(txt)
     (vdir / "REVIEW.txt").write_text(block + "\n", encoding="utf-8")
     up = vdir / "upload.txt"
@@ -141,6 +162,8 @@ def cost_line(snap: tuple[float, dict]) -> str:
     Opus 5.5 costs 2x Sonnet 5.5 per token, so the extra for the Opus script/title steps = half of what they cost."""
     from .. import llm
     c0, by0 = snap
+    if llm.uses_plan({}) and llm.USAGE.get("plan_calls") == llm.USAGE["calls"]:
+        return "This video: made with Claude Code on your Pro plan - no API credits used."
     d = {k: v["cost"] - by0.get(k, 0.0) for k, v in llm.USAGE_BY.items()}
     scr = sum(v for k, v in d.items() if k.startswith("script"))
     ttl = sum(v for k, v in d.items() if k.startswith("title"))       # was Haiku (~free) before -> all of it is extra

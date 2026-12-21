@@ -1,4 +1,5 @@
-"""One brain for the news agent: Claude (Anthropic API) when ANTHROPIC_API_KEY is set, Gemini otherwise.
+"""One brain for the news agent: Claude via Claude Code on your Pro plan (default when `claude` is installed),
+the Anthropic API (paid per call) when brain: provider is "anthropic", Gemini otherwise.
 
     ask_json(cfg, prompt, task)        -> (dict, sources)     text/JSON answers, optional live web search
     scan_video(path, start, length,..) -> [scene, ...]        footage scene log (Claude looks at frame sheets)
@@ -27,12 +28,35 @@ _BAD_MODELS: set[str] = set()
 
 # --------------------------------------------------------------------------- provider / models
 def provider(cfg: dict) -> str:
+    """Which brain family: "anthropic" (Claude - via Claude Code or the API) or "gemini"."""
     p = str(cfg.get("brain", {}).get("provider", "auto")).lower()
-    if p in ("anthropic", "claude"):
+    if p in ("anthropic", "claude", "claude_code", "claude-code", "pro"):
         return "anthropic"
     if p == "gemini":
         return "gemini"
+    if _claude_bin():
+        return "anthropic"
     return "anthropic" if os.environ.get("ANTHROPIC_API_KEY", "").strip() else "gemini"
+
+
+def _claude_bin() -> str | None:
+    import shutil
+    return os.environ.get("DUB_CLAUDE_BIN") or shutil.which("claude") or shutil.which("claude.cmd")
+
+
+def uses_plan(cfg: dict) -> bool:
+    """True = every Claude call runs through the local Claude Code CLI on your Pro/Max subscription (no API
+    credits). Default whenever `claude` is installed, unless brain: provider is "anthropic" (pay per call)."""
+    p = str(cfg.get("brain", {}).get("provider", "auto")).lower()
+    if p in ("anthropic", "api", "gemini"):
+        return False
+    return bool(_claude_bin())
+
+
+def brain_name(cfg: dict) -> str:
+    if provider(cfg) != "anthropic":
+        return "Gemini"
+    return "Claude Code (your Pro plan - no API credits)" if uses_plan(cfg) else "Claude (Anthropic API - paid per call)"
 
 
 def _acfg(cfg: dict) -> dict:
@@ -82,7 +106,7 @@ def _model_for(cfg: dict, task: str) -> list[str]:
     return out or [want]
 
 
-def _add_usage(cfg: dict, model: str, usage, step: str = "other") -> None:
+def _add_usage(cfg: dict, model: str, usage, step: str = "other", plan: bool = False) -> None:
     p = _acfg(cfg)["price"]
     fam = "haiku" if "haiku" in model else "opus" if "opus" in model else "sonnet"
     i = getattr(usage, "input_tokens", 0) or 0
@@ -99,7 +123,8 @@ def _add_usage(cfg: dict, model: str, usage, step: str = "other") -> None:
         USAGE["out"] += o
         USAGE["searches"] += s
         USAGE["calls"] += 1
-        c = (i * pi + o * po + cr * pr + cw * pw) / 1e6 + s * p["search"]
+        c = 0.0 if plan else (i * pi + o * po + cr * pr + cw * pw) / 1e6 + s * p["search"]
+        USAGE["plan_calls"] = USAGE.get("plan_calls", 0) + (1 if plan else 0)
         USAGE["cost"] += c
         b = USAGE_BY.setdefault(step or "other", {"calls": 0, "in": 0, "out": 0, "searches": 0, "cost": 0.0})
         b["calls"] += 1
@@ -112,6 +137,10 @@ def _add_usage(cfg: dict, model: str, usage, step: str = "other") -> None:
 def usage_report() -> str:
     if not USAGE["calls"]:
         return ""
+    if USAGE.get("plan_calls") == USAGE["calls"]:
+        return (f"Claude usage this run: {USAGE['calls']} calls on your Pro plan (Claude Code), "
+                f"{USAGE['in'] / 1000:.0f}K in / {USAGE['out'] / 1000:.0f}K out tokens - no API credits used. "
+                "Plan usage: claude.ai -> Settings -> Usage")
     lines = [f"Claude usage this run: {USAGE['calls']} calls, {USAGE['in'] / 1000:.0f}K in / {USAGE['out'] / 1000:.0f}K out "
              f"tokens, {USAGE['searches']} web searches = about ${USAGE['cost']:.2f} (estimate)"]
     for k, b in sorted(USAGE_BY.items(), key=lambda kv: -kv[1]["cost"]):
@@ -150,6 +179,10 @@ _BAD_DOMAINS: set = set()
 class CreditsExhausted(RuntimeError):
     """The Anthropic balance is empty. Never swallowed: a Short made after this point would be a degraded one
     (no research, Roman-text voice), so the run stops instead."""
+
+
+class PlanLimitReached(CreditsExhausted):
+    """Claude Code says the Pro plan's usage limit is reached (5-hour window). Stops the run like empty credits."""
 
 
 def _blocked_domains(msg: str) -> set:
@@ -220,6 +253,77 @@ def _anthropic_call(cfg: dict, content, task: str, web: bool, max_searches: int,
     raise RuntimeError(f"Claude request failed: {last}")
 
 
+# --------------------------------------------------------------------------- Claude Code (Pro plan) backend
+_PLAN_MODELS = {"write": "sonnet", "fast": "haiku", "script": "opus"}
+
+
+def _cli_json(cfg: dict, prompt: str, task: str, web: bool, max_searches: int, system: str, step: str,
+              images: list[bytes] | None) -> tuple[str, list[dict]]:
+    """One Claude call through `claude -p` (headless Claude Code). It signs in with YOUR claude.ai login, so it
+    uses the Pro/Max plan's usage, not API credits. ANTHROPIC_API_KEY is removed from its environment on purpose:
+    with the key present Claude Code would bill the API instead."""
+    import json as _json
+    import shutil
+    import tempfile
+    cc = cfg.get("claude_code") or {}
+    model = str(cc.get(f"{task}_model") or _PLAN_MODELS.get(task, "sonnet"))
+    tmp = Path(tempfile.mkdtemp(prefix="dubcc_"))
+    try:
+        text = (system + "\n\n" if system else "") + prompt
+        tools: list[str] = []
+        if images:
+            paths = []
+            for k, img in enumerate(images):
+                p_ = tmp / f"image_{k + 1}.jpg"
+                p_.write_bytes(img)
+                paths.append(str(p_))
+            text = ("First look at these image(s) with the Read tool - they are what the task below is about:\n"
+                    + "\n".join(paths) + "\n\n" + text)
+            tools.append("Read")
+        if web:
+            tools += ["WebSearch", "WebFetch"]
+            text += f"\n\nUse web search (at most {max_searches} searches) before answering."
+        text += "\n\nYour final message must be ONLY the JSON answer (no markdown fences, no commentary)."
+        cmd = [_claude_bin(), "-p", "--output-format", "json", "--model", model, "--no-session-persistence",
+               "--strict-mcp-config", "--max-turns", str(int(cc.get("max_turns", 6 + 2 * max_searches if web else 4)))]
+        cmd += ["--tools", ",".join(tools)] if tools else ["--tools", ""]
+        if tools:
+            cmd += ["--allowedTools", ",".join(tools), "--add-dir", str(tmp)]
+        if cc.get("effort") and task != "fast":
+            cmd += ["--effort", str(cc["effort"])]
+        env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
+        try:
+            r = subprocess.run(cmd, input=text, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                               timeout=float(cc.get("timeout_seconds", 900)), env=env, cwd=str(tmp))
+        except subprocess.TimeoutExpired:
+            raise RuntimeError(f"{step}: Claude Code took too long") from None
+        out = (r.stdout or "").strip()
+        try:
+            d = _json.loads(out.splitlines()[-1] if out else "{}")
+        except ValueError:
+            d = {"is_error": True, "result": out[-400:] or (r.stderr or "")[-400:]}
+        res = str(d.get("result") or "")
+        if d.get("is_error") or r.returncode != 0:
+            low = (res + " " + (r.stderr or "")).lower()
+            if any(w in low for w in ("usage limit", "limit reached", "rate limit", "out of extra usage", "5-hour")):
+                raise PlanLimitReached("Claude Pro plan usage limit reached - wait for the reset shown in Claude "
+                                       "(claude.ai -> Settings -> Usage) and run the same command again")
+            if any(w in low for w in ("not logged in", "/login", "invalid api key", "authentication")):
+                raise RuntimeError("Claude Code is not signed in to your Pro account: run  claude  once in a "
+                                   "terminal and log in with your claude.ai account (choose the subscription login)")
+            raise RuntimeError(f"{step}: Claude Code failed: {res[:300] or (r.stderr or '')[:300]}")
+        u = d.get("usage") or {}
+        from types import SimpleNamespace
+        _add_usage(cfg, model, SimpleNamespace(input_tokens=u.get("input_tokens", 0),
+                                               output_tokens=u.get("output_tokens", 0),
+                                               cache_read_input_tokens=u.get("cache_read_input_tokens", 0),
+                                               cache_creation_input_tokens=u.get("cache_creation_input_tokens", 0),
+                                               server_tool_use=None), step, plan=True)
+        return res, []
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def _sources_from(blocks) -> list[dict]:
     seen, out = set(), []
     for b in blocks:
@@ -247,6 +351,20 @@ def ask_json(cfg: dict, prompt: str, task: str = "write", web: bool = False, max
     from .brain import as_obj
     if info is not None:
         info["truncated"] = False
+    if provider(cfg) == "anthropic" and uses_plan(cfg):
+        st = step or ("scan" if images else task)
+        text, _ = _cli_json(cfg, prompt, task, web, max_searches, system, st, images)
+        data = _parse_any(text)
+        if data is None:
+            warn(f"   {st}: answer was not valid JSON - asking once more")
+            text, _ = _cli_json(cfg, prompt + "\n\nReply with VALID JSON only, escape quotes inside strings.",
+                                task, False, 1, system, st, images)
+            data = _parse_any(text)
+            if data is None:
+                raise RuntimeError(f"{st}: Claude did not return readable JSON twice - try the command again")
+        if info is not None:
+            info["truncated"] = False
+        return as_obj(data, key), []
     if provider(cfg) == "anthropic":
         content = []
         for img in images or []:

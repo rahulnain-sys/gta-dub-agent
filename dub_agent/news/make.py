@@ -447,7 +447,7 @@ def run(cfg: dict, n_shorts: int = 2, n_long: int = 0, minutes: float = 10, focu
     from .. import llm
     stamp = dt.datetime.now().strftime("%Y%m%d_%H%M")
     batch = ensure_dir(Path(cfg["output_dir"]) / f"{stamp}_{label}")
-    log(f"Brain: {'Claude (Anthropic API)' if llm.provider(cfg) == 'anthropic' else 'Gemini'}"
+    log(f"Brain: {llm.brain_name(cfg)}"
         + (f"  |  your subject: {topic}" if topic else ""))
     plan, headlines = _research_and_pick(cfg, batch, n_shorts, n_long, focus, topic)
     for t in plan["long"]:
@@ -617,7 +617,7 @@ def options(cfg: dict, count: int = 10, focus: str = "auto", topic: str | None =
     from .. import llm
     stamp = dt.datetime.now().strftime("%Y%m%d_%H%M")
     batch = ensure_dir(Path(cfg["output_dir"]) / f"{stamp}_options")
-    log(f"Brain: {'Claude (Anthropic API)' if llm.provider(cfg) == 'anthropic' else 'Gemini'} - finding {count} options")
+    log(f"Brain: {llm.brain_name(cfg)} - finding {count} options")
     plan, headlines = _research_and_pick(cfg, batch, count, 0, focus, topic)    # ~count+2 candidates
     checked = verify_options(plan["shorts"][:count + 4], cfg)
     good = [t for t in checked if (t.get("verified") or {}).get("status") not in ("not_found", "blocked")]
@@ -660,7 +660,8 @@ def options(cfg: dict, count: int = 10, focus: str = "auto", topic: str | None =
     return batch
 
 
-def pick(cfg: dict, numbers: list[int], from_dir: str | None = None, engine: str | None = None) -> list[Path]:
+def pick(cfg: dict, numbers: list[int], from_dir: str | None = None, engine: str | None = None,
+         hooks: dict | None = None) -> list[Path]:
     """Make the Shorts you chose from the last `options` list (numbers as printed)."""
     src = Path(from_dir) if from_dir else None
     if not src:
@@ -698,6 +699,18 @@ def pick(cfg: dict, numbers: list[int], from_dir: str | None = None, engine: str
         fl = d_ / "FAILED.txt"
         if fl.exists() and "STALE" in fl.read_text(encoding="utf-8", errors="ignore"):
             (d_ / "facts.json").unlink(missing_ok=True)          # research again, now with the creator's upload as proof
+        hk = (hooks or {}).get(n_)
+        if hk and (t.get("hooks") or {}).get(hk, {}).get("line"):
+            t["hook"], t["best_hook"] = t["hooks"][hk]["line"], hk
+            (d_ / "script.json").unlink(missing_ok=True)          # a new hook = a new script
+            log(f"   option {n_}: hook {hk} - {t['hook']}")
+        if t.get("thumbnail_prompt"):
+            ensure_dir(d_)
+            (d_ / "THUMBNAIL_chatgpt.txt").write_text(
+                "Paste into ChatGPT (image), attach the creator's facecam frame if you want his face on it:\n\n"
+                + t["thumbnail_prompt"] + "\n\nVertical 9:16, 1080x1920. Leave the top third clear for the text: "
+                + "\"GTA 6\" + " + (t.get("cover_lines") or ["?"])[0] + "\n\nOther cover lines: "
+                + " | ".join(t.get("cover_lines") or []) + "\n", encoding="utf-8")
         if t.get("_facts") and not (d_ / "facts.json").exists():
             write_json(ensure_dir(d_) / "facts.json", t["_facts"])   # footage-first: the facts ARE the clips
         log(f"   making option {n_}: {t.get('title')}")
