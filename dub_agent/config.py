@@ -238,8 +238,8 @@ DEFAULTS: dict = {
     "claude_code": {"write_model": "sonnet", "fast_model": "haiku", "script_model": "opus",
                     "timeout_seconds": 900},
     "brain": {
-        "provider": "auto",           # auto = Claude Code on your Pro plan if `claude` is installed (no API credits),
-                                      # else the API if ANTHROPIC_API_KEY is set, else Gemini | anthropic (API) | gemini
+        "provider": "auto",           # auto = the API if ANTHROPIC_API_KEY is set, else Gemini (as before) |
+                                      # anthropic | gemini | claude_code (= always --plan: Claude Code on your plan)
         "model": "auto",              # auto = newest Flash model your key can use
         "fallback_models": [],
         "planner_model": "auto",      # auto = newest Pro model your key can use (falls back to Flash)

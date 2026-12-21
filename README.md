@@ -401,17 +401,12 @@ Bigg Boss 1-2.7K, movies/OTT under 1.3K.
   the background is the frame that SHOWS the story (from the footage check), and the creator's face is the
   sharpest HD facecam frame, much bigger. Install rembg for a clean cut-out:  python -m pip install rembg onnxruntime
 
-### v18 - Claude Code on your Pro plan (no API credits) + smarter ideas, hooks and review (21 Dec 2026)
-**Every Claude step now runs through Claude Code on your Pro/Max plan** (`claude -p`, your claude.ai login) - no
-Anthropic API credits. Default whenever `claude` is installed; the run prints "Brain: Claude Code (your Pro plan)".
-ANTHROPIC_API_KEY is removed from those calls on purpose (with it, Claude Code would bill the API). When the plan's
-5-hour limit is hit, the run stops and says so - run the same command again after the reset. Back to the API:
-`brain: provider: anthropic`. Models per step: `claude_code: write_model / fast_model / script_model`.
-
-One-time setup on the PC:
-1. Install Claude Code (https://claude.com/claude-code) and run `claude` once in a terminal; log in with your
-   claude.ai account (the subscription login, not an API key).
-2. `python -m dub_agent gta` -> `python -m dub_agent pick 1` (or `pick 1:B` for hook B).
+### v18 - opt-in: Claude Code on your Claude plan (no API credits) + smarter ideas, hooks and review (21 Dec 2026)
+**Nothing changes unless you add `--plan`**: every command still uses your API key / Gemini as before.
+`python -m dub_agent --plan gta` runs every Claude step through Claude Code (`claude -p`, logged in with your
+Claude account) on your Pro/Max plan - no API credits. ANTHROPIC_API_KEY is removed from those calls on purpose
+(with it, Claude Code would bill the API). Plan limit reached -> the run stops and says so; run again after the
+reset or without --plan. Always-on: `DUB_BRAIN=plan` in .env. Full step-by-step setup: **SETUP_PLAN.md**.
 
 `gta` ideas (footage first, now deeper):
 - watches up to 4 hyped moments per video: YouTube's most-replayed spots AND the most exciting minutes in its captions
