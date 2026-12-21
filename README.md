@@ -401,6 +401,23 @@ Bigg Boss 1-2.7K, movies/OTT under 1.3K.
   the background is the frame that SHOWS the story (from the footage check), and the creator's face is the
   sharpest HD facecam frame, much bigger. Install rembg for a clean cut-out:  python -m pip install rembg onnxruntime
 
+### v19 - BGMI too: `gta --game bgmi` / `--game all` (22 Dec 2026)
+```
+python -m dub_agent --plan gta --game bgmi     # BGMI ideas only
+python -m dub_agent --plan gta --game all      # GTA 6 + BGMI ideas in one list (each tagged [GTA 6] / [BGMI])
+python -m dub_agent --plan gta                 # GTA 6 as before
+```
+- BGMI candidates: the newest BGMI uploads/streams (last 48 h) of the watch list + the FINISHED official tournament
+  broadcasts and org watch parties from the event radar (KRAFTON India Esports, BGMI, NODWIN, S8UL, GodLike...).
+  Live streams are skipped (not finished, can't be cut yet).
+- Order: news: bgmi_stars (Scout, Mortal, Jonathan, Snax, Thug, Joker, Dynamo, GodLike, S8UL, Team Insane, then the
+  official channels), one video per channel.
+- Moments: most-replayed spots + the clutch / 1vN / chicken dinner / final circle / rage / celebration found in the
+  captions. On a tournament broadcast, ads, the caster desk and countdowns are marked junk.
+- Ideas are built on ONE decisive on-screen moment - creator moments and dramatic Indian-team moments, never a
+  points table (our standings Shorts got 0.8-1.5K views), only numbers readable on screen.
+- Add another game: one entry in dub_agent/news/gta.py GAMES + its creators in config.
+
 ### v18.2 - fix: pictures did not match the voice-over (22 Dec 2026)
 - Bug: a scene number like "v1#5" meant the 5th of the best 14 scenes to the script writer, but the 5th of the
   best 40 to the video editor (and the 5th of 30 to the gta idea writer). With 14 or fewer scenes per video they
