@@ -202,6 +202,7 @@ def _one(x: dict, cfg: dict, media: Path, learn: str) -> list[dict]:
              "moment": dict(moms[0], said=said),
              "_footage": items,
              "_footage_check": {"shows_story": True, "key_moment_visible": True, "key_refs": refs,
+                                "ref_scheme": "stable",
                                 "story_from_footage": on},
              "_facts": {"summary": on,
                         "confirmed": [f"On screen in {x.get('channel', '')}'s video \"{x['title']}\": " + on],

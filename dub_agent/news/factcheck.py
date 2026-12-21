@@ -467,6 +467,8 @@ def footage_check(topic: dict, items: list[dict], facts: dict, cfg: dict) -> dic
     except Exception as e:  # noqa: BLE001
         warn(f"   footage check failed ({str(e)[:80]}) - continuing")
         return {"shows_story": True}
+    from .writer import REF_SCHEME
+    r["ref_scheme"] = REF_SCHEME                 # key_refs use the stable scene numbering
     log(f"   footage check: {'shows the story' if r.get('shows_story') else 'DOES NOT show the story'}"
         + (f" - missing: {r.get('missing')}" if r.get("missing") else ""))
     return r

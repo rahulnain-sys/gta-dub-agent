@@ -401,6 +401,16 @@ Bigg Boss 1-2.7K, movies/OTT under 1.3K.
   the background is the frame that SHOWS the story (from the footage check), and the creator's face is the
   sharpest HD facecam frame, much bigger. Install rembg for a clean cut-out:  python -m pip install rembg onnxruntime
 
+### v18.2 - fix: pictures did not match the voice-over (22 Dec 2026)
+- Bug: a scene number like "v1#5" meant the 5th of the best 14 scenes to the script writer, but the 5th of the
+  best 40 to the video editor (and the 5th of 30 to the gta idea writer). With 14 or fewer scenes per video they
+  agreed; gta now watches 4 moments (~25-30 scenes), so the editor cut different clips than the script described
+  (Total Gaming seaplane Short: a wardrobe and a kitchen under "dirt bike" and "seaplane").
+- Now every scene has ONE number per video, by time, used by the idea writer, script writer, fact check and editor.
+  The script writer also sees all scenes of a gta idea (30, not 14), so the idea's key scenes are available.
+- Shorts made before this fix: just re-render them - the editor reads an old script with the numbering it was
+  written with:  python -m dub_agent rerender "output\<run>_options\short_01"
+
 ### v18 - opt-in: Claude Code on your Claude plan (no API credits) + smarter ideas, hooks and review (21 Dec 2026)
 **Nothing changes unless you add `--plan`**: every command still uses your API key / Gemini as before.
 `python -m dub_agent --plan gta` runs every Claude step through Claude Code (`claude -p`, logged in with your
