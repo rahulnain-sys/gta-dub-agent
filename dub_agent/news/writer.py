@@ -438,6 +438,12 @@ def _length_brief(fmt: str, topic: dict, cfg: dict, minutes: float) -> tuple[str
     return length, 16000
 
 
+HUMAN = """VOICE (humanized, like a friend telling it - not a news anchor): short spoken Hinglish sentences, one idea
+each; react like a fan ("bhai", "socho", "aur tabhi"); cause and effect with "lekin" / "toh" / "aur phir"; no
+filler ("doston", "aaj hum dekhenge", "is video mein"); never describe the screen ("is clip mein dikh raha hai") -
+tell what HAPPENS; end on a question tied to this story that people want to answer in the comments."""
+
+
 def write_script(topic: dict, facts: dict, footage: list[dict], fmt: str, cfg: dict, minutes: float = 10,
                  extra: str = "") -> dict:
     from .. import llm
@@ -464,8 +470,10 @@ def write_script(topic: dict, facts: dict, footage: list[dict], fmt: str, cfg: d
     prompt = (extra + "\n" if extra else "") + f"""TOPIC: {topic.get('title')}
 ANGLE: {topic.get('angle', '')}
 STORY BEATS (the spine - tell these in order): {" -> ".join(str(b) for b in (topic.get("story") or []))}
-HOOK IDEA: {topic.get('hook', '')}
-COVER IDEA: {topic.get('opening_shot', '')}
+{("HOOK (CHOSEN - the first beat says exactly this line; you may only fix its Hinglish): " if topic.get("footage_first") else "HOOK IDEA: ") + str(topic.get('hook', ''))}
+COVER IDEA: {topic.get('opening_shot', '') or " | ".join(topic.get("cover_lines") or [])}
+{("KEY SCENES that show the story, in this order (the hook shows the first one): " + ", ".join(topic.get("key_refs") or [])) if topic.get("key_refs") else ""}
+{HUMAN if topic.get("footage_first") else ""}
 {length}
 {gaming_rule}
 

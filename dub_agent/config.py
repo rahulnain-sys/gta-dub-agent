@@ -98,6 +98,10 @@ DEFAULTS: dict = {
         "fixed_signoff": True,        # every video ends with the cta line above (the writer's own nudge is removed)
         "max_story_age_days": 7,
         "options_count": 10,          # python -m dub_agent options -> this many checked ideas
+        "gta_moments_per_video": 4,   # gta: most-replayed spots + most exciting caption minutes, watched per video
+        "outlier_channels": ["@FlagrantGamingHindi"],   # reference channels whose OUTLIER Shorts teach title shapes
+        "outlier_x": 2.5,             # an outlier = this many times the channel's median views ...
+        "outlier_min_views": 10000,   # ... and at least this many views
         "allow_raw_audio": False,     # NEVER play the creator's own voice / game sound in a Short (raw beats off)
         "original_only": True,        # v16: every option comes from an original upload/stream/broadcast and is SCANNED
                                       # before it is listed; pick uses those clips (never a YouTube search)
@@ -230,8 +234,12 @@ DEFAULTS: dict = {
         "frames_per_sheet": 9,
         "max_sheets": 6,
     },
+    # Claude Code backend (Pro/Max plan): model per task + limits. sonnet / opus / haiku or a full model id.
+    "claude_code": {"write_model": "sonnet", "fast_model": "haiku", "script_model": "opus",
+                    "timeout_seconds": 900},
     "brain": {
-        "provider": "auto",           # auto = Claude if ANTHROPIC_API_KEY is in .env, else Gemini | anthropic | gemini
+        "provider": "auto",           # auto = Claude Code on your Pro plan if `claude` is installed (no API credits),
+                                      # else the API if ANTHROPIC_API_KEY is set, else Gemini | anthropic (API) | gemini
         "model": "auto",              # auto = newest Flash model your key can use
         "fallback_models": [],
         "planner_model": "auto",      # auto = newest Pro model your key can use (falls back to Flash)

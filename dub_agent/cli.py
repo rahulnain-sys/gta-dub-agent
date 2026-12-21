@@ -67,12 +67,20 @@ def cmd_options(a, cfg):
 
 def cmd_gta(a, cfg):
     from .news.gta import gta_options
-    gta_options(cfg, videos=max(1, a.videos or int(cfg["news"].get("gta_videos", 8))))
+    gta_options(cfg, videos=max(1, a.videos or int(cfg["news"].get("gta_videos", 8))), wide=a.wide)
 
 
 def cmd_pick(a, cfg):
     from .news.make import pick
-    pick(cfg, [int(x) for x in a.numbers], a.from_dir, a.engine)
+    nums, hooks = [], {}
+    for x in a.numbers:                       # "2" or "2:B" (idea 2 with hook B)
+        n_, _, h = str(x).partition(":")
+        if not n_.isdigit():
+            raise SystemExit(f"'{x}' is not an option number (e.g. 2 or 2:B)")
+        nums.append(int(n_))
+        if h:
+            hooks[int(n_)] = h.strip().upper()[:1]
+    pick(cfg, nums, a.from_dir, a.engine, hooks=hooks)
 
 
 def cmd_long(a, cfg):
@@ -451,7 +459,8 @@ def main(argv=None):
 
     gt = sub.add_parser("gta", help="FOOTAGE FIRST: newest GTA 6 videos of the watch list -> their best moments -> "
                                     "Short ideas written from what is on screen (then: pick N)")
-    gt.add_argument("--videos", type=int, help="how many GTA 6 videos to watch (default 8, ~1 cent each)")
+    gt.add_argument("--videos", type=int, help="how many GTA 6 videos to watch (default 8)")
+    gt.add_argument("--wide", action="store_true", help="also GTA 6 videos trending on YouTube search")
     gt.set_defaults(func=cmd_gta)
 
     op = sub.add_parser("options", help="research today's news -> the 10 best checked Short ideas to choose from (nothing rendered)")
@@ -461,7 +470,7 @@ def main(argv=None):
     op.set_defaults(func=cmd_options)
 
     pk = sub.add_parser("pick", help="make the Shorts you chose from the last options list, e.g.  pick 2 5")
-    pk.add_argument("numbers", nargs="+", help="option numbers as printed by 'options'")
+    pk.add_argument("numbers", nargs="+", help="option numbers as printed by 'options' / 'gta'; 2:B = idea 2 with hook B")
     pk.add_argument("--from", dest="from_dir", help="an older options folder (default: the latest)")
     pk.add_argument("--engine", choices=engines)
     pk.set_defaults(func=cmd_pick)

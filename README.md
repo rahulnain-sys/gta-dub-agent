@@ -401,6 +401,31 @@ Bigg Boss 1-2.7K, movies/OTT under 1.3K.
   the background is the frame that SHOWS the story (from the footage check), and the creator's face is the
   sharpest HD facecam frame, much bigger. Install rembg for a clean cut-out:  python -m pip install rembg onnxruntime
 
+### v18 - Claude Code on your Pro plan (no API credits) + smarter ideas, hooks and review (21 Dec 2026)
+**Every Claude step now runs through Claude Code on your Pro/Max plan** (`claude -p`, your claude.ai login) - no
+Anthropic API credits. Default whenever `claude` is installed; the run prints "Brain: Claude Code (your Pro plan)".
+ANTHROPIC_API_KEY is removed from those calls on purpose (with it, Claude Code would bill the API). When the plan's
+5-hour limit is hit, the run stops and says so - run the same command again after the reset. Back to the API:
+`brain: provider: anthropic`. Models per step: `claude_code: write_model / fast_model / script_model`.
+
+One-time setup on the PC:
+1. Install Claude Code (https://claude.com/claude-code) and run `claude` once in a terminal; log in with your
+   claude.ai account (the subscription login, not an API key).
+2. `python -m dub_agent gta` -> `python -m dub_agent pick 1` (or `pick 1:B` for hook B).
+
+`gta` ideas (footage first, now deeper):
+- watches up to 4 hyped moments per video: YouTube's most-replayed spots AND the most exciting minutes in its captions
+- writes up to 2 ideas per video, each with 3 hooks (A curiosity / B stakes / C creator + surprise) and why, the
+  recommended one marked *, 3 cover lines, a viral score + reason and a ready ChatGPT thumbnail prompt
+- learns from our winners/flops, the benchmark's best titles and OUTLIER Shorts (2.5x+ a reference channel's median
+  views: news: outlier_channels) - their title shape, never their topic
+- `gta --wide` adds GTA 6 videos trending on YouTube search (viral player clips)
+- pick writes THUMBNAIL_chatgpt.txt in the Short's folder (paste it into ChatGPT, attach a facecam frame if wanted)
+Script: the chosen hook is the first line; a "humanized" voice rule (friend telling it, lekin/toh chains, no filler,
+never "is clip mein dikh raha hai").
+Review (free on the plan, so it runs on every Short): 8 scores - hook, readability, motion, variety, composition,
+accuracy, sound sync, scene match. UPLOAD only with an average of 8+ and nothing under 7, else FIX FIRST + fixes.
+
 ### v17.1 - never the creator's own voice (18 Dec 2026)
 - A Short played 2-3 s of the creator's real voice: the script writer could mark a beat "raw" (play the original
   audio, no narration). Raw beats are now OFF: the writer is told never to use them, they are removed when the
