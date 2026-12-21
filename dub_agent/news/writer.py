@@ -43,15 +43,31 @@ FORMATS = {
 }
 
 
+REF_SCHEME = "stable"
+
+
+def stable_refs(footage: list[dict]) -> dict:
+    """ref -> (video index, scene). EVERY scene of a video, numbered by time: "v1#5" is always the 5th scene of
+    video 1, whichever subset a prompt shows. (Before 22 Dec the number was the position among the best N scenes,
+    and N differed between the idea writer (30), the script writer (14) and the editor (40): with more than 14
+    scenes per video - gta watches 4 moments - the editor cut a different clip than the script meant.)"""
+    refs = {}
+    for vi, it in enumerate(footage):
+        for sj, sc in enumerate(sorted(it.get("scenes") or [], key=lambda s: float(s["start"]))):
+            sc["_ref"] = f"v{vi + 1}#{sj + 1}"
+            refs[sc["_ref"]] = (vi, sc)
+    return refs
+
+
 def scene_catalog(footage: list[dict], max_per_video: int = 40, min_score: float = 0.0) -> str:
     rows = []
+    stable_refs(footage)
     for vi, it in enumerate(footage):
         if not it.get("scenes"):
             continue
         rows.append(f"VIDEO v{vi + 1}: \"{it.get('title', '')[:80]}\" by {it.get('channel', '?')}")
         best = sorted(it["scenes"], key=lambda s: -float(s.get("score", 0)))[:max_per_video]
-        for sj, sc in enumerate(sorted(best, key=lambda s: s["start"])):
-            sc["_ref"] = f"v{vi + 1}#{sj + 1}"          # numbering must match editor._scene_lookup
+        for sc in sorted(best, key=lambda s: float(s["start"])):
             if float(sc.get("score", 0) or 0) < min_score or str(sc.get("category", "")).lower() == "junk":
                 continue                                  # logos / black frames / end screens are not offered at all
             tags = ("" + (" FACE" if sc.get("face") or sc.get("facecam") else "")
@@ -485,7 +501,7 @@ VERIFIED RESEARCH (use only these facts; label claims as claims - "dawa hai", "a
  if facts.get("said") else ""}
 
 FOOTAGE SCENES you can show (pick the scene that matches what the narration says at that moment):
-{scene_catalog(footage, 14 if fmt == "short" else 40, min_score)}
+{scene_catalog(footage, (30 if topic.get("footage_first") else 14) if fmt == "short" else 40, min_score)}
 """
     an = cfg.get("anthropic", {})
     task = str(an.get("short_script_task", "script") if fmt == "short" else an.get("long_script_task", "script"))
@@ -528,6 +544,7 @@ FOOTAGE SCENES you can show (pick the scene that matches what the narration says
     data["format"] = str(data.get("format") or topic.get("format") or "story").lower()
     data["tags"] = [str(t).strip().lstrip("#") for t in (data.get("tags") or []) if str(t).strip()][:15]
     data["category"] = topic.get("category", "gaming")
+    data["ref_scheme"] = REF_SCHEME              # the editor reads "v1#5" with the same numbering
     if fmt == "short":
         log(f"   script: {len(beats)} beats, format '{data['format']}', roles: "
             + " > ".join(b["role"] or "-" for b in beats))

@@ -252,11 +252,18 @@ def _card_frame(out: Path, fmt: str, footage: list[dict]) -> Path:
     return out
 
 
-def _scene_lookup(footage: list[dict]) -> dict:
-    """ref ("v2#5") -> (video index, scene). Numbering must match writer.scene_catalog."""
+def _scene_lookup(footage: list[dict], script: dict | None = None, fmt: str = "short") -> dict:
+    """ref ("v2#5") -> (video index, scene), with the SAME numbering the script was written with.
+    New scripts (ref_scheme "stable"): every scene of a video numbered by time - see writer.stable_refs.
+    Older scripts: position among the best N scenes, N = what the writer showed (14 for a Short, 40 for a long
+    video). The editor used 40 for both, so a Short whose videos had more than 14 scenes got the wrong clips."""
+    from .writer import REF_SCHEME, stable_refs
+    if (script or {}).get("ref_scheme") == REF_SCHEME:
+        return stable_refs(footage)
+    n = 14 if fmt == "short" else 40
     refs = {}
     for vi, it in enumerate(footage):
-        for sj, sc in enumerate(sorted(sorted(it.get("scenes") or [], key=lambda s: -float(s.get("score", 0)))[:40],
+        for sj, sc in enumerate(sorted(sorted(it.get("scenes") or [], key=lambda s: -float(s.get("score", 0)))[:n],
                                        key=lambda s: s["start"])):
             refs[f"v{vi + 1}#{sj + 1}"] = (vi, sc)
     return refs
@@ -869,7 +876,7 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
         speed = min(speed, 1.0)              # the Edge voice is already sped up by its own "rate"
 
     # ---------------- 2) timeline: where every beat (and, with word sync, every word) sits
-    refs = _scene_lookup(footage)
+    refs = _scene_lookup(footage, script, fmt)
     twist_gap = float(n.get("twist_pause", 0.28)) if fmt == "short" else 0.0
     t, li = 0.0, 0
     timeline: list[tuple[int, float, float]] = []
@@ -1158,7 +1165,9 @@ def _short_thumbnail(vdir, video, script, shots, footage, refs, tmp, pc, cfg, lo
     cand = []
     # the frame that SHOWS the story (the stolen car, the diner robbery) - what the benchmark's covers are built on
     facts_p = vdir / "facts.json"
-    keys = (read_json(facts_p).get("footage_check") or {}).get("key_refs") if facts_p.exists() else None
+    fc_ = (read_json(facts_p).get("footage_check") or {}) if facts_p.exists() else {}
+    # key_refs only when written with the same numbering as this script (older checks used their own)
+    keys = fc_.get("key_refs") if fc_.get("ref_scheme") == script.get("ref_scheme") else None
     for r_ in [script.get("cover_scene")] + list(keys or []):
         ref = refs.get(str(r_))
         if ref and not ref[1].get("junk") and not ref[1].get("facecam") and ref not in cand:

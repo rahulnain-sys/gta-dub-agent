@@ -290,7 +290,8 @@ def make_one(topic: dict, fmt: str, tdir: Path, cfg: dict, headlines: list[dict]
         fc = fact_check(script, topic, facts, cfg)
         # the last read before anything is voiced: duplicates, contradictions, flow (Sonnet, ~1 cent)
         from .factcheck import final_review
-        fr = final_review(script, topic, facts, cfg, items, 14 if fmt == "short" else 40)
+        fr = final_review(script, topic, facts, cfg, items,
+                          (30 if topic.get("footage_first") else 14) if fmt == "short" else 40)
         if fc["changed"] or fr["changed"]:
             from .writer import finish_script
             script = finish_script(script, facts, cfg)          # new Hindi voice text for the changed lines
