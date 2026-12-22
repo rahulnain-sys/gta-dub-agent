@@ -24,20 +24,19 @@ from ..utils import log, warn
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
                     "Chrome/131.0 Safari/537.36", "Accept-Language": "en-US,en;q=0.9"}
 
-# Handles checked on YouTube, 12 Dec 2026 (all resolve to the right channel).
+# Handles looked up with YouTube channel search and checked for recent uploads, 22 Dec 2026.
 DEFAULT_EVENT_CHANNELS = {
     # official broadcasters: the tournament itself
-    "broadcast": ["@PUBGMOBILEEsports", "@PUBGEsports", "@KRAFTONINDIAESPORTS", "@BattlegroundsMobileIN",
-                  "@FreeFireIndiaOfficial", "@FreeFireEsports", "@valorantesports", "@EsportsWorldCup",
+    "broadcast": ["@PUBGMOBILEEsports", "@PUBGEsports", "@KRAFTONINDIAESPORTS", "@BattlegroundsMobile_IN",
+                  "@FreeFireIndiaOfficial", "@freefireesportsofficial", "@FFIEsports", "@valorantesports", "@ewc",
                   "@NODWINGaming"],
     # Indian orgs + pro players who stream watch parties / scrims / finals
     "orgs": ["@S8ULGG", "@GodLikeEsportss", "@officialscoutop", "@JONATHANGAMINGYT", "@MortaLyt",
-             "@TeamInsaneEsports", "@SnaxGaming", "@Goblin_Official", "@ClutchGodYT", "@SpowerYT",
-             "@ReckoningEsports", "@TeamTamilas", "@K9Esports",
-             # added 17 Dec 2026 (BGMI creators, teams, watch-party streamers) - not yet checked on YouTube; the
-             # hype scan reports any handle it can't read
-             "@8bitthug", "@8bitGoldy", "@Jokerkihavelii", "@NeyooYT", "@RevenantEsports", "@TeamSoulOfficial",
-             "@OrangutanEsports", "@TeamXSparkOfficial", "@DynamoGaming"],
+             "@SnaxGaming", "@goblinbgmi", "@clutchgod960", "@SPowerGaming", "@S8ULSID",
+             "@soulregaltos9810", "@Hastarlive",
+             # added 17 Dec 2026 (BGMI creators, teams, watch-party streamers)
+             "@8bitthug", "@8bitGoldygg", "@Jokerkihavelii", "@NEYOOGAMINGYT", "@RevenantEsports",
+             "@Orangutan_TV", "@TeamXSparkBGMI", "@DynamoGaming"],
 }
 
 # words that make a stream an EVENT (not a casual stream)

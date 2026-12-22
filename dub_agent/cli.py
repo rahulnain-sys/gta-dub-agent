@@ -65,10 +65,16 @@ def cmd_options(a, cfg):
     options(cfg, count=max(3, a.count or int(cfg["news"].get("options_count", 10))), focus=a.focus or n.get("focus", "auto"), topic=topic)
 
 
+def cmd_radar(a, cfg):
+    from .news.radar import show
+    show(cfg, a.game, a.hours, a.every)
+
+
 def cmd_gta(a, cfg):
     from .news.gta import gta_options
     games = ["gta", "bgmi"] if a.game == "all" else [a.game]
-    gta_options(cfg, videos=max(1, a.videos or int(cfg["news"].get("gta_videos", 8))), wide=a.wide, games=games)
+    gta_options(cfg, videos=max(1, a.videos or int(cfg["news"].get("gta_videos", 8))), wide=a.wide, games=games,
+                hours=a.hours, url=a.url)
 
 
 def cmd_pick(a, cfg):
@@ -475,7 +481,15 @@ def main(argv=None):
     gt.add_argument("--wide", action="store_true", help="also videos trending on YouTube search")
     gt.add_argument("--game", choices=["gta", "bgmi", "all"], default="gta",
                     help="gta (default) | bgmi = BGMI creator streams, official tournaments, watch parties | all")
+    gt.add_argument("--hours", type=float, help="only videos of the last N hours, e.g. 6 (default 24, more on a quiet day)")
+    gt.add_argument("--url", help="make ideas from this one video (e.g. one the radar found)")
     gt.set_defaults(func=cmd_gta)
+
+    rd = sub.add_parser("radar", help="FREE: what is going viral right now (breakouts, rising topics) - no Claude calls")
+    rd.add_argument("--game", choices=["gta", "bgmi"], default="gta")
+    rd.add_argument("--hours", type=float, default=24, help="how far back to look (default 24)")
+    rd.add_argument("--every", type=int, default=0, help="keep scanning every N minutes and beep on a new breakout")
+    rd.set_defaults(func=cmd_radar)
 
     op = sub.add_parser("options", help="research today's news -> the 10 best checked Short ideas to choose from (nothing rendered)")
     op.add_argument("subject", nargs="*", help='optional: limit the ideas to your subject, e.g. "PMGC 2026"')
@@ -571,7 +585,7 @@ def main(argv=None):
     cfg = load_config(a.config)
     if a.plan:
         cfg.setdefault("brain", {})["provider"] = "claude_code"
-    if a.cmd not in ("check", "auth", "discover", "schedule", "add-creator", "models", "approve", "reject", "pending"):
+    if a.cmd not in ("check", "auth", "discover", "schedule", "add-creator", "models", "approve", "reject", "pending", "radar"):
         need_binary("ffmpeg")
         need_binary("ffprobe")
     a.func(a, cfg)

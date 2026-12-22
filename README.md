@@ -401,6 +401,29 @@ Bigg Boss 1-2.7K, movies/OTT under 1.3K.
   the background is the frame that SHOWS the story (from the footage check), and the creator's face is the
   sharpest HD facecam frame, much bigger. Install rembg for a clean cut-out:  python -m pip install rembg onnxruntime
 
+### v20 - early radar: what is going viral in the last 24 h, before everyone has it (22 Dec 2026)
+```
+python -m dub_agent radar                         # FREE, ~10 s: GTA 6 breakouts + rising topics (no Claude calls)
+python -m dub_agent radar --game bgmi --hours 6   # only the last 6 hours
+python -m dub_agent radar --every 30              # keep scanning, beep on a NEW breakout
+python -m dub_agent --plan gta                    # ideas from what is breaking out now (last 24 h)
+python -m dub_agent --plan gta --hours 6          # only the last 6 hours
+python -m dub_agent --plan gta --url "<video>"    # ideas from one video the radar found
+```
+- Before: videos up to 72 h old, sorted by creator priority - a 60 h old star video beat a breakout of today.
+- Now: YouTube search "uploaded today / last hour" for ANY channel (real, hour-accurate upload ages) + the watch
+  list, ranked 0-100 by: views against that channel's OWN normal at the same age, views per hour (really measured
+  from the 2nd scan on), freshness, rising phrases, star/Hindi bonus. Minus: plain "rank push live" streams, other
+  scripts, under 10K views, topics a reference channel already posted.
+- `gta` uses the last 24 h (news: fresh_hours); 48 / 72 h only on a day with too few videos, and says so.
+- Very fresh videos have no replay graph and often no captions: their moments are now found by LOUDNESS (shouts,
+  crashes, crowd) from the smallest audio track. Streams still running are skipped.
+- Ideas are ordered by moment quality (60 %) + radar score (40 %) and show a NOW: line.
+- Channel handles checked with YouTube search: 19 were dead, abandoned or wrong (@TGG was a school choir) -> replaced or removed (TGG,
+  Kai Cenat Live, Goldy, Neyoo, BGMI official, Nought, IlloJuan, SPower, Goblin, ClutchGod...); Sid, Regaltos and
+  Hastar added.
+- "x normal" is an estimate from a simple age curve: read it as weak / normal / strong.
+
 ### v19 - BGMI too: `gta --game bgmi` / `--game all` (22 Dec 2026)
 ```
 python -m dub_agent --plan gta --game bgmi     # BGMI ideas only
