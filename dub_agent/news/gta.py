@@ -28,7 +28,10 @@ from .radar import topics_text
 GAMES = {
     "gta": {
         "label": "GTA 6", "stars_key": "star_creators",
-        "title_re": r"\bgta\b|gta ?(6|vi|v|5)\b|grand theft|vice city|leonida|los santos",
+        # a title that names only GTA 5 / Online / RP is another game ("GTA 6 VS GTA 5" stays)
+        "title_re": r"^(?=.*(gta ?-?(6|vi)\b|grand theft auto (6|vi)\b|leonida))|"
+                    r"^(?!.*(gta ?-?(5|v|4|iv|3|iii)\b|gta online|grand theft auto (5|v)\b|san andreas|fivem|\brp\b|"
+                    r"los santos|sumo)).*(\bgta\b|grand theft|vice city)",
         "generic": "the 2 most exciting, funny or surprising moments of this video - a chase, crash, robbery, stunt, "
                    "fail, secret found, big reaction, a twist - each something a 45-second Short can show from start "
                    "to payoff",
