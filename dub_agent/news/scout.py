@@ -293,6 +293,8 @@ def mine_video(cfg: dict, x: dict, media: Path, k: int = 2, sample_if_no_heatmap
             if any(w in str(e).lower() for w in _BLOCK_WORDS):
                 raise VideoBlocked("YouTube asks to sign in / confirm age for this video - refresh cookies.txt") from None
             raise
+    if info.get("live_status") in ("is_live", "is_upcoming"):
+        raise VideoBlocked("still live / not started - it can be cut when the stream has ended")
     dur = float(info.get("duration") or 0)
     if windows:                       # the minutes where the story happens (found in the video's captions)
         peaks = [(float(a), float(b), 1.0) for a, b in windows]

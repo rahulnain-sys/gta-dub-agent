@@ -60,16 +60,16 @@ DEFAULT_WATCH = {
                "@Jokerkihavelii", "@RONGAMING72", "@CarryisLive", "@officialscoutop", "@MortaLyt", "@JONATHANGAMINGYT",
                "@PAYALGAMING", "@GyanGaming", "@DynamoGaming", "@SnaxGaming", "@8bitthug",
                "@S8ULGG", "@GodLikeEsportss", "@KRAFTONINDIAESPORTS", "@PUBGMOBILEEsports", "@PUBGEsports",
-               "@TeamInsaneEsports", "@Goblin_Official", "@ClutchGodYT", "@SpowerYT", "@NODWINGaming",
+               "@goblinbgmi", "@clutchgod960", "@SPowerGaming", "@NODWINGaming",
                # GTA VI's most-watched creators worldwide (Streams Charts, launch window) - big moments + footage
-               "@IShowSpeed", "@TypicalGamer", "@KaiCenat", "@WindahBasudara", "@LOUDCoringa", "@DjMaRiiO",
-               "@IlloJuan",
+               "@IShowSpeed", "@TypicalGamer", "@KaiCenatLive", "@WindahBasudara", "@LOUDCoringa", "@DjMaRiiO",
+               "@IlloJuan_",
                # biggest dedicated GTA channels: secrets, stunts, walkthroughs, patch breakdowns
-               "@Nought", "@SpeirsTheAmazingHD", "@GTASeriesVideos", "@OneSpotGaming", "@DarkViperAU", "@TGG",
+               "@NoughtPointFourLIVE", "@SpeirsTheAmazingHD", "@GTASeriesVideos", "@OneSpotGaming", "@DarkViperAU", "@TGG_",
                "@Shirrako", "@BenGun", "@Dimucc",
                # BGMI: official channels, creators, teams, watch-party streamers
-               "@BattlegroundsMobileIN", "@8bitGoldy", "@NeyooYT", "@RevenantEsports", "@TeamSoulOfficial",
-               "@OrangutanEsports", "@TeamXSparkOfficial"],
+               "@BattlegroundsMobile_IN", "@S8ULSID", "@soulregaltos9810", "@8bitGoldygg", "@NEYOOGAMINGYT", "@RevenantEsports",
+               "@Orangutan_TV", "@TeamXSparkBGMI", "@Hastarlive"],
     "entertainment": ["@jiohotstarreality", "@colorstv", "@MTVIndiaa", "@SharkTankIndia"],
 }
 

@@ -98,6 +98,9 @@ DEFAULTS: dict = {
         "fixed_signoff": True,        # every video ends with the cta line above (the writer's own nudge is removed)
         "max_story_age_days": 7,
         "options_count": 10,          # python -m dub_agent options -> this many checked ideas
+        "fresh_hours": 24,            # gta: only videos of the last N hours (48 / 72 only when there are too few)
+        "radar_channels": 40,         # radar: read the "normal" of this many newly found channels (free)
+        "radar_alert_score": 60,      # radar --every: alert from this score (0-100)
         "gta_moments_per_video": 4,   # gta: most-replayed spots + most exciting caption minutes, watched per video
         "outlier_channels": ["@FlagrantGamingHindi"],   # reference channels whose OUTLIER Shorts teach title shapes
         "outlier_x": 2.5,             # an outlier = this many times the channel's median views ...
@@ -149,17 +152,17 @@ DEFAULTS: dict = {
                           "@thecasetoopapa", "@triggeredinsaan", "@CarryisLive", "@BeastBoyShub", "@FukraInsaan",
                           "@shreemanlegendliveofficial",
                           # global GTA VI top 3 (Streams Charts) - only an upload/stream of a GAME counts (below)
-                          "@IShowSpeed", "@KaiCenat", "@TypicalGamer",
+                          "@IShowSpeed", "@KaiCenatLive", "@TypicalGamer",
                           # BGMI creators: their streams / watch parties are where esports drama happens on camera
-                          "@officialscoutop", "@MortaLyt", "@JONATHANGAMINGYT", "@SnaxGaming", "@8bitGoldy",
-                          "@8bitthug", "@Jokerkihavelii", "@NeyooYT"],
+                          "@officialscoutop", "@MortaLyt", "@JONATHANGAMINGYT", "@SnaxGaming", "@8bitGoldygg",
+                          "@8bitthug", "@Jokerkihavelii", "@NEYOOGAMINGYT"],
         # BGMI ideas (gta --game bgmi): mined first, in this order - creators, pros, orgs, then official channels
         "bgmi_stars": ["@officialscoutop", "@MortaLyt", "@JONATHANGAMINGYT", "@SnaxGaming", "@8bitthug",
-                       "@Jokerkihavelii", "@DynamoGaming", "@GodLikeEsportss", "@S8ULGG", "@TeamInsaneEsports",
-                       "@KRAFTONINDIAESPORTS", "@BattlegroundsMobileIN", "@NODWINGaming"],
-        "bgmi_max_hours": 48,         # BGMI news moves fast: only videos/streams from the last 48 h
+                       "@Jokerkihavelii", "@8bitGoldygg", "@NEYOOGAMINGYT", "@S8ULSID", "@DynamoGaming", "@GodLikeEsportss", "@S8ULGG",
+                       "@KRAFTONINDIAESPORTS", "@BattlegroundsMobile_IN", "@NODWINGaming"],
+        "bgmi_max_hours": 48,         # BGMI: never older than this, even on a quiet day
         # these stars count only when the upload's title names a game (an IRL / "just chatting" live is skipped)
-        "game_only_stars": ["@IShowSpeed", "@KaiCenat", "@TypicalGamer"],
+        "game_only_stars": ["@IShowSpeed", "@KaiCenatLive", "@TypicalGamer"],
         # order = priority: the moment miner takes star uploads in this order, newest upload of each
         "caption_upper": True,
         "short_caption_size": 100,

@@ -6,8 +6,8 @@ python -m dub_agent pick 2           make idea 2 with its recommended hook
 python -m dub_agent pick 2:B         make idea 2 with hook B
 
 How an idea is found (v18):
-  1. candidates: the newest GTA 6 long uploads/streams of the star creators first, then the rest of the watch list
-     (and with --wide the trend scout's GTA 6 videos), one per channel, never a video we used in the last 10 days
+  1. candidates: the early radar (radar.py) - what is breaking out in the last 24 h on ANY channel, against that
+     channel's own normal; one video per channel, never a video we used in the last 10 days
   2. the most hyped moments of each video: YouTube's 'most replayed' spots AND the most exciting minutes found in its
      captions (both - a fresh video has no replay graph yet), 40-60 s each, downloaded at 360p and watched
   3. Claude writes up to 2 ideas per video ONLY from those scenes, with 3 hooks (A/B/C), a hook analysis, cover
@@ -22,8 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from ..utils import ensure_dir, log, warn, write_json
-
-import re
+from .radar import topics_text
 
 # what each game's ideas are built from (footage first). Add a game here + its creators in config to support it.
 GAMES = {
@@ -37,7 +36,8 @@ GAMES = {
                 "in GTA 6: stunts, heists, chases, secrets, fails, reactions.",
         "title": '"<Creator> <did a specific thing> in GTA 6. <Short twist>."',
         "cover_eg": '"STOLEN = MINE?", "6 STAR?"',
-        "search": ["GTA 6 hindi", "GTA 6 funny moments", "GTA 6 gameplay"],
+        "radar": ["GTA 6", "GTA 6 hindi", "GTA 6 secret", "GTA 6 funny moments", "GTA 6 glitch", "GTA 6 live hindi"],
+        "search": ["GTA 6 gameplay", "GTA 6 easter egg", "GTA 6 stunt", "GTA 6 police chase"],
     },
     "bgmi": {
         "label": "BGMI", "stars_key": "bgmi_stars", "events": True,
@@ -54,7 +54,8 @@ GAMES = {
         "title": '"<Creator / Team> <did a specific thing> in BGMI. <Short twist>." (for a tournament: "<Team> '
                  '<did X> in <Event>. <Twist>.")',
         "cover_eg": '"1 VS 4?", "LAST CIRCLE?"',
-        "search": ["BGMI live clutch", "BGMI funny moments hindi", "BGMI tournament highlights"],
+        "radar": ["BGMI", "BGMI live hindi", "BGMI clutch", "BGMI esports", "PUBG Mobile esports", "BGMI funny moments"],
+        "search": ["BGMI tournament highlights", "BGMI news", "BGMI 1v4", "BGMI watch party"],
     },
 }
 
@@ -67,6 +68,9 @@ SCENES:
 {cat}
 SAID:
 {said}
+
+HOW IT IS DOING RIGHT NOW (measured): {momentum}
+RISING TOPICS TODAY (phrases several different channels suddenly use in their titles): {rising}
 
 WHAT WORKS (real data):
 {learn}
@@ -90,6 +94,8 @@ For each idea:
   (place, car, action, lighting) as a dramatic, sharp, high-contrast game screenshot look, big empty space at the
   top for "{game}" + the cover text, no real person's face, no logos.
 - viral: 1-10 with "why_viral" (max 15 words): would a {game} fan stop, watch to the end and share it?
+  Being EARLY counts: prefer the moment people will talk about in the next 24 hours, and a rising topic when the
+  scenes really show it. A moment every channel already posted is worth less. Never mention views, speed or hours.
 Return JSON only: {{"ideas": [{{"title": "...", "angle": "one line", "hooks": {{"A": {{"line": "...", "why": "..."}},
 "B": {{...}}, "C": {{...}}}}, "best_hook": "A", "story": ["...", "...", "...", "..."], "key_refs": ["v1#2"],
 "on_screen": "2 sentences: what these clips really show", "cover": ["...", "...", "..."],
@@ -112,78 +118,156 @@ def _learn(cfg: dict) -> str:
     return "\n".join(p for p in parts if p)[:6000] or "(no data yet)"
 
 
-def _candidates(cfg: dict, n: int, wide: bool = False, game: str = "gta", pool: list | None = None) -> list[dict]:
+def _candidates(cfg: dict, n: int, wide: bool = False, game: str = "gta", hours: float | None = None) -> tuple[list, list]:
+    """(videos to watch, rising topics). The radar ranks what is breaking out NOW; only the last 24 h count (or
+    --hours). On a quiet day the window grows to 48 / 72 h, and the log says so."""
+    from . import radar as R
     from .scout import recent_footage
-    from .topics import scan_hype
-    g = GAMES[game]
-    nc = cfg.get("news", {})
+    g, nc = GAMES[game], cfg.get("news", {})
     used = recent_footage(float(nc.get("footage_reuse_days", 10)))
-    max_h = float(nc.get(f"{game}_max_hours", nc.get("gta_max_hours", 72)))
-    rank = {s.lower(): i for i, s in enumerate(nc.get(g["stars_key"]) or [])}
-    title_re = re.compile(g["title_re"], re.I)
-    pool = list(pool if pool is not None else scan_hype(cfg, "gaming", keep_all=True))
-    if g.get("events"):                        # official tournament broadcasts + org watch parties (finished ones)
-        try:
-            from .events import scan_events
-            pool += [dict(x, handle=x.get("channel"), event=True) for x in scan_events(cfg)
-                     if not x.get("live") and x.get("hours") is not None]
-        except Exception as e:  # noqa: BLE001
-            warn(f"   event radar skipped ({str(e)[:60]})")
-    if wide:
-        try:
-            from .scout import discover_trending
-            pool += [dict(x, handle=x.get("channel_url") or x.get("channel")) for x in
-                     discover_trending(cfg, "gaming", g["search"])]
-        except Exception as e:  # noqa: BLE001
-            warn(f"   trend scout skipped ({str(e)[:60]})")
-    seen_url = set()
-    vids = []
-    for x in pool:
-        vid = x["url"].split("v=")[-1][:11]
-        if (vid in seen_url or vid in used or x.get("is_short") or not title_re.search(x.get("title", ""))
-                or x.get("live") or float(x.get("hours") or 999) > max_h):
-            continue
-        seen_url.add(vid)
-        vids.append(x)
-    vids.sort(key=lambda x: (rank.get(str(x.get("handle", "")).lower(), 99), -float(x.get("hype") or 0)))
-    out, seen = [], set()
-    for x in vids:                              # one video per channel: the star's newest, else the hottest
-        if x.get("handle") in seen:
-            continue
-        seen.add(x.get("handle"))
-        out.append(x)
-    for x in out:
-        x["star"] = x.get("star") or str(x.get("handle", "")).lower() in rank
+    game_only = {h.lower() for h in nc.get("game_only_stars") or []}
+    first = float(hours or nc.get("fresh_hours", 24))
+    windows = [first] if hours else sorted({first, 48.0, float(nc.get(f"{game}_max_hours", 72))} - {
+        h for h in (48.0,) if h < first})
+    r = R.scan(cfg, game, max(windows), wide)
+    out: list[dict] = []
+    for w in windows:
+        out, seen = [], set()
+        for x in r["videos"]:                  # best radar score first, one video per channel
+            ch = str(x.get("channel_id") or x.get("handle") or x.get("channel")).lower()
+            if x["hours"] > w or R._vid(x["url"]) in used or ch in seen:
+                continue
+            seen.add(ch)
+            out.append(x)
+        if len(out) >= min(n, 4):
+            break
+        if w != windows[-1]:
+            log(f"   only {len(out)} usable {g['label']} video(s) in the last {w:.0f}h - looking further back")
+    for x in out[:n]:
         x["_game"] = game
-    log(f"   {len(vids)} {g['label']} upload(s) in the last {max_h:.0f}h; checking {min(n, len(out))}: "
-        + "; ".join(f"{x.get('channel', '')}: {x['title'][:40]}" for x in out[:n]))
-    return out[:n]
+        x["star"] = bool(x.get("star")) and str(x.get("handle", "")).lower() not in game_only
+        log(f"   watch [{x['radar']:.0f}/100] {x.get('channel', '')}: {x['title'][:50]}  ({x['tag']})")
+    return out[:n], r["topics"]
+
+
+def _from_url(url: str, game: str) -> dict:
+    """Ideas from ONE video the user (or the radar) names."""
+    import time
+
+    from ..discover import _ydl
+    with _ydl({"noplaylist": True}) as y:
+        i = y.extract_info(url, download=False) or {}
+    if not i.get("id"):
+        raise SystemExit(f"YouTube did not give this video: {url}  (check the link and cookies.txt)")
+    ts = i.get("timestamp") or i.get("release_timestamp")
+    h = max(0.3, (time.time() - ts) / 3600) if ts else 24.0
+    v = int(i.get("view_count") or 0)
+    return {"title": i.get("title") or "", "channel": i.get("channel") or "", "handle": i.get("uploader_id") or "",
+            "channel_id": i.get("channel_id") or "", "url": f"https://www.youtube.com/watch?v={i['id']}", "views": v,
+            "hours": h, "hours_exact": bool(ts), "group": "gaming", "_game": game, "radar": 50.0,
+            "speed": v / max(1.0, h), "tag": f"{h:.0f}h old | {v / max(1.0, h) / 1000:.1f}K views/h"}
+
+
+def loud_peaks(path, k: int = 3, gap: float = 90.0) -> list[tuple[float, float]]:
+    """The k seconds where the sound jumps most above its surroundings (shouting, crash, crowd) as (t, jump in dB).
+    Works on a video of any age: no replay graph, no captions needed."""
+    import subprocess
+
+    import numpy as np
+    sr, lv, rest = 4000, [], b""
+    p = subprocess.Popen(["ffmpeg", "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"],
+                         stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
+    try:
+        while True:
+            buf = p.stdout.read(sr * 2 * 60)
+            if not buf:
+                break
+            buf = rest + buf
+            n = len(buf) // (sr * 2)
+            rest = buf[n * sr * 2:]
+            if n:
+                a = np.frombuffer(buf[: n * sr * 2], dtype="<i2").astype(np.float32).reshape(n, sr)
+                lv.append(np.sqrt((a ** 2).mean(axis=1)) + 1.0)
+    finally:
+        p.stdout.close()
+        p.wait()
+    if not lv:
+        return []
+    db = 20 * np.log10(np.concatenate(lv))
+    if len(db) < 60:
+        return []
+    sm = np.convolve(db, np.ones(4) / 4, "same")                 # a burst of ~4 s, not one click
+    w = min(len(db) // 2 * 2 + 1, 241)                           # its surroundings: +-2 minutes
+    pad = np.pad(sm, w // 2, mode="edge")
+    base = np.convolve(pad, np.ones(w) / w, "valid")
+    jump = (sm - base)[: len(sm)]
+    lo, hi = int(len(db) * 0.03), int(len(db) * 0.97)            # not the intro / outro music
+    out: list[tuple[float, float]] = []
+    for t in np.argsort(-jump):
+        if len(out) >= k or jump[t] < 3:
+            break
+        if lo <= t <= hi and all(abs(t - o[0]) >= gap for o in out):
+            out.append((float(t), round(float(jump[t]), 1)))
+    return out
+
+
+def _loud_windows(x: dict, media: Path, k: int) -> list[list[float]]:
+    """Download only the smallest audio track (a few MB) and return windows around its loudest moments."""
+    from ..discover import cookie_opts
+    from ..utils import ydl_download
+    vid = x["url"].split("v=")[-1][:11]
+    media.mkdir(parents=True, exist_ok=True)
+    have = [f for f in media.glob(f"{vid}_audio.*") if f.suffix != ".part"]
+    if not have:
+        ydl_download(x["url"], {"quiet": True, "no_warnings": True, "noplaylist": True, "format": "wa/w",
+                                "outtmpl": str(media / f"{vid}_audio.%(ext)s"), **cookie_opts()}, 150, "audio download")
+        have = [f for f in media.glob(f"{vid}_audio.*") if f.suffix != ".part"]
+    peaks = loud_peaks(have[0], k) if have else []
+    if peaks:
+        log("   loudest moments of " + x["title"][:35] + ": "
+            + ", ".join(f"{int(t) // 60}:{int(t) % 60:02d} (+{d:.0f} dB)" for t, d in peaks))
+    return [[max(0.0, t - 22), t + 16] for t, _ in peaks]        # what led to it + the reaction
 
 
 def _moments(x: dict, cfg: dict, media: Path) -> list[dict]:
-    """The most hyped parts: 'most replayed' spots + the most exciting minutes in the captions (not overlapping)."""
-    from .scout import locate_story, mine_video
+    """The most hyped parts: 'most replayed' spots + the most exciting minutes in the captions + the loudest
+    moments (a video a few hours old often has no replay graph and no captions yet) - never overlapping."""
+    from .. import llm
+    from .scout import VideoBlocked, locate_story, mine_video
     k = int(cfg.get("news", {}).get("gta_moments_per_video", 4))
     ev = bool(x.get("event"))                 # tournament broadcast: ads / caster desk / countdown are junk
     moms = mine_video(cfg, x, media, max(1, k - 2), event=ev)        # replay graph (empty for a very fresh video)
-    try:
-        r = locate_story(cfg, x["url"], x["title"], GAMES[x.get("_game", "gta")]["generic"])
-        have = [(m["start"], m["end"]) for m in moms]
-        win = [[m["start"], m["end"]] for m in r.get("moments") or []
-               if all(m["end"] < a - 5 or m["start"] > b + 5 for a, b in have)][: k - len(moms)]
-    except Exception as e:  # noqa: BLE001
-        from .scout import VideoBlocked
-        if isinstance(e, VideoBlocked):
+
+    def add(win):
+        nonlocal moms
+        new = []
+        for a, b in win:
+            if all(b < m["start"] - 5 or a > m["end"] + 5 for m in moms) and all(b < c - 5 or a > d + 5 for c, d in new):
+                new.append([a, b])
+        new = new[: k - len(moms)]
+        if new:
+            moms += mine_video(cfg, x, media, len(new), windows=new, event=ev)
+    if len(moms) < k:
+        try:
+            r = locate_story(cfg, x["url"], x["title"], GAMES[x.get("_game", "gta")]["generic"])
+            add([[m["start"], m["end"]] for m in r.get("moments") or []])
+        except (VideoBlocked, llm.CreditsExhausted):
             raise
-        win = []
-    if win:
-        moms += mine_video(cfg, x, media, len(win), windows=win, event=ev)
+        except Exception as e:  # noqa: BLE001
+            warn(f"   captions skipped ({str(e)[:60]})")
+    if len(moms) < k:
+        try:
+            add(_loud_windows(x, media, k - len(moms) + 1))
+        except llm.CreditsExhausted:
+            raise
+        except Exception as e:  # noqa: BLE001
+            warn(f"   loudness check skipped ({str(e)[:60]})")
     if not moms:
         moms = mine_video(cfg, x, media, 3, sample_if_no_heatmap=True, event=ev)
     return moms
 
 
-def _one(x: dict, cfg: dict, media: Path, learn: str) -> list[dict]:
+def _one(x: dict, cfg: dict, media: Path, learn: str, topics: list | None = None) -> list[dict]:
     """Most hyped moments of one video -> scenes -> up to 2 ideas written from them."""
     from .. import llm
     from .make import _merge_same_video
@@ -212,7 +296,8 @@ def _one(x: dict, cfg: dict, media: Path, learn: str) -> list[dict]:
                                              game=g["label"], channel=x.get("channel", ""), title=x["title"],
                                              views=int(x.get("views") or 0), hours=float(x.get("hours") or 0),
                                              cat=scene_catalog(items, 30, 0.0)[:12000], said=said or "(none)",
-                                             learn=learn),
+                                             learn=learn, momentum=x.get("tag") or "unknown",
+                                             rising=topics_text(topics or [])),
                             task="write", key="ideas", max_tokens=5000, step="idea from footage")
     except Exception as e:  # noqa: BLE001
         if isinstance(e, llm.CreditsExhausted):
@@ -226,6 +311,7 @@ def _one(x: dict, cfg: dict, media: Path, learn: str) -> list[dict]:
         return []
     src = {"title": x["title"], "channel": x.get("channel", ""), "url": x["url"], "views": x.get("views"),
            "hours": x.get("hours")}
+    mo = float(x.get("radar") or 0)
     out = []
     for i in ideas:
         refs = [str(z) for z in i.get("key_refs") or []]
@@ -246,6 +332,8 @@ def _one(x: dict, cfg: dict, media: Path, learn: str) -> list[dict]:
              "why_now": f"{int(x.get('views') or 0):,} views, uploaded {float(x.get('hours') or 0):.0f}h ago",
              "scorecard": {"format": 9, "fresh": 9, "story": vir, "india": 9 if x.get("star") else 6, "visual": 8,
                            "total": 50 + vir}, "footage_first": True,
+             # what to make first: a great moment AND a video that is breaking out right now
+             "rank": round(6 * vir + 0.4 * mo, 1), "momentum": x.get("tag", ""), "radar": mo,
              "moment": dict(moms[0], said=said),
              "_footage": items,
              "_footage_check": {"shows_story": True, "key_moment_visible": True, "key_refs": refs,
@@ -263,32 +351,41 @@ def _one(x: dict, cfg: dict, media: Path, learn: str) -> list[dict]:
     return out
 
 
-def gta_options(cfg: dict, videos: int = 8, wide: bool = False, games: list[str] | None = None) -> Path:
-    """games: ["gta"] (default), ["bgmi"] or both - `videos` newest videos are watched PER game."""
+def gta_options(cfg: dict, videos: int = 8, wide: bool = False, games: list[str] | None = None,
+                hours: float | None = None, url: str | None = None) -> Path:
+    """games: ["gta"] (default), ["bgmi"] or both - `videos` videos are watched PER game: the ones breaking out in
+    the last 24 h (or `hours`). url = make ideas from this one video."""
     from .. import llm
     from .make import OPTIONS_FILE, _finish_batch
-    from .topics import scan_hype
     games = [g for g in (games or ["gta"]) if g in GAMES] or ["gta"]
     labels = " + ".join(GAMES[g]["label"] for g in games)
     stamp = dt.datetime.now().strftime("%Y%m%d_%H%M")
     batch = ensure_dir(Path(cfg["output_dir"]) / f"{stamp}_options")
-    log(f"Footage first: the newest {labels} videos -> their most hyped moments -> Shorts ideas ({llm.brain_name(cfg)})")
-    pool = scan_hype(cfg, "gaming", keep_all=True)
-    cands = [x for g in games for x in _candidates(cfg, videos, wide, g, pool)]
+    log(f"Footage first: the {labels} videos breaking out now -> their most hyped moments -> Shorts ideas "
+        f"({llm.brain_name(cfg)})")
+    topics: dict = {}
+    if url:
+        cands = [_from_url(url, games[0])]
+    else:
+        cands = []
+        for g in games:
+            c, topics[g] = _candidates(cfg, videos, wide, g, hours)
+            cands += c
     if not cands:
         warn(f"No fresh {labels} upload found. Try again with --wide, or later.")
         return batch
     learn = _learn(cfg)
     media = Path(cfg["work_dir"]) / "moments"
     with ThreadPoolExecutor(max_workers=2) as ex:
-        found = [t for lst in ex.map(lambda x: _one(x, cfg, media, learn), cands) for t in lst]
-    opts = sorted(found, key=lambda t: -t["scorecard"]["total"])
+        found = [t for lst in ex.map(lambda x: _one(x, cfg, media, learn, topics.get(x["_game"])), cands) for t in lst]
+    opts = sorted(found, key=lambda t: -t["rank"])
     write_json(batch / OPTIONS_FILE, {"made": stamp, "focus": "+".join(games), "options": opts, "headlines": []})
     write_json(ensure_dir(Path(cfg["work_dir"]) / "memory") / "last_options.json", {"dir": str(batch)})
     lines = [f"\n{len(opts)} {labels} Short idea(s) - each written from clips already downloaded and watched:"]
     for i, t in enumerate(opts, 1):
         v = t["verified"]
         lines += [f"\n{i:>2}. [{GAMES[t.get('game', 'gta')]['label']}] {t['title']}   [viral {t['scorecard']['story']}/10: {t.get('why_viral', '')[:70]}]",
+                  f"    NOW: {t.get('momentum') or '-'}",
                   f"    from {v['video']} @ {v['at']}  ({t['why_now']})",
                   f"    ON SCREEN: {t['_footage_check']['story_from_footage'][:220]}",
                   "    story: " + " -> ".join(str(b)[:45] for b in t["story"][:4])]
