@@ -401,6 +401,23 @@ Bigg Boss 1-2.7K, movies/OTT under 1.3K.
   the background is the frame that SHOWS the story (from the footage check), and the creator's face is the
   sharpest HD facecam frame, much bigger. Install rembg for a clean cut-out:  python -m pip install rembg onnxruntime
 
+### v21 - secrets list: surprising things in GTA 6 from ANY date + new title rule (23 Dec 2026)
+```
+python -m dub_agent --plan secrets            # 6 ideas: easter eggs, hidden places, strange creatures, "can you do this?"
+python -m dub_agent --plan secrets --count 10
+python -m dub_agent --plan pick 2             # same pick as before
+```
+- Why: Flagrant's four biggest recent Shorts (23-45K) are about ONE strange thing in the game, up to weeks old, cut
+  from several clips. Our 24-hour list (`gta`, unchanged) can't find those; this second list can.
+- Subjects: 14 YouTube searches over the last month + the CHAPTERS of "50 secrets" videos (one secret each, with its
+  exact time) + headlines + r/GTA6. Claude picks visual, single subjects; never what Flagrant or we already made,
+  nor what the last 7 days' lists offered.
+- Clips: up to 3 different videos of the same subject, only the minutes that show it. A video that turns out not to
+  show it is dropped, and the scene numbers are translated so the Short still cuts the right clips.
+- Facts: one web search per subject; only facts with a source URL reach the script, rumours are marked as rumours.
+- Title rule (gta + secrets + script): a YouTuber's name goes into title / hooks / cover only if our viewers know it
+  (news: famous_creators). Others: "A GTA 6 Player ..." or the thing itself. The credit in the description stays.
+
 ### v20 - early radar: what is going viral in the last 24 h, before everyone has it (22 Dec 2026)
 ```
 python -m dub_agent radar                         # FREE, ~10 s: GTA 6 breakouts + rising topics (no Claude calls)

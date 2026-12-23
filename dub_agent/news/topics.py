@@ -146,8 +146,8 @@ def _feed(job):
     return parse_feed(data, urllib.parse.urlparse(url).netloc.replace("www.", ""), group) if data else []
 
 
-def _gnews(q: str) -> list[dict]:
-    url = ("https://news.google.com/rss/search?q=" + urllib.parse.quote(q + " when:2d") + "&hl=en-IN&gl=IN&ceid=IN:en")
+def _gnews(q: str, days: int = 2) -> list[dict]:
+    url = ("https://news.google.com/rss/search?q=" + urllib.parse.quote(f"{q} when:{days}d") + "&hl=en-IN&gl=IN&ceid=IN:en")
     data = _get(url)
     return parse_feed(data, "Google News", f"gnews:{q}") if data else []
 
@@ -378,7 +378,8 @@ THE WINNING FORMATS (use these, in this order):
 NEVER (on this channel): Hollywood/Bollywood trailers, OTT/series news, celebrity gossip with no gaming creator,
   patch notes without a visual, view-count stats about trailers, foreign creators doing nothing visual.
 
-TITLES: English, 45-90 characters, the Indian creator's NAME FIRST, a specific concrete action, then a short
+TITLES: English, 45-90 characters, the creator's NAME FIRST only when Indian gaming viewers know him (Techno Gamerz, Total Gaming, Mythpat, Scout,
+  IShowSpeed, Kai Cenat, MrBeast...); for anyone else lead with the THING or "A GTA 6 Player" and leave the name out, a specific concrete action, then a short
   twist sentence ("It Was a Robbery.", "It Didn't Last.", "He Got This Far."). Past tense. Ends with 🎮.
   No Hinglish in titles, no "X lakh views in Y hours" unless the number itself is historic.
 LONG VIDEO (8-12 min): the week's biggest Indian creator + game stories as a countdown/roundup, or one deep
@@ -418,7 +419,7 @@ an event candidate only when it has a dramatic moment (an Indian team's comeback
 lift) - never a points table. At most ONE event candidate per list.
 Prefer one strong story over two weak ones.
 Use OUR CHANNEL results: do more of what WORKED, avoid what FLOPPED. Learn title style from the benchmark.
-TITLE CHECK before you output: English, creator name first, specific action, short twist sentence, 45-90 characters,
+TITLE CHECK before you output: English, a famous creator's name or the surprising thing first, specific action, short twist sentence, 45-90 characters,
 no view counts, no clickbait lie, ends with 🎮 - like the benchmark titles above.
 VARIETY: inside the winning formats, mix different formats and title shapes across the Shorts - five videos built
 the same way make the channel look machine-made (and YouTube does not monetise templated channels).

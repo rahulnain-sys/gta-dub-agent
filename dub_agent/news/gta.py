@@ -18,6 +18,7 @@ Footage = the idea, so the footage check cannot fail at pick. With Claude Code o
 from __future__ import annotations
 
 import datetime as dt
+import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -84,10 +85,11 @@ invented police chase, money amount or quote). If nothing here is a story (menus
 generic driving with no event), return "ideas": [] with why_not.
 For each idea:
 - title: {title_shape} English, 45-90 characters, past tense,
-  creator name first, ends with " 🎮", no view counts. Use the outlier title shapes above when they fit.
+  ends with " 🎮", no view counts. Use the outlier title shapes above when they fit.
+  {who}
 - hooks: 3 different first spoken lines (Hinglish, max 12 words, the first 2 seconds decide everything):
   A = curiosity gap (a question the viewer must see answered), B = stakes / shock (what was at risk, what went
-  wrong), C = creator + surprise (the name + the unexpected thing). Each with "why" (max 10 words).
+  wrong), C = {hook_c}. Each with "why" (max 10 words).
 - best_hook: "A" | "B" | "C" - the one most likely to stop a fast scroller AND match the first scene.
 - story: 4 beats, each a CONCRETE thing visible in the scenes: setup -> what went wrong / surprised -> the turn
   -> payoff (end on an open question that makes people comment and follow for part 2).
@@ -103,6 +105,26 @@ Return JSON only: {{"ideas": [{{"title": "...", "angle": "one line", "hooks": {{
 "B": {{...}}, "C": {{...}}}}, "best_hook": "A", "story": ["...", "...", "...", "..."], "key_refs": ["v1#2"],
 "on_screen": "2 sentences: what these clips really show", "cover": ["...", "...", "..."],
 "thumbnail_prompt": "...", "viral": 7, "why_viral": "..."}}], "why_not": ""}}"""
+
+
+def is_famous(cfg: dict, channel: str) -> bool:
+    """Would our Hindi gaming viewers recognise this name in a title? (news: famous_creators)"""
+    c = re.sub(r"[^a-z0-9]", "", (channel or "").lower())
+    return any(c.startswith(re.sub(r"[^a-z0-9]", "", str(n).lower())) for n in cfg.get("news", {}).get("famous_creators") or [] if c)
+
+
+def _who_rules(cfg: dict, channel: str, game: str) -> dict:
+    """23 Dec: our Shorts titled with small creators' names (GTD, Firegamer, Windah, Deadshot) got 100-260 views; the
+    benchmark writes "A GTA 6 Player ..." unless the creator is a star."""
+    lab = GAMES[game]["label"]
+    if is_famous(cfg, channel):
+        return {"title_shape": GAMES[game]["title"], "who": "Our viewers KNOW this creator: put the name first.",
+                "hook_c": "creator + surprise (the name + the unexpected thing)"}
+    return {"title_shape": f'"A {lab} Player <did a specific thing>. <Short twist>." or lead with the thing itself: '
+                           f'"{lab}\'s <thing> ...", "You Can <do X> in {lab}. <Catch>."',
+            "who": f"Our viewers do NOT know \"{channel}\": keep that name out of the title, the hooks and the cover "
+                   "(it is credited in the description).",
+            "hook_c": "the strangest detail first (no creator name)"}
 
 
 def _learn(cfg: dict) -> str:
@@ -295,7 +317,8 @@ def _one(x: dict, cfg: dict, media: Path, learn: str, topics: list | None = None
     said = "\n".join(m.get("said") or "" for m in moms)[:2400]
     try:
         g = GAMES[x.get("_game", "gta")]
-        r, _ = llm.ask_json(cfg, IDEA.format(lens=g["lens"], title_shape=g["title"], cover_eg=g["cover_eg"],
+        r, _ = llm.ask_json(cfg, IDEA.format(lens=g["lens"], cover_eg=g["cover_eg"],
+                                             **_who_rules(cfg, x.get("channel", ""), x.get("_game", "gta")),
                                              game=g["label"], channel=x.get("channel", ""), title=x["title"],
                                              views=int(x.get("views") or 0), hours=float(x.get("hours") or 0),
                                              cat=scene_catalog(items, 30, 0.0)[:12000], said=said or "(none)",
@@ -314,44 +337,50 @@ def _one(x: dict, cfg: dict, media: Path, learn: str, topics: list | None = None
         return []
     src = {"title": x["title"], "channel": x.get("channel", ""), "url": x["url"], "views": x.get("views"),
            "hours": x.get("hours")}
-    mo = float(x.get("radar") or 0)
     out = []
     for i in ideas:
-        refs = [str(z) for z in i.get("key_refs") or []]
-        secs = [s for it in items for s in it["lowres_sections"]]
-        at = min(float(s["start"]) for s in secs)
-        hooks = i.get("hooks") if isinstance(i.get("hooks"), dict) else {}
-        best = str(i.get("best_hook") or "A").upper()[:1]
-        hook = str((hooks.get(best) or {}).get("line") or next((h.get("line") for h in hooks.values()
-                                                                 if isinstance(h, dict) and h.get("line")), ""))
-        vir = int(i.get("viral") or 6)
-        on = str(i.get("on_screen") or "")
-        t = {"title": str(i["title"]), "hook": hook, "hooks": hooks, "best_hook": best,
-             "angle": str(i.get("angle") or ""), "story": [str(b) for b in i["story"]][:5], "format": "story",
-             "subject": "creator", "category": "gaming", "creator": x.get("channel", ""),
-             "names": [x.get("channel", ""), GAMES[x.get("_game", "gta")]["label"]], "game": x.get("_game", "gta"), "footage_queries": [x["title"]], "footage_urls": [x["url"]],
-             "source_videos": [src], "key_refs": refs, "cover_lines": [str(c) for c in i.get("cover") or []][:3],
-             "thumbnail_prompt": str(i.get("thumbnail_prompt") or ""), "why_viral": str(i.get("why_viral") or ""),
-             "why_now": f"{int(x.get('views') or 0):,} views, uploaded {float(x.get('hours') or 0):.0f}h ago",
-             "scorecard": {"format": 9, "fresh": 9, "story": vir, "india": 9 if x.get("star") else 6, "visual": 8,
-                           "total": 50 + vir}, "footage_first": True,
-             # what to make first: a great moment AND a video that is breaking out right now
-             "rank": round(6 * vir + 0.4 * mo, 1), "momentum": x.get("tag", ""), "radar": mo,
-             "moment": dict(moms[0], said=said),
-             "_footage": items,
-             "_footage_check": {"shows_story": True, "key_moment_visible": True, "key_refs": refs,
-                                "ref_scheme": "stable",
-                                "story_from_footage": on},
-             "_facts": {"summary": on,
-                        "confirmed": [f"On screen in {x.get('channel', '')}'s video \"{x['title']}\": " + on],
-                        "claimed": [], "timeline": [], "numbers": [], "people": [x.get("channel", "")],
-                        "open_questions": [], "said": said, "in_video": on, "gate_ok": True,
-                        "sources": [{"title": f"{x.get('channel', '')}: {x['title']}", "url": x["url"]}],
-                        "note": "footage first: the story is what the clips show - no web research"},
-             "verified": {"status": "scanned", "video": who[:70], "at": f"{int(at) // 60}:{int(at) % 60:02d}"}}
-        log(f"   OK   {t['title'][:70]}  (viral {vir}/10)  <- {who}")
+        t = make_topic(i, items, moms, said, [src], x.get("_game", "gta"), float(x.get("radar") or 0), x.get("tag", ""),
+                       famous=is_famous(cfg, x.get("channel", "")))
+        t["why_now"] = f"{int(x.get('views') or 0):,} views, uploaded {float(x.get('hours') or 0):.0f}h ago"
+        t["scorecard"]["india"] = 9 if x.get("star") else 6
+        log(f"   OK   {t['title'][:70]}  (viral {t['scorecard']['story']}/10)  <- {who}")
         out.append(t)
     return out
+
+
+def make_topic(i: dict, items: list[dict], moms: list[dict], said: str, srcs: list[dict], game: str, radar: float,
+               momentum: str, famous: bool) -> dict:
+    """One idea (Claude's JSON) + its scanned clips -> the topic dict that `pick` turns into a Short."""
+    x, label = srcs[0], GAMES[game]["label"]
+    refs = [str(z) for z in i.get("key_refs") or []]
+    at = min(float(s["start"]) for it in items[:1] for s in it["lowres_sections"])
+    hooks = i.get("hooks") if isinstance(i.get("hooks"), dict) else {}
+    best = str(i.get("best_hook") or "A").upper()[:1]
+    hook = str((hooks.get(best) or {}).get("line") or next((h.get("line") for h in hooks.values()
+                                                             if isinstance(h, dict) and h.get("line")), ""))
+    vir = int(i.get("viral") or 6)
+    on = str(i.get("on_screen") or "")
+    who = f"{x['channel']}: {x['title'][:50]}"
+    return {"title": str(i["title"]), "hook": hook, "hooks": hooks, "best_hook": best,
+            "angle": str(i.get("angle") or ""), "story": [str(b) for b in i["story"]][:5], "format": "story",
+            "subject": "creator", "category": "gaming", "creator": x["channel"], "creator_famous": famous,
+            "names": [x["channel"], label], "game": game, "footage_queries": [x["title"]],
+            "footage_urls": [v["url"] for v in srcs], "source_videos": srcs, "key_refs": refs,
+            "cover_lines": [str(c) for c in i.get("cover") or []][:3],
+            "thumbnail_prompt": str(i.get("thumbnail_prompt") or ""), "why_viral": str(i.get("why_viral") or ""),
+            "scorecard": {"format": 9, "fresh": 9, "story": vir, "india": 6, "visual": 8, "total": 50 + vir},
+            "footage_first": True,
+            # what to make first: a great moment AND a video that is breaking out right now
+            "rank": round(6 * vir + 0.4 * radar, 1), "momentum": momentum, "radar": radar,
+            "moment": dict(moms[0], said=said), "_footage": items,
+            "_footage_check": {"shows_story": True, "key_moment_visible": True, "key_refs": refs, "ref_scheme": "stable",
+                               "story_from_footage": on},
+            "_facts": {"summary": on, "confirmed": [f"On screen in {x['channel']}'s video \"{x['title']}\": " + on],
+                       "claimed": [], "timeline": [], "numbers": [], "people": [x["channel"]], "open_questions": [],
+                       "said": said, "in_video": on, "gate_ok": True,
+                       "sources": [{"title": f"{x['channel']}: {x['title']}", "url": x["url"]}],
+                       "note": "footage first: the story is what the clips show - no web research"},
+            "verified": {"status": "scanned", "video": who[:70], "at": f"{int(at) // 60}:{int(at) % 60:02d}"}}
 
 
 def gta_options(cfg: dict, videos: int = 8, wide: bool = False, games: list[str] | None = None,
@@ -359,7 +388,6 @@ def gta_options(cfg: dict, videos: int = 8, wide: bool = False, games: list[str]
     """games: ["gta"] (default), ["bgmi"] or both - `videos` videos are watched PER game: the ones breaking out in
     the last 24 h (or `hours`). url = make ideas from this one video."""
     from .. import llm
-    from .make import OPTIONS_FILE, _finish_batch
     games = [g for g in (games or ["gta"]) if g in GAMES] or ["gta"]
     labels = " + ".join(GAMES[g]["label"] for g in games)
     stamp = dt.datetime.now().strftime("%Y%m%d_%H%M")
@@ -381,15 +409,22 @@ def gta_options(cfg: dict, videos: int = 8, wide: bool = False, games: list[str]
     media = Path(cfg["work_dir"]) / "moments"
     with ThreadPoolExecutor(max_workers=2) as ex:
         found = [t for lst in ex.map(lambda x: _one(x, cfg, media, learn, topics.get(x["_game"])), cands) for t in lst]
-    opts = sorted(found, key=lambda t: -t["rank"])
-    write_json(batch / OPTIONS_FILE, {"made": stamp, "focus": "+".join(games), "options": opts, "headlines": []})
+    return save_options(cfg, batch, sorted(found, key=lambda t: -t["rank"]), "+".join(games), labels)
+
+
+def save_options(cfg: dict, batch: Path, opts: list[dict], focus: str, labels: str) -> Path:
+    """Save the list for `pick` and print it."""
+    from .make import OPTIONS_FILE, _finish_batch
+    stamp = batch.name[:13]
+    write_json(batch / OPTIONS_FILE, {"made": stamp, "focus": focus, "options": opts, "headlines": []})
     write_json(ensure_dir(Path(cfg["work_dir"]) / "memory") / "last_options.json", {"dir": str(batch)})
     lines = [f"\n{len(opts)} {labels} Short idea(s) - each written from clips already downloaded and watched:"]
     for i, t in enumerate(opts, 1):
         v = t["verified"]
         lines += [f"\n{i:>2}. [{GAMES[t.get('game', 'gta')]['label']}] {t['title']}   [viral {t['scorecard']['story']}/10: {t.get('why_viral', '')[:70]}]",
-                  f"    NOW: {t.get('momentum') or '-'}",
-                  f"    from {v['video']} @ {v['at']}  ({t['why_now']})",
+                  (f"    CLIPS: {len(t['_footage'])} video(s) by {v['video']}  |  {len(t['_facts']['confirmed']) - 1} "
+                   f"checked facts  |  {t['why_now']}" if t.get("secret") else
+                   f"    NOW: {t.get('momentum') or '-'}\n    from {v['video']} @ {v['at']}  ({t['why_now']})"),
                   f"    ON SCREEN: {t['_footage_check']['story_from_footage'][:220]}",
                   "    story: " + " -> ".join(str(b)[:45] for b in t["story"][:4])]
         for k in ("A", "B", "C"):

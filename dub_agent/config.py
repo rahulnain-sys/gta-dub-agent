@@ -98,6 +98,13 @@ DEFAULTS: dict = {
         "fixed_signoff": True,        # every video ends with the cta line above (the writer's own nudge is removed)
         "max_story_age_days": 7,
         "options_count": 10,          # python -m dub_agent options -> this many checked ideas
+        "secrets_videos": 3,          # secrets: up to this many different videos per Short (same subject)
+        # names our viewers recognise: only these go into titles / hooks, everyone else is "A GTA 6 Player"
+        "famous_creators": ["Techno Gamerz", "Total Gaming", "Mythpat", "Live Insaan", "GamerFleet", "The Casetoo",
+                            "Triggered Insaan", "CarryMinati", "CarryisLive", "BeastBoyShub", "Fukra Insaan",
+                            "Shreeman Legend", "Scout", "MortaL", "Jonathan Gaming", "Snax", "8bit Thug", "8bit Goldy",
+                            "JokerKiHaveli", "Neyoo", "Dynamo Gaming", "Payal Gaming", "The RawKnee", "Gyan Gaming", "S8UL",
+                            "GodLike", "IShowSpeed", "Kai Cenat", "MrBeast"],
         "fresh_hours": 24,            # gta: only videos of the last N hours (48 / 72 only when there are too few)
         "radar_channels": 40,         # radar: read the "normal" of this many newly found channels (free)
         "radar_alert_score": 60,      # radar --every: alert from this score (0-100)
