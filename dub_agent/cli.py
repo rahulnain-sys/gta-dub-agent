@@ -65,6 +65,11 @@ def cmd_options(a, cfg):
     options(cfg, count=max(3, a.count or int(cfg["news"].get("options_count", 10))), focus=a.focus or n.get("focus", "auto"), topic=topic)
 
 
+def cmd_secrets(a, cfg):
+    from .news.secrets import secrets_options
+    secrets_options(cfg, count=max(1, min(15, a.count)))
+
+
 def cmd_radar(a, cfg):
     from .news.radar import show
     show(cfg, a.game, a.hours, a.every)
@@ -484,6 +489,11 @@ def main(argv=None):
     gt.add_argument("--hours", type=float, help="only videos of the last N hours, e.g. 6 (default 24, more on a quiet day)")
     gt.add_argument("--url", help="make ideas from this one video (e.g. one the radar found)")
     gt.set_defaults(func=cmd_gta)
+
+    sc = sub.add_parser("secrets", help="GTA 6 secrets / easter eggs / 'can you do this?' ideas from ANY date, each built "
+                                        "on 1-3 videos of the same thing + checked facts (then: pick N)")
+    sc.add_argument("--count", type=int, default=6, help="how many ideas (default 6)")
+    sc.set_defaults(func=cmd_secrets)
 
     rd = sub.add_parser("radar", help="FREE: what is going viral right now (breakouts, rising topics) - no Claude calls")
     rd.add_argument("--game", choices=["gta", "bgmi"], default="gta")
