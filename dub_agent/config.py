@@ -98,6 +98,11 @@ DEFAULTS: dict = {
         "fixed_signoff": True,        # every video ends with the cta line above (the writer's own nudge is removed)
         "max_story_age_days": 7,
         "options_count": 10,          # python -m dub_agent options -> this many checked ideas
+        "storyboard": "auto",         # look at the real frames to pick every shot + repair after the review.
+                                      # auto = on the Claude plan (--plan); true = also with the paid API; false = off
+        "storyboard_frames": 108,     # frames looked at (one every ~2 s of the downloaded clips)
+        "review_fix_rounds": 2,       # after the render: review -> repair -> render again, at most this many times
+        "lift_dark": True,            # brighten very dark clips (night, under water)
         "secrets_videos": 3,          # secrets: up to this many different videos per Short (same subject)
         # names our viewers recognise: only these go into titles / hooks, everyone else is "A GTA 6 Player"
         "famous_creators": ["Techno Gamerz", "Total Gaming", "Mythpat", "Live Insaan", "GamerFleet", "The Casetoo",

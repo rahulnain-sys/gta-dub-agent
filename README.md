@@ -401,6 +401,19 @@ Bigg Boss 1-2.7K, movies/OTT under 1.3K.
   the background is the frame that SHOWS the story (from the footage check), and the creator's face is the
   sharpest HD facecam frame, much bigger. Install rembg for a clean cut-out:  python -m pip install rembg onnxruntime
 
+### v23 - the agent looks at the pictures, reviews and repairs the Short by itself (24 Dec 2026)
+- Before the voice: Opus sees real frames of every downloaded clip and picks the exact seconds for every line (and the
+  cover). A moment the script needs but no clip shows is looked up in the source video and fetched; if it isn't there,
+  the line is rewritten to what the pictures show. The editor uses exactly these shots, never "the next best scene".
+- After the render: review -> repair -> render again, up to 2 times (news: review_fix_rounds). It passes at 8+ average
+  with nothing under 7; the best version is kept. REVIEW.txt starts with e.g. "AUTO-REPAIR: 5.8 -> 7.4 -> 8.2 /10".
+- Repair a Short you already made:  python -m dub_agent --plan fix "output\<run>_options\short_02"
+- Fixed: info cards stayed on through the next line; dark clips jumped up to 3 s ahead (wrong picture under water / at
+  night); black bars with subtitles inside were not cropped; two subscribe labels; very dark clips are brightened
+  (news: lift_dark); the reviewer saw only half of the checked facts; its title suggestions are in English now.
+- Runs on the Claude plan (--plan). With the paid API it stays off (news: storyboard: true turns it on, ~5-10 cents a
+  look). A Short takes longer: up to 3 renders and about 5-8 extra Opus calls of the plan's limit.
+
 ### v22 - sharper picture: 4K sources (24 Dec 2026)
 - Why Shorts looked soft (faces most): a Short uses only a small part of the wide video, so a 1080p source was blown
   up 1.8x for a full-screen shot and 2.5-3x for a facecam. Clips cut from videos over 15 min were also re-compressed

@@ -57,8 +57,41 @@ def content_box(path, sw: int, sh: int, dur: float | None = None) -> tuple[int, 
         has_bars = w * h <= sw * sh * 0.94 and (sh - h >= sh * 0.06 or sw - w >= sw * 0.06)
         if big_enough and has_bars:
             box = (w - w % 2, h - h % 2, x, y)
+    if box is None or box[1] > sh * 0.94 or abs((sh - box[1] - box[3]) - box[3]) > sh * 0.03:
+        lb = _letterbox(p, sw, sh, dur)          # subtitles printed INSIDE a bar fool cropdetect
+        if lb:
+            x, w = (box[2], box[0]) if box else (0, sw)
+            box = (w - w % 2, lb[1] - lb[1] % 2, x, lb[0])
     _BOX_CACHE[key] = box
     return box
+
+
+def _letterbox(path, sw: int, sh: int, dur: float) -> tuple[int, int] | None:
+    """(y, height) of the picture between equal black bars at top and bottom, even with subtitles in a bar. A row is
+    bar when at least 40 % of it is pure black in EVERY sample - a dark sea or night sky is never pure black."""
+    h, w, black = 180, 160, None
+    for k in range(8):
+        t = max(0.0, min(dur - 0.2, dur * (k + 0.5) / 8))
+        try:
+            raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.2f}", "-i", str(path), "-frames:v", "1", "-vf",
+                                  f"scale={w}:{h}:flags=area,format=gray", "-f", "rawvideo", "-"],
+                                 capture_output=True, timeout=60).stdout
+        except Exception:  # noqa: BLE001
+            continue
+        if len(raw) < w * h:
+            continue
+        g = np.frombuffer(raw[: w * h], np.uint8).reshape(h, w)
+        lvl = np.percentile(g, 40, axis=1)
+        black = lvl if black is None else np.maximum(black, lvl)
+    if black is None:
+        return None
+    bar = black <= 3
+    top = int(np.argmin(bar)) if bar[0] else 0
+    bot = int(np.argmin(bar[::-1])) if bar[-1] else 0
+    if min(top, bot) < h * 0.05 or abs(top - bot) > 5 or top + bot > h * 0.5:
+        return None
+    y = int(round((max(top, bot) + 0.5) * sh / h))
+    return y + y % 2, sh - 2 * (y + y % 2)
 
 
 # --------------------------------------------------------------------------- frame quality
