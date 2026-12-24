@@ -34,7 +34,7 @@ Return JSON only:
  "verdict": "UPLOAD" | "FIX FIRST" | "SKIP",
  "why": "2 sentences max",
  "fixes": ["concrete fix, e.g. 'line 4: replace scene v2#3 (trailer) with Techno's gameplay v1#6'"],
- "better_title": "only if clearly better, else ''"}}
+ "better_title": "only if clearly better, else '' - ENGLISH, 45-90 characters, like the current one"}}
 SCORES (the same rubric the 100K+ channels use):
   hook = the first 2 s (cover + first line + first picture) make a fast scroller stop
   readability = captions / pills / cards readable on a phone, never covering faces or the action
@@ -113,7 +113,7 @@ def review(vdir: Path, mp4: Path, cfg: dict) -> dict | None:
     log("   final video review (Opus): watching the finished Short...")
     try:
         r, _ = llm.ask_json(cfg, PROMPT.format(title=script.get("title", ""), lines=lines,
-                                               facts="; ".join(str(x) for x in (facts.get("confirmed") or [])[:8])[:1500]),
+                                               facts="; ".join(str(x) for x in (facts.get("confirmed") or [])[:16])[:3500]),
                             task=str(a.get("video_review_task", "script")), images=sheets, key="verdict",
                             max_tokens=3000, step="video review (Opus)")
     except Exception as e:  # noqa: BLE001

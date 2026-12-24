@@ -357,6 +357,11 @@ def _plan_shots(timeline, beats, footage, refs, cfg, fmt) -> list[dict]:
         span = e0 - s0
         if span <= 0.05:
             continue
+        if b.get("shots") and fmt == "short":         # chosen by looking at the frames (storyboard.py): use exactly these
+            from .storyboard import plan_from_shots
+            shots += plan_from_shots(b, j, s0, e0, footage, max_shot, bi)
+            prev = None
+            continue
         ref = refs.get(str(b.get("scene")))
         if b.get("raw"):
             shots.append({"beat": j, "start": s0, "dur": span, "vi": ref[0] if ref else None,
@@ -445,7 +450,7 @@ def _resolve_files(shots: list[dict], footage: list[dict], cfg: dict, work: Path
             continue
         it = footage[sh["vi"]]
         loc = F.locate(it, sh["t_src"], need=sh["dur"], allow_proxy=False)
-        if not loc and not sh["raw"] and hd_alts:
+        if not loc and not sh["raw"] and hd_alts and not sh.get("fixed"):   # the right picture in 360p beats a wrong one in HD
             vi, sc = hd_alts[ai % len(hd_alts)]
             ai += 1
             loc = F.locate(footage[vi], float(sc["start"]), allow_proxy=False)
@@ -481,7 +486,9 @@ def _render_shot(sh: dict, out: Path, fmt: str, cfg: dict, venc: list[str]) -> b
     f, d, sc = sh["file"], sh["dur"], sh["scene"]
     fd = _dur(f)
     lt = max(0.0, min(sh["lt"], fd - d - 0.05))
-    if not sh["raw"]:                        # never sit on a black / near-black frame
+    # never sit on a black / near-black frame - but not for a picture chosen by eye: in a dark scene (under water,
+    # night) this jumped up to 3 s ahead and showed something else than the line
+    if not sh["raw"] and not sh.get("fixed"):
         for _ in range(3):
             if FX.brightness(f, lt + 0.15) >= 32 or lt + d + 1.2 > fd:
                 break
@@ -496,6 +503,10 @@ def _render_shot(sh: dict, out: Path, fmt: str, cfg: dict, venc: list[str]) -> b
                       f"crop={W}:{H}:x='(in_w-{W})/2':y='(in_h-{H})/2'")
         if n.get("grade", True):
             chain += ",eq=contrast=1.04:saturation=1.10,unsharp=5:5:0.45:5:5:0.0"
+        if n.get("lift_dark", True):         # night / underwater clips are unreadable on a phone in daylight
+            lum = FX.brightness(f, lt + d / 2)
+            if lum < 62:
+                chain += f",eq=gamma={1 + 0.75 * (62 - lum) / 62:.2f}"
     run(["ffmpeg", "-y", "-v", "error", "-ss", f"{lt:.3f}", "-i", str(f), "-t", f"{d:.3f}", "-an",
          "-filter_complex", f"[0:v]{chain},fps={FPS},format=yuv420p[v]", "-map", "[v]", *venc, str(out)],
         timeout=180)
@@ -683,6 +694,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         nxt = starts[k + 1] if k + 1 < len(starts) else total
         a0 = max(s0, cs + 0.05)
         label = b.get("label") or (b.get("card") if b.get("card") else None)
+        if str(label or "").startswith("+ SUBSCRIBE") and n.get("end_subscribe", True):
+            label = None                               # the animated button already says it (it was there twice)
         if label and n.get("section_pills", True):
             ev += OV.pill(_bmp(label), a0, min(nxt - 0.02, total), pill_y, cap_font, W, acc)
             if k > 0:
@@ -691,10 +704,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         if isinstance(dc, dict) and n.get("data_cards", True) and a0 < total - 0.8:
             is_vs = str(dc.get("type", "")).lower() == "versus"
             has_vs = has_vs or is_vs
-            # a card stays through the next beat too (the benchmark's checklist runs across 2-3 lines)
-            t1 = total if (is_vs or k + 2 >= len(starts)) else min(total, starts[min(len(starts) - 1, k + 2)] - 0.05)
-            if k + 1 < len(timeline) and isinstance(beats[timeline[k + 1][0]].get("data_card"), dict):
-                t1 = nxt - 0.05
+            # only during its own line, and just long enough to read (it used to stay through the next line, over a
+            # picture it had nothing to do with)
+            rows = len(dc.get("items") or dc.get("rows") or [1, 2])
+            t1 = min(nxt - 0.05, total, a0 + (5.0 if is_vs else min(6.0, 2.6 + 0.7 * rows)))
             ev += OV.data_card({kk: (_bmp(v) if isinstance(v, str) else v) for kk, v in dc.items()}, a0, t1, cap_font, W,
                                top=230, accent=acc)
         elif b.get("role") == "take" and not label and n.get("take_label", "") and s0 >= cs:
@@ -1172,6 +1185,15 @@ def _short_thumbnail(vdir, video, script, shots, footage, refs, tmp, pc, cfg, lo
     fc_ = (read_json(facts_p).get("footage_check") or {}) if facts_p.exists() else {}
     # key_refs only when written with the same numbering as this script (older checks used their own)
     keys = fc_.get("key_refs") if fc_.get("ref_scheme") == script.get("ref_scheme") else None
+    cs_ = script.get("cover_shot")
+    if isinstance(cs_, dict) and 1 <= int(cs_.get("v", 0)) <= len(footage):        # picked by eye in the storyboard
+        vi_, t_ = int(cs_["v"]) - 1, float(cs_["t"])
+        host = next((c for c in footage[vi_].get("scenes") or [] if float(c["start"]) <= t_ < float(c["end"])), {})
+        try:
+            F.ensure_hd(footage[vi_], [(max(0.0, t_ - 0.5), t_ + 1.5)], cfg, Path(cfg["work_dir"]))
+        except Exception:  # noqa: BLE001
+            pass
+        cand.append((vi_, {**host, "start": t_, "end": t_ + 1.0, "focus_x": cs_.get("x", 0.5), "junk": False}))
     for r_ in [script.get("cover_scene")] + list(keys or []):
         ref = refs.get(str(r_))
         if ref and not ref[1].get("junk") and not ref[1].get("facecam") and ref not in cand:
@@ -1204,7 +1226,14 @@ def _short_thumbnail(vdir, video, script, shots, footage, refs, tmp, pc, cfg, lo
             refs_img = [tmp / "cover_ref.jpg"]
         except Exception:  # noqa: BLE001
             pass
-        ai = CV.ai_background(prompt, tmp / "cover_ai.png", cfg, refs_img)
+        # a repair round reuses the picture unless the cover idea changed (every AI picture costs ~4 cents)
+        sig, sig_f = f"{prompt}|{script.get('cover_shot')}", tmp / "cover_ai.txt"
+        if (tmp / "cover_ai.png").exists() and sig_f.exists() and sig_f.read_text(encoding="utf-8") == sig:
+            ai = tmp / "cover_ai.png"
+        else:
+            ai = CV.ai_background(prompt, tmp / "cover_ai.png", cfg, refs_img)
+            if ai:
+                sig_f.write_text(sig, encoding="utf-8")
         if ai:
             scene = ai
         else:

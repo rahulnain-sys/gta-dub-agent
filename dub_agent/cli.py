@@ -132,6 +132,20 @@ def cmd_review(a, cfg):
     review(d, mp4, cfg)
 
 
+def cmd_fix(a, cfg):
+    """Repair a finished Short: pick every shot by looking at the frames, then render + review + repair."""
+    from .news import storyboard as SB
+    d = Path(a.short_dir)
+    if not (d / "topic.json").exists() or not (d / "script.json").exists():
+        raise SystemExit(f"{d} is not the folder of a finished Short (e.g. output\\<run>_options\\short_02)")
+    if not SB.enabled(cfg):
+        raise SystemExit("Run it on your Claude plan:  python -m dub_agent --plan fix ...")
+    from .news.make import make_one
+    from .utils import read_json
+    cfg["_fix"] = True
+    make_one(read_json(d / "topic.json"), "short", d, cfg, [], 10, a.engine, None)
+
+
 def cmd_rerender(a, cfg):
     from .pipeline import produce
 
@@ -489,6 +503,11 @@ def main(argv=None):
     gt.add_argument("--hours", type=float, help="only videos of the last N hours, e.g. 6 (default 24, more on a quiet day)")
     gt.add_argument("--url", help="make ideas from this one video (e.g. one the radar found)")
     gt.set_defaults(func=cmd_gta)
+
+    fx = sub.add_parser("fix", help="repair a finished Short: re-pick every shot by looking at the frames, render, review, repair")
+    fx.add_argument("short_dir", help="e.g. output\\<run>_options\\short_02")
+    fx.add_argument("--engine", choices=engines)
+    fx.set_defaults(func=cmd_fix)
 
     sc = sub.add_parser("secrets", help="GTA 6 secrets / easter eggs / 'can you do this?' ideas from ANY date, each built "
                                         "on 1-3 videos of the same thing + checked facts (then: pick N)")

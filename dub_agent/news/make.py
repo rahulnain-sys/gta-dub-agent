@@ -313,18 +313,29 @@ def make_one(topic: dict, fmt: str, tdir: Path, cfg: dict, headlines: list[dict]
         script["qa"] = notes
         log(f"   script length: ~{secs:.0f}s spoken")
         write_json(tdir / "script.json", script)
+    # 3b) the picture editor LOOKS at the clips and picks the exact seconds for every line, before the voice is paid
+    from . import storyboard as SB
+    board = fmt == "short" and SB.enabled(cfg)
+    if board and (not script.get("storyboard") or cfg.get("_fix")):
+        rv0 = read_json(tdir / "review.json") if cfg.get("_fix") and (tdir / "review.json").exists() else {}
+        log("   storyboard: choosing every shot from the real frames...")
+        if SB.build(script, items, facts, cfg, SB.as_problems(rv0)):
+            write_json(tdir / "script.json", script)
+            write_json(tdir / "facts.json", facts)
     # 4) HD is fetched inside the editor now: it plans every shot first and downloads exactly those parts
     write_json(tdir / "footage.json", items)
     write_json(tdir / "meta.json", {"mode": "news", "format": fmt, "creators": _creators(items),
                                     "made": dt.datetime.now().isoformat(timespec="seconds")})
-    # 5) narration + edit + render
-    out = produce_news(tdir, cfg, engine)
-    # 6) Opus watches the finished Short: do the pictures match the words? UPLOAD / FIX FIRST / SKIP
+    # 5) narration + edit + render, 6) Opus watches the finished Short; what it finds is repaired automatically
     from . import video_review as VR
-    try:
-        VR.review(tdir, out, cfg)
-    except Exception as e:  # noqa: BLE001
-        warn(f"   video review skipped ({str(e)[:100]})")
+    if board:
+        out = SB.produce_checked(tdir, cfg, engine, facts)
+    else:
+        out = produce_news(tdir, cfg, engine)
+        try:
+            VR.review(tdir, out, cfg)
+        except Exception as e:  # noqa: BLE001
+            warn(f"   video review skipped ({str(e)[:100]})")
     line = VR.cost_line(snap)
     log("   " + line)
     for f in ("REVIEW.txt", "upload.txt"):

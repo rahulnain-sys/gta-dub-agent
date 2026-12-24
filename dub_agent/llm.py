@@ -287,7 +287,7 @@ def _cli_json(cfg: dict, prompt: str, task: str, web: bool, max_searches: int, s
             text += f"\n\nUse web search (at most {max_searches} searches) before answering."
         text += "\n\nYour final message must be ONLY the JSON answer (no markdown fences, no commentary)."
         cmd = [_claude_bin(), "-p", "--output-format", "json", "--model", model, "--no-session-persistence",
-               "--strict-mcp-config", "--max-turns", str(int(cc.get("max_turns", 6 + 2 * max_searches if web else 4)))]
+               "--strict-mcp-config", "--max-turns", str(int(cc.get("max_turns", 6 + 2 * max_searches if web else 4 + len(images or []))))]
         cmd += ["--tools", ",".join(tools)] if tools else ["--tools", ""]
         if tools:
             cmd += ["--allowedTools", ",".join(tools), "--add-dir", str(tmp)]
