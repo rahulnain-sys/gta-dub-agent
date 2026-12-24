@@ -334,44 +334,70 @@ def _section_file(media: Path, vid: str, start: float) -> Path | None:
 
 
 def ensure_hd(item: dict, ranges: list[tuple[float, float]], cfg: dict, work: Path) -> bool:
-    """Make sure HD footage exists for every (start, end) range of this video that the edit really uses.
+    """Footage in the best quality YouTube has (up to news: footage_height, 4K) for every range the edit uses.
 
-    Short videos: the whole file once (item["hd"]). Long ones (> 15 min): only the ranges, as section files
-    (item["sections"], each {start, end, file}); a later call adds the ranges that are still missing.
-    Returns True when every range is covered."""
+    Why 4K for a 1080x1920 Short: only a small part of the wide picture is used. A full-screen 9:16 crop of a 1080p
+    video is 608 px wide and gets blown up 1.8x, a facecam about 2.5-3x. If the 4K download fails, the same ranges are
+    fetched in 1080p as before, so a shot never loses its own scene because of the higher quality."""
     if not ranges:
         return True
+    want = int(cfg.get("news", {}).get("footage_height", 2160))
+    if want > 1080 and int(item.get("hd_h") or 0) < want:
+        before = {k: item.get(k) for k in ("hd", "sections")}
+        item["hd"], item["sections"] = None, []            # older 1080p files don't count as "already there"
+        if _fetch(item, ranges, cfg, work, want):
+            item["hd_h"] = want
+            return True
+        item.update(before)
+        warn(f"   best-quality download failed for '{str(item.get('title', item.get('id')))[:40]}' - using 1080p")
+        want = 1080
+    return _fetch(item, ranges, cfg, work, want)
+
+
+def _fetch(item: dict, ranges: list[tuple[float, float]], cfg: dict, work: Path, h: int) -> bool:
+    """Short videos: the whole file once (item["hd"]). Longer ones: only the ranges, as section files
+    (item["sections"], each {start, end, file}); a later call adds the ranges that are still missing."""
     media = ensure_dir(work / "news_media")
-    h = int(cfg.get("news", {}).get("footage_height", 1080))
-    full = media / f"{item['id']}_hd.mp4"
+    name = item["id"] if h <= 1080 else f"{item['id']}_q{h}"
+    whole = 15 * 60 if h <= 1080 else 90                   # a whole 4K video is gigabytes: cut out the ranges
+    full = media / f"{name}_hd.mp4"
     if item.get("hd") and Path(item["hd"]).exists():
         return True
     if full.exists():
         item["hd"] = str(full)
         return True
     dur = float(item.get("duration") or 0)
-    if dur > 15 * 60 and all(_covered(item, max(0.0, a), min(dur, b)) for a, b in ranges) \
+    if dur > whole and all(_covered(item, max(0.0, a), min(dur, b)) for a, b in ranges) \
             and all(Path(s_.get("file", "")).exists() for s_ in item.get("sections") or []):
         return True                                   # everything needed is already on disk
     import yt_dlp
 
     from ..discover import cookie_opts
 
+    if h <= 1080:
+        fmt = f"bv*[height<={h}][ext=mp4]+ba[ext=m4a]/b[height<={h}]/bv*[height<={h}]+ba/b"
+    else:
+        # picture only (the creator's sound is never used), any codec, no HDR (it would come out washed-out)
+        fmt = f"bv[height<={h}][dynamic_range=SDR]/bv*[height<={h}][dynamic_range=SDR]/bv*[height<={h}]"
     base = {"quiet": True, "noplaylist": True, "merge_output_format": "mp4", "socket_timeout": 30, "retries": 5,
-            "format": f"bv*[height<={h}][ext=mp4]+ba[ext=m4a]/b[height<={h}]/bv*[height<={h}]+ba/b",
-            **cookie_opts()}
+            "format": fmt, **cookie_opts()}
     try:
-        if dur > 15 * 60:
+        if dur > whole:
             from yt_dlp.utils import download_range_func
             item["sections"] = [s_ for s_ in item.get("sections") or [] if Path(s_.get("file", "")).exists()]
             todo = [m for m in _merge(ranges, dur) if not _covered(item, m[0], m[1])]
             if todo:
-                opts = dict(base, outtmpl=str(media / f"{item['id']}_sec_%(section_start)s.%(ext)s"),
+                opts = dict(base, outtmpl=str(media / f"{name}_sec_%(section_start)s.%(ext)s"),
                             download_ranges=download_range_func(None, [tuple(m) for m in todo]),
-                            force_keyframes_at_cuts=True)
-                ydl_download(item["url"], opts, 300, "HD sections download")
+                            force_keyframes_at_cuts=True,
+                            # YouTube's 4K is .webm, which can't hold H.264: -f matroska overrides the container.
+                            # An exact cut has to re-encode: near-lossless (ffmpeg's default threw detail away here)
+                            external_downloader_args={"ffmpeg_o": ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "13",
+                                                                   "-pix_fmt", "yuv420p"]
+                                                      + (["-r", "30", "-f", "matroska"] if h > 1080 else [])})
+                ydl_download(item["url"], opts, 300 if h <= 1080 else 600, "HD sections download")
                 for a, b in todo:
-                    f = _section_file(media, item["id"], a)
+                    f = _section_file(media, name, a)
                     if f:
                         try:
                             b = min(b, a + media_duration(f))      # what really arrived
@@ -380,10 +406,10 @@ def ensure_hd(item: dict, ranges: list[tuple[float, float]], cfg: dict, work: Pa
                         item["sections"].append({"start": a, "end": b, "file": str(f)})
                 item["sections"].sort(key=lambda s_: s_["start"])
             return all(_covered(item, max(0.0, a), min(dur, b)) for a, b in ranges)
-        opts = dict(base, outtmpl=str(media / f"{item['id']}_hd.%(ext)s"))
+        opts = dict(base, outtmpl=str(media / f"{name}_hd.%(ext)s"))
         ydl_download(item["url"], opts, 360, "HD download")
         if not full.exists():
-            alt = next((p_ for p_ in media.glob(f"{item['id']}_hd.*") if p_.suffix.lower() in _VIDEO_EXT), None)
+            alt = next((p_ for p_ in media.glob(f"{name}_hd.*") if p_.suffix.lower() in _VIDEO_EXT), None)
             if alt and alt.suffix != ".mp4":
                 run(["ffmpeg", "-y", "-v", "error", "-i", str(alt), "-c", "copy", str(full)])
             elif alt:

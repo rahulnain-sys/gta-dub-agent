@@ -210,7 +210,8 @@ DEFAULTS: dict = {
         "short_seconds": 38,          # target length of a Short (was 50; one sample came out at 77 s)
         "videos_per_long": 3,         # footage videos searched per long video
         "videos_per_short": 4,
-        "footage_height": 1080,       # sharper Shorts (a 9:16 crop of 720p looks blurry)
+        "footage_height": 2160,       # best quality YouTube has, up to 4K (faces and 9:16 crops are blown up from a
+                                      # small part of the picture); 1440 = lighter for a slow PC / connection, 1080 = old
         "footage_search_depth": 12,
         "footage_min_seconds": 20,
         "footage_max_hours": 6,

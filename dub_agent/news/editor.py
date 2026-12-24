@@ -158,11 +158,11 @@ def _stack_filter(sw: int, sh: int, focus_x: float, box) -> str:
     cx, cy, cw, ch = box
     top_h = 760
     top = (f"crop={min(cw, sw - cx)}:{min(ch, sh - cy)}:{cx}:{cy},"
-           f"scale={W}:{top_h}:force_original_aspect_ratio=increase,crop={W}:{top_h}")
+           f"scale={W}:{top_h}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{top_h}")
     bot_h = H - top_h
     gw = min(sw, _even(sh * W / bot_h))
     gx = int(min(max(fx * sw - gw / 2, 0), max(0, sw - gw)))
-    return (f"split=2[t][g];[t]{top},setsar=1[top];[g]crop={gw}:{sh}:{gx}:0,scale={W}:{bot_h},setsar=1[bot];"
+    return (f"split=2[t][g];[t]{top},setsar=1[top];[g]crop={gw}:{sh}:{gx}:0,scale={W}:{bot_h}:flags=lanczos,setsar=1[bot];"
             f"[top][bot]vstack=inputs=2,setsar=1")
 
 
@@ -180,7 +180,7 @@ def _layout_filter(fmt: str, sw: int, sh: int, focus_x: float, cfg: dict, cam=No
     if fmt == "short" and mode == "crop" and sw / sh > 0.7:
         cw = min(sw, int(round(sh * W / H / 2)) * 2)
         x = int(min(max(float(focus_x if focus_x is not None else 0.5) * sw - cw / 2, 0), max(0, sw - cw)))
-        return f"crop={cw}:{sh}:{x}:0,scale={W}:{H},setsar=1", False
+        return f"crop={cw}:{sh}:{x}:0,scale={W}:{H}:flags=lanczos,setsar=1", False
     # fit with blurred background (handles vertical clips in long videos and wide clips in blurfill shorts)
     return (f"split=2[a][b];[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},boxblur=24:2,"
             f"eq=brightness=-0.08[bg];[b]scale={W}:{H}:force_original_aspect_ratio=decrease[fg];"
@@ -460,6 +460,10 @@ def _resolve_files(shots: list[dict], footage: list[dict], cfg: dict, work: Path
             sh["file"], sh["lt"], sh["hd"] = loc
         else:
             sh["file"] = None
+    hs = sorted({_size(sh["file"])[1] for sh in shots if sh.get("file")})
+    if hs:
+        log("   source picture quality: " + ", ".join(f"{h}p" for h in hs)
+            + ("" if hs[-1] > 1080 else "  (the creator uploaded nothing better, or the 4K download failed)"))
     if swapped:
         log(f"   {swapped} shot(s) moved to another HD scene (their own footage was not available in HD)")
     if low:
