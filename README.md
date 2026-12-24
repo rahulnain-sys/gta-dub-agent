@@ -401,6 +401,16 @@ Bigg Boss 1-2.7K, movies/OTT under 1.3K.
   the background is the frame that SHOWS the story (from the footage check), and the creator's face is the
   sharpest HD facecam frame, much bigger. Install rembg for a clean cut-out:  python -m pip install rembg onnxruntime
 
+### v22 - sharper picture: 4K sources (24 Dec 2026)
+- Why Shorts looked soft (faces most): a Short uses only a small part of the wide video, so a 1080p source was blown
+  up 1.8x for a full-screen shot and 2.5-3x for a facecam. Clips cut from videos over 15 min were also re-compressed
+  at ffmpeg's default quality before editing. The final file itself (1080x1920, 7-11 Mbps) was fine.
+- Now: the best quality YouTube has, up to 4K (news: footage_height: 2160), for exactly the seconds the edit uses,
+  cut near-lossless, scaled with lanczos. If the 4K download fails, the same seconds are fetched in 1080p.
+- The log prints "source picture quality: 2160p". 1080p there = the creator uploaded nothing better, or 4K failed.
+- Slower downloads and more disk in work/news_media. Slow PC or connection: footage_height: 1440 (or 1080 = before).
+- Re-rendering an older Short fetches the better picture too.
+
 ### v21 - secrets list: surprising things in GTA 6 from ANY date + new title rule (23 Dec 2026)
 ```
 python -m dub_agent --plan secrets            # 6 ideas: easter eggs, hidden places, strange creatures, "can you do this?"
