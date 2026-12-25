@@ -687,7 +687,7 @@ def pick(cfg: dict, numbers: list[int], from_dir: str | None = None, engine: str
     if bad:
         raise SystemExit(f"Option number(s) {bad} not in the list (1-{len(opts)}). See {src / 'OPTIONS.txt'}")
     age_h = (dt.datetime.now() - dt.datetime.strptime(data["made"], "%Y%m%d_%H%M")).total_seconds() / 3600
-    if age_h > 12 and data.get("focus") != "secrets":
+    if age_h > 12 and data.get("focus") not in ("secrets",):
         warn(f"These options are {age_h:.0f} hours old - news moves fast. Consider:  python -m dub_agent options")
     hype = read_json(src / "hype.json") if (src / "hype.json").exists() else []
     results: list[Path] = []

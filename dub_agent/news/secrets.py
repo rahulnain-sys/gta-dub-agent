@@ -129,7 +129,7 @@ def _search(jobs: list[tuple[str, str]], per: int = 15) -> list[dict]:
                     "id": e["id"], "title": e.get("title") or "", "channel": e.get("channel") or "",
                     "url": f"https://www.youtube.com/watch?v={e['id']}", "views": int(e.get("view_count") or 0),
                     "duration": float(e.get("duration") or 0), "hours": (time.time() - ts) / 3600 if ts else None,
-                    "live": bool(e.get("live_status")) and e.get("live_status") != "not_live"})
+                    "status": e.get("live_status") or "", "live": bool(e.get("live_status")) and e.get("live_status") != "not_live"})
     return list(out.values())
 
 
@@ -287,19 +287,27 @@ def keep_videos(items: list[dict], keep: list[str], key_refs: list[str]) -> tupl
 
 
 def _one(s: dict, refs: dict, cfg: dict, media: Path, learn: str) -> dict | None:
+    want = int(cfg.get("news", {}).get("secrets_videos", 3))
+    return build_idea(s, cfg, media, learn, _clips_for(s, refs, want), want)
+
+
+def build_idea(s: dict, cfg: dict, media: Path, learn: str, cands: list[dict], want: int, mine=None, facts_fn=None,
+               prompt: str = "", tag: str = "secret idea", facts_first: bool = False) -> dict | None:
+    """clips of the candidates + sourced facts -> one idea written from both (also used by creators.py)."""
     from .. import llm
     from .gta import make_topic
     from .make import _merge_same_video
     from .scout import VideoBlocked
     from .writer import scene_catalog
     name = s["subject"][:60]
+    mine, facts_fn = mine or _mine, facts_fn or _facts
+    facts, unsure = facts_fn(s, cfg) if facts_first else ([], [])       # real people: no sources = no download, no idea
     moms, vids = [], []
-    want = int(cfg.get("news", {}).get("secrets_videos", 3))
-    for c in _clips_for(s, refs, want):
+    for c in cands:
         if len(vids) >= want:
             break
         try:
-            got = _mine(c, s, cfg, media)
+            got = mine(c, s, cfg, media)
         except llm.CreditsExhausted:
             raise
         except (VideoBlocked, Exception) as e:  # noqa: BLE001
@@ -315,13 +323,14 @@ def _one(s: dict, refs: dict, cfg: dict, media: Path, learn: str) -> dict | None
                                 "duration": m["duration"], "scenes": m["scenes"], "prescanned": True,
                                 "lowres_sections": [{"start": m["start"], "end": m["end"], "file": m.get("clip", "")}]}
                                for m in moms])
-    facts, unsure = _facts(s, cfg)
+    if not facts_first:
+        facts, unsure = facts_fn(s, cfg)
     said = "\n".join(f"[{m['creator']}] {m.get('said') or ''}" for m in moms if m.get("said"))[:2400]
     try:
-        r, _ = llm.ask_json(cfg, IDEA.format(subject=s["subject"], n=len(items), cat=scene_catalog(items, 30, 0.0)[:14000],
+        r, _ = llm.ask_json(cfg, (prompt or IDEA).format(subject=s["subject"], n=len(items), cat=scene_catalog(items, 30, 0.0)[:14000],
                                              said=said or "(none)", learn=learn, unsure="; ".join(unsure) or "none",
                                              facts="; ".join(f["fact"] for f in facts) or "(none found)"),
-                            task="write", key="usable", max_tokens=4000, step="secret idea")
+                            task="write", key="usable", max_tokens=4000, step=tag)
     except llm.CreditsExhausted:
         raise
     except Exception as e:  # noqa: BLE001

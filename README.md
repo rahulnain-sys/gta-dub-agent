@@ -401,6 +401,26 @@ Bigg Boss 1-2.7K, movies/OTT under 1.3K.
   the background is the frame that SHOWS the story (from the footage check), and the creator's face is the
   sharpest HD facecam frame, much bigger. Install rembg for a clean cut-out:  python -m pip install rembg onnxruntime
 
+### v24 - creator stories: the new main lane (25 Dec 2026)
+```
+python -m dub_agent heat                              # FREE, ~5 s: which creators / trends get the views today
+python -m dub_agent --plan stories                    # 6 news / story / moment ideas about hot Indian creators
+python -m dub_agent --plan stories --about "Jonathan"
+python -m dub_agent --plan pick 1
+```
+What YouTube showed on 25 Dec 2026 (public view counts):
+- GTA 6 fades for the Hindi audience: 5 of 6 big creators get 1.7-2.3x more views on their other games; today's top 20
+  "GTA 6 hindi" videos: 0.5M views, "Sheru Bhai": 16M, BGMI: 6.7M. Flagrant: median 19.5K over 48 Shorts, 5.9K newest 15.
+- The PERSON wins: @MinX-Plainer (~108 subs) 67K and 60K, @UnseenTheorist (~191 subs) 76K and 59K, all with why / how /
+  rivalry stories about Techno Gamerz, Scout and Jonathan. Their other Shorts did 50-2,700: the subject decides.
+- Ours: median ~600 on the newest 15; best 21K = Techno Gamerz.
+How it works: heat of ~40 names from this week's Shorts (views + age) -> Claude picks subjects with evidence -> web
+research: under 2 sourced facts = no Short; a false viral claim is replaced by what IS confirmed -> clips from the
+creators' own channels first, never TV / film footage -> storyboard, voice, review and repair as before.
+Real people: no rumours as facts, no private life, both sides of a dispute.
+Add names: news: people: {"Name": "regex as written in titles"}. `gta`, `secrets`, `radar` still work.
+Also fixed: outlier learning now reads the views of the last ~48 Shorts of narrator channels (news: outlier_channels).
+
 ### v23 - the agent looks at the pictures, reviews and repairs the Short by itself (24 Dec 2026)
 - Before the voice: Opus sees real frames of every downloaded clip and picks the exact seconds for every line (and the
   cover). A moment the script needs but no clip shows is looked up in the source video and fetched; if it isn't there,
