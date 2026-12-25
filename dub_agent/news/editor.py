@@ -156,9 +156,12 @@ def _stack_filter(sw: int, sh: int, focus_x: float, box) -> str:
     W, H = 1080, 1920
     fx = float(focus_x if focus_x is not None else 0.5)
     cx, cy, cw, ch = box
+    up = min(cy, _even(ch * 0.08))              # detected webcam boxes tend to start at the forehead
+    cy, ch = cy - up, ch + up
     top_h = 760
     top = (f"crop={min(cw, sw - cx)}:{min(ch, sh - cy)}:{cx}:{cy},"
-           f"scale={W}:{top_h}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{top_h}")
+           f"scale={W}:{top_h}:force_original_aspect_ratio=increase:flags=lanczos,"
+           f"crop={W}:{top_h}:(iw-{W})/2:(ih-{top_h})*0.12")        # keep the top: eyes and hair were cut off
     bot_h = H - top_h
     gw = min(sw, _even(sh * W / bot_h))
     gx = int(min(max(fx * sw - gw / 2, 0), max(0, sw - gw)))
@@ -1244,6 +1247,8 @@ def _short_thumbnail(vdir, video, script, shots, footage, refs, tmp, pc, cfg, lo
     if script.get("cover_face", True) and n.get("cover_face", True):
         face = _best_face(footage, cfg, tmp, CV)
     try:
+        if script.get("storyboard") and n.get("cover_lab", True):
+            return _cover_lab(vdir, script, footage, cand, scene, bg, face, subject, hook, tmp, cfg, logo, CV)
         out = CV.compose(scene, subject, hook, vdir / "thumbnail.jpg", face, logo,
                          accent=_rgb(str(n.get("accent", "#FFE600"))))
         return out
@@ -1257,6 +1262,50 @@ def _short_thumbnail(vdir, video, script, shots, footage, refs, tmp, pc, cfg, lo
     except Exception:  # noqa: BLE001
         run(["ffmpeg", "-y", "-v", "error", "-i", str(bg), "-q:v", "2", str(vdir / "thumbnail.jpg")])
     return None
+
+
+def _cover_lab(vdir, script, footage, cand, scene, bg, face, subject, hook, tmp, cfg, logo, CV) -> Path:
+    """Up to 6 finished covers (AI scene / real frames, with and without the face, different words) -> the one that
+    wins at phone size. A repair round keeps the winner unless the cover picture or words changed."""
+    acc = _rgb(str(cfg.get("news", {}).get("accent", "#FFE600")))
+    out, won, sig_f = vdir / "thumbnail.jpg", tmp / "cover_won.jpg", tmp / "cover_won.txt"
+    opts = [c for c in script.get("cover_options") or [] if isinstance(c, dict) and c.get("hook")]
+    sig = f"{script.get('cover_shot')}|{subject}|{hook}|{opts}"
+    if won.exists() and sig_f.exists() and sig_f.read_text(encoding="utf-8") == sig:
+        out.write_bytes(won.read_bytes())
+        return out
+    # (picture, cut-out face, headline height). On real frames the person's face is in the upper half: the headline goes
+    # below it - across the eyes it kills the cover (Triggered Insaan Short, 25 Dec)
+    LOW = 1190
+    bgs = [(scene, face, None)]
+    if scene != bg:
+        bgs += [(bg, None, LOW)]
+    else:
+        bgs += [(scene, None, LOW)]
+    for k, (vi, sc) in enumerate(cand[1:4]):                        # other strong real frames
+        try:
+            loc = F.locate(footage[vi], float(sc["start"]) + 0.3, allow_proxy=True)
+            if loc:
+                f2 = tmp / f"cover_bg{k}.png"
+                _grab(loc[0], loc[1], f2, _frame_chain(loc[0], sc, "short", cfg)[0])
+                bgs.append((f2, None, LOW))
+        except Exception:  # noqa: BLE001
+            continue
+    words = [(subject, hook)] + [(c.get("big") or subject, c["hook"]) for c in opts]
+    made = []
+    for k, (b_, fc, cen) in enumerate(bgs[:4]):
+        for su, ho in ([words[0]] if k > 1 else words[:2]):
+            try:
+                made.append(CV.compose(b_, su, ho, tmp / f"cover_v{len(made)}.jpg", fc, logo, accent=acc, center=cen))
+            except Exception as e:  # noqa: BLE001
+                warn(f"   a cover variant failed ({str(e)[:60]})")
+    if not made:
+        raise RuntimeError("no cover variant could be made")
+    best = made[CV.pick_by_eye(made[:6], str(script.get("title", "")), cfg)]
+    out.write_bytes(Path(best).read_bytes())
+    won.write_bytes(Path(best).read_bytes())
+    sig_f.write_text(sig, encoding="utf-8")
+    return out
 
 
 def _rgb(hex_color: str) -> tuple[int, int, int]:

@@ -42,8 +42,10 @@ SCORES (the same rubric the 100K+ channels use):
   variety = shots change every 2-3 s, no shot or picture repeated
   composition = the subject is centred and big in the 9:16 frame, no black bars or tiny letterboxed video
   accuracy = every claim matches the facts and what the footage shows
+               (the same clip or a look-alike picture coming back in another line = 5 or less)
   sound_sync = the picture changes land on the words they belong to (judge from line timings vs frames)
-  scene_match = the frames show what each line says
+  scene_match = the frames show what each line says; a line that NAMES a game / person / team while another one is on
+              screen is a match of 3 or less
 Rules: UPLOAD only if the average of the 8 scores is 8 or more AND no score is below 7 AND no line below 5.
 SKIP if the story is not worth posting or facts look wrong. Otherwise FIX FIRST. Be specific; never praise for its
 own sake."""

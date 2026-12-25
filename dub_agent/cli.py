@@ -75,6 +75,17 @@ def cmd_stories(a, cfg):
     stories_options(cfg, count=max(1, min(12, a.count)), about=" ".join(a.about or []).strip())
 
 
+def cmd_daily(a, cfg):
+    from . import llm
+    from .news.daily import run as daily
+    if not a.api:                              # never paid API credits by accident
+        cfg.setdefault("brain", {})["provider"] = "claude_code"
+        if not llm.uses_plan(cfg):
+            raise SystemExit("The daily run uses your Claude plan, but Claude Code was not found on this computer.\n"
+                             "Check with:  python -m dub_agent --plan check      (or pay per call:  daily --api)")
+    daily(cfg, make=a.count, ideas_only=a.ideas, fresh=a.new, engine=a.engine, open_page=not a.no_open)
+
+
 def cmd_heat(a, cfg):
     from .news.creators import show_heat
     show_heat(cfg)
@@ -523,6 +534,15 @@ def main(argv=None):
     st.add_argument("--count", type=int, default=6, help="how many ideas (default 6)")
     st.add_argument("--about", nargs="+", help='only about this creator, e.g. --about "Techno Gamerz"')
     st.set_defaults(func=cmd_stories)
+
+    dy = sub.add_parser("daily", help="THE ONE COMMAND: read everything, rate every idea, make the best 3-4 Shorts, review and repair them, report page")
+    dy.add_argument("--count", type=int, choices=range(1, 7), help="how many Shorts at most (default 4)")
+    dy.add_argument("--ideas", action="store_true", help="stop after the rated list, make nothing")
+    dy.add_argument("--new", action="store_true", help="start a new day instead of continuing an unfinished run")
+    dy.add_argument("--api", action="store_true", help="use the paid API instead of the Claude plan")
+    dy.add_argument("--no-open", action="store_true", help="do not open the report page")
+    dy.add_argument("--engine", choices=engines)
+    dy.set_defaults(func=cmd_daily)
 
     ht = sub.add_parser("heat", help="FREE: which creators / Indian gaming trends get the views today - no Claude calls")
     ht.set_defaults(func=cmd_heat)

@@ -278,7 +278,13 @@ def make_one(topic: dict, fmt: str, tdir: Path, cfg: dict, headlines: list[dict]
                                f"Try again later (Gemini quota) or pick a bigger topic with --topic.")
         if fmt == "short":
             from .writer import _LATIN, review_packaging, view_count_angle
-            script = review_packaging(script, topic, cfg, facts)
+            if topic.get("hook_locked"):                  # hook lab: title, hook and cover words were already judged
+                co = (topic.get("cover_options") or [{}])[0]
+                script["title"], script["cover_options"] = topic["title"], topic.get("cover_options") or []
+                script["cover_subject"] = co.get("big") or script.get("cover_subject")
+                script["cover_hook"] = co.get("hook") or script.get("cover_hook")
+            else:
+                script = review_packaging(script, topic, cfg, facts)
             if view_count_angle(script):
                 notes.append("title/cover/hook is still built on a VIEW COUNT - rewrite it around what happened")
             if any(b.get("speak") and _LATIN.search(b["speak"]) for b in script["beats"]):
@@ -310,6 +316,11 @@ def make_one(topic: dict, fmt: str, tdir: Path, cfg: dict, headlines: list[dict]
             notes.append(f"{fc['unverified']} number(s) could not be verified anywhere and were taken out")
         if not (facts.get("confirmed") or []):
             notes.append("research returned NO confirmed facts - check every claim in this video by hand")
+        from .storyboard import enabled as _plan_mode
+        if fmt == "short" and _plan_mode(cfg) and cfg.get("news", {}).get("humanizer", True):
+            from .hooklab import humanize
+            humanize(script, facts, cfg)
+            secs = _spoken_seconds(script, wps)
         script["qa"] = notes
         log(f"   script length: ~{secs:.0f}s spoken")
         write_json(tdir / "script.json", script)
@@ -318,6 +329,13 @@ def make_one(topic: dict, fmt: str, tdir: Path, cfg: dict, headlines: list[dict]
     board = fmt == "short" and SB.enabled(cfg)
     if board and (not script.get("storyboard") or cfg.get("_fix")):
         rv0 = read_json(tdir / "review.json") if cfg.get("_fix") and (tdir / "review.json").exists() else {}
+        if not script.get("cast"):
+            from .casting import cast
+            log("   casting: does every game / person the script names have its own footage?")
+            cast(script, items, cfg, work / "moments")
+            script["cast"] = True
+            write_json(tdir / "script.json", script)
+            write_json(tdir / "footage.json", items)
         log("   storyboard: choosing every shot from the real frames...")
         if SB.build(script, items, facts, cfg, SB.as_problems(rv0)):
             write_json(tdir / "script.json", script)
@@ -672,6 +690,19 @@ def options(cfg: dict, count: int = 10, focus: str = "auto", topic: str | None =
     return batch
 
 
+def prepare(t: dict, d_: Path) -> None:
+    """The idea's folder before the Short is made: checked facts + the ChatGPT cover prompt."""
+    if t.get("thumbnail_prompt"):
+        ensure_dir(d_)
+        (d_ / "THUMBNAIL_chatgpt.txt").write_text(
+            "Paste into ChatGPT (image), attach the creator's facecam frame if you want his face on it:\n\n"
+            + t["thumbnail_prompt"] + "\n\nVertical 9:16, 1080x1920. Leave the top third clear for the text: "
+            + f"\"{(t.get('cover_options') or [{}])[0].get('big') or 'GTA 6'}\" + " + (t.get("cover_lines") or ["?"])[0] + "\n\nOther cover lines: "
+            + " | ".join(t.get("cover_lines") or []) + "\n", encoding="utf-8")
+    if t.get("_facts") and not (d_ / "facts.json").exists():
+        write_json(ensure_dir(d_) / "facts.json", t["_facts"])   # footage-first: the facts ARE the clips
+
+
 def pick(cfg: dict, numbers: list[int], from_dir: str | None = None, engine: str | None = None,
          hooks: dict | None = None) -> list[Path]:
     """Make the Shorts you chose from the last `options` list (numbers as printed)."""
@@ -687,7 +718,7 @@ def pick(cfg: dict, numbers: list[int], from_dir: str | None = None, engine: str
     if bad:
         raise SystemExit(f"Option number(s) {bad} not in the list (1-{len(opts)}). See {src / 'OPTIONS.txt'}")
     age_h = (dt.datetime.now() - dt.datetime.strptime(data["made"], "%Y%m%d_%H%M")).total_seconds() / 3600
-    if age_h > 12 and data.get("focus") not in ("secrets",):
+    if age_h > 12 and data.get("focus") not in ("secrets", "daily"):
         warn(f"These options are {age_h:.0f} hours old - news moves fast. Consider:  python -m dub_agent options")
     hype = read_json(src / "hype.json") if (src / "hype.json").exists() else []
     results: list[Path] = []
@@ -716,15 +747,7 @@ def pick(cfg: dict, numbers: list[int], from_dir: str | None = None, engine: str
             t["hook"], t["best_hook"] = t["hooks"][hk]["line"], hk
             (d_ / "script.json").unlink(missing_ok=True)          # a new hook = a new script
             log(f"   option {n_}: hook {hk} - {t['hook']}")
-        if t.get("thumbnail_prompt"):
-            ensure_dir(d_)
-            (d_ / "THUMBNAIL_chatgpt.txt").write_text(
-                "Paste into ChatGPT (image), attach the creator's facecam frame if you want his face on it:\n\n"
-                + t["thumbnail_prompt"] + "\n\nVertical 9:16, 1080x1920. Leave the top third clear for the text: "
-                + "\"GTA 6\" + " + (t.get("cover_lines") or ["?"])[0] + "\n\nOther cover lines: "
-                + " | ".join(t.get("cover_lines") or []) + "\n", encoding="utf-8")
-        if t.get("_facts") and not (d_ / "facts.json").exists():
-            write_json(ensure_dir(d_) / "facts.json", t["_facts"])   # footage-first: the facts ARE the clips
+        prepare(t, d_)
         log(f"   making option {n_}: {t.get('title')}")
         try:
             _attempt("short", t, src / f"short_{n_:02d}", cfg, data.get("headlines") or [], 10, engine, None, results)

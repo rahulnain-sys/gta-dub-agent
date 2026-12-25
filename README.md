@@ -401,6 +401,32 @@ Bigg Boss 1-2.7K, movies/OTT under 1.3K.
   the background is the frame that SHOWS the story (from the footage check), and the creator's face is the
   sharpest HD facecam frame, much bigger. Install rembg for a clean cut-out:  python -m pip install rembg onnxruntime
 
+### v25 - ONE COMMAND A DAY (25 Dec 2026)
+```
+python -m dub_agent daily            # or double-click START_DAILY.bat (it also gets the latest version first)
+python -m dub_agent daily --ideas    # only the rated list, makes nothing
+python -m dub_agent daily --count 2  # at most 2 Shorts        --new = do not continue an unfinished run
+```
+Uses the Claude plan by itself (never the paid API unless you add `--api`). All older commands work as before.
+1. **News desk** (free, ~20 s): creator heat, ~30 channels' uploads, GTA 6 + BGMI radar, tournaments, community channels
+   (Kiwos YT, TalkEsport... as leads, never as facts or footage), trending games, and every creator's subscribers + normal
+   views, remembered daily - after some days it can say who gained how much, measured by us.
+2. **Meeting**: ~18 ideas in six lanes (news, story, versus, moment, esports, trend), then a second draft that answers the jury.
+3. **Rating /10**: fans, curiosity, payoff, comments, can it be shown (strict jury) + heat, freshness, how our own viewers
+   reacted to that name (measured) + hook and proof once the idea is built. 7+ is made (max 4); a thin day is filled to 3
+   with 5-7 ideas, marked "Filler". Settings: `daily:` in config.yaml. A rating is an estimate, not a promise of views.
+4. **Hook lab**: ~14 hooks in eight shapes, four strict "viewers" vote, their complaints go back for a second try.
+5. **Making**: script -> humanizer -> casting -> storyboard -> voice -> render -> review -> repair.
+6. **DAILY.html** opens: watch, copy title / description / tags / comment, posting time, why every idea won or lost.
+Plan limit reached? Nothing is lost: the same command continues where it stopped (within 14 hours).
+
+Clips that repeat / don't match (Triggered Insaan Short): clips were fetched for the person only, so "Granny" and
+"Minecraft" were told over one night-drive game. **Casting** now fetches footage for every game / person / team the script
+names (`news: cast_max`), and code compares the pictures: the same or a look-alike picture in two lines is sent back.
+Repair an old Short: `python -m dub_agent --plan fix "output\<run>\short_01"`.
+**Covers**: up to 6 finished versions, the best at phone size wins; the headline goes below the face on real frames.
+Never made: relationships, family, health, religion, police cases, leaks, a person's death.
+
 ### v24 - creator stories: the new main lane (25 Dec 2026)
 ```
 python -m dub_agent heat                              # FREE, ~5 s: which creators / trends get the views today

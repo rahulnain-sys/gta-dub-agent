@@ -495,7 +495,7 @@ ANGLE: {topic.get('angle', '')}
 STORY BEATS (the spine - tell these in order): {" -> ".join(str(b) for b in (topic.get("story") or []))}
 {("HOOK (CHOSEN - the first beat says exactly this line; you may only fix its Hinglish): " if topic.get("footage_first") else "HOOK IDEA: ") + str(topic.get('hook', ''))}
 {"TITLE + HOOK RULE: do not name the source YouTuber (viewers don't know him) - say 'ek player' and lead with the thing." if topic.get("creator_famous") is False else ""}
-{CREATOR_STORY if topic.get("kind") else ""}
+{CREATOR_STORY if topic.get("kind") and topic.get("kind") not in ("moment", "trend") else ""}
 COVER IDEA: {topic.get('opening_shot', '') or " | ".join(topic.get("cover_lines") or [])}
 {("KEY SCENES that show the story, in this order (the hook shows the first one): " + ", ".join(topic.get("key_refs") or [])) if topic.get("key_refs") else ""}
 {HUMAN if topic.get("footage_first") else ""}
@@ -649,6 +649,8 @@ def review_packaging(script: dict, topic: dict, cfg: dict, facts: dict | None = 
             if 1 <= len(str(r.get(k) or "").split()) <= 4:
                 script[k] = str(r[k]).strip()
     hook, hs = str(r.get("hook") or "").strip(), str(r.get("hook_speak") or "").strip()
+    if topic.get("hook_locked"):
+        hook = ""                                          # chosen by the hook lab's jury
     if low("hook") and hook and hs and _finished(hook) and not _LATIN.search(hs):
         first["narration"], first["speak"] = hook, hs
     script["packaging_scores"] = sc
