@@ -4,7 +4,7 @@ python -m dub_agent stories                 6 ideas
 python -m dub_agent stories --about "Jonathan"
 python -m dub_agent heat                    FREE: who / what is hot today (no Claude calls)
 
-Why (measured on YouTube, 25 Dec 2026): GTA 6 is fading for the Hindi audience - the same creators get about twice the
+Why (measured on YouTube, 25 Dec 2026): GTA 6 is fading for the Hindi audience - the same creators mostly get more
 views on their other games, and Flagrant's newest 15 Shorts have a median of 5.9K against 19.5K over its last 48. What
 wins is the PERSON: two narrator channels with 100-200 subscribers got 60-76K on "Scout vs Jonathan | From "Hacker" to
 Best Friends to India's Biggest Rivalry" and "Why Techno Gamerz Ended His 54.3M GTA 5 Empire".
