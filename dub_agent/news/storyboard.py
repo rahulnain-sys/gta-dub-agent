@@ -34,6 +34,10 @@ For EVERY line choose the exact shots. Rules:
 - "t" to "to" = the seconds where that picture really is on screen (consecutive frames tell you how long it lasts).
   Together the shots of a line should cover its seconds; 1.5-3 s each, so a 6 s line needs 2-4 shots.
 - The strongest picture of the story opens the Short (line 1) and is the cover. Reveal shots land on reveal words.
+- A line that names a game, person, team or thing shows THAT game, person, team or thing - never another one while the
+  voice names it. Two things compared = cut between both.
+- Use as many different videos as fit; two lines in a row never look alike (same room, same game view, same clothes).
+- Heads whole: no shot where the face is cut off at the eyes or forehead.
 - Do not use the same moment in two lines. Only the last line (question + subscribe) may return to the best pictures.
 - All shots must look like the same thing: no clip that shows another creature / place / person / game than the story.
 - Avoid black or unreadable frames, menus, burned-in subtitles, webcam-only frames, and body shots of bystanders.
@@ -67,7 +71,7 @@ def sections(item: dict) -> list[dict]:
     return sorted(out, key=lambda s: s["start"])
 
 
-def frame_sheets(items: list[dict], limit: int = 108) -> list[bytes]:
+def frame_sheets(items: list[dict], limit: int = 144) -> list[bytes]:
     from PIL import Image, ImageDraw, ImageFont
 
     from ..llm import _frame
@@ -132,7 +136,7 @@ def _ask(script: dict, items: list[dict], facts: dict, cfg: dict, problems: str,
     from .. import llm
     from .writer import WPS
     n = cfg.get("news", {})
-    sheets = frame_sheets(items, int(n.get("storyboard_frames", 108)))
+    sheets = frame_sheets(items, int(n.get("storyboard_frames", 144)))
     if not sheets:
         return None
     wps = WPS * float(n.get("short_speech_speed", n.get("speech_speed", 1.0)))
@@ -241,6 +245,15 @@ def build(script: dict, items: list[dict], facts: dict, cfg: dict, problems: str
                 facts.get("footage_check", {}).pop("key_refs", None)
             r = _ask(script, items, facts, cfg, problems, False) or r
         n = _apply(script, items, r, cfg)
+        from .casting import drop_repeats, repeats
+        rep = repeats(script, items)
+        if rep:                                    # checked by code, not by opinion: pictures come back
+            log(f"   {len(rep)} repeated picture(s) found - choosing again: {rep[0]}")
+            r2 = _ask(script, items, facts, cfg, problems + "\nREPEATS FOUND IN YOUR LAST CHOICE - replace every one with a "
+                      "different picture that also fits the words:\n" + "\n".join("- " + x for x in rep) + "\n", False)
+            if r2 and r2.get("beats"):
+                n += _apply(script, items, r2, cfg)
+            drop_repeats(script)
     except llm.CreditsExhausted:
         raise
     except Exception as e:  # noqa: BLE001

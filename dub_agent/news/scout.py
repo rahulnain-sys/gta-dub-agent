@@ -145,6 +145,7 @@ def record_made(cfg: dict, topic: dict, fmt: str, path: Path, script: dict | Non
         hist = []
     hist.append({"title": (script or {}).get("title") or topic.get("title", ""), "topic": topic.get("title", ""),
                  "names": topic.get("names", [])[:6], "category": topic.get("category", ""), "subject": topic.get("subject", ""),
+                 "lane": topic.get("lane"), "rating": topic.get("rating"),
                  "fmt": fmt, "made": time.time(), "folder": str(path.parent),
                  "footage": list(topic.get("_footage_used") or [])[:8]})
     MEM.mkdir(parents=True, exist_ok=True)

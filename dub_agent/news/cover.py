@@ -198,12 +198,12 @@ def grade(img):
 
 
 def compose(bg: Path, subject: str, hook: str, out: Path, face: tuple[Path, bool] | None = None,
-            logo: Path | None = None, accent=(255, 230, 0)) -> Path:
+            logo: Path | None = None, accent=(255, 230, 0), center: int | None = None) -> Path:
     """The finished 1080x1920 cover."""
     from PIL import Image, ImageDraw, ImageFilter
     img = grade(_fit(Image.open(bg).convert("RGB"), W, H)).convert("RGBA")
     has_face = bool(face)
-    cy = 720 if has_face else 700                          # centre of the headline block
+    cy = center or (720 if has_face else 700)              # centre of the headline block
     # soft dark halo behind the headline so it reads on any picture
     halo = Image.new("L", (W, H), 0)
     ImageDraw.Draw(halo).ellipse((-200, cy - 380, W + 200, cy + 360), fill=120)
@@ -272,6 +272,45 @@ def compose(bg: Path, subject: str, hook: str, out: Path, face: tuple[Path, bool
             pass
     img.convert("RGB").save(out, quality=93)
     return out
+
+
+def pick_by_eye(variants: list[Path], title: str, cfg: dict) -> int:
+    """Claude looks at all cover variants at thumb size, next to each other, and picks the one people tap."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    from .. import llm
+    if len(variants) < 2:
+        return 0
+    w, h = 270, 480
+    sh = Image.new("RGB", (w * len(variants), h + 40), (15, 15, 15))
+    try:
+        font = ImageFont.load_default(size=28)
+    except Exception:  # noqa: BLE001  (old Pillow)
+        font = None
+    for k, p in enumerate(variants):
+        sh.paste(Image.open(p).convert("RGB").resize((w, h)), (k * w, 40))
+        ImageDraw.Draw(sh).text((k * w + 120, 4), str(k + 1), fill=(255, 230, 0), font=font)
+    b = io.BytesIO()
+    sh.save(b, "JPEG", quality=90)
+    try:
+        r, _ = llm.ask_json(cfg, f"""These are {len(variants)} covers for one Hindi gaming Short, at phone size: "{title}".
+You scroll the Shorts grid of a channel. Which ONE do you tap? Look for: one clear subject, a face with strong emotion or
+one strange object, words read in half a second, high contrast, a question you want answered.
+Reject (score under 4): the same person pasted twice, text over eyes or mouth, a cut-off face, an unreadable or empty dark
+picture, a picture that has nothing to do with the title, a misspelt or cut word.
+Return JSON only: {{"scores": [1-10 for each cover, in order], "best": 1, "why": "max 12 words"}}""",
+                            task="script", images=[b.getvalue()], key="best", max_tokens=600, step="cover jury")
+        k = int(r["best"]) - 1
+        sc = r.get("scores") or []
+        if 0 <= k < len(variants):
+            log(f"   cover jury: variant {k + 1} of {len(variants)}"
+                + (f" ({sc[k]}/10)" if k < len(sc) else "") + f" - {str(r.get('why', ''))[:70]}")
+            return k
+    except llm.CreditsExhausted:
+        raise
+    except Exception as e:  # noqa: BLE001
+        warn(f"   cover jury skipped ({str(e)[:80]})")
+    return 0
 
 
 def split_cover(script: dict) -> tuple[str, str]:

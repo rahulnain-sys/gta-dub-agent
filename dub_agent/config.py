@@ -100,7 +100,10 @@ DEFAULTS: dict = {
         "options_count": 10,          # python -m dub_agent options -> this many checked ideas
         "storyboard": "auto",         # look at the real frames to pick every shot + repair after the review.
                                       # auto = on the Claude plan (--plan); true = also with the paid API; false = off
-        "storyboard_frames": 108,     # frames looked at (one every ~2 s of the downloaded clips)
+        "humanizer": True,            # read the script aloud once more and fix what no person would say (--plan)
+        "cover_lab": True,            # several finished covers, the best at phone size wins (--plan)
+        "cast_max": 7,                # fetch up to this many extra videos for things the script names (0 = off)
+        "storyboard_frames": 144,     # frames looked at (one every ~2 s of the downloaded clips)
         "review_fix_rounds": 2,       # after the render: review -> repair -> render again, at most this many times
         "lift_dark": True,            # brighten very dark clips (night, under water)
         "secrets_videos": 3,          # secrets: up to this many different videos per Short (same subject)
@@ -258,6 +261,14 @@ DEFAULTS: dict = {
     # Claude Code backend (Pro/Max plan): model per task + limits. sonnet / opus / haiku or a full model id.
     "claude_code": {"write_model": "sonnet", "fast_model": "haiku", "script_model": "opus",
                     "timeout_seconds": 900},
+    "daily": {                        # python -m dub_agent daily
+        "make": 4,                    # at most this many Shorts per run
+        "min_rating": 7.0,            # an idea with this overall rating is made
+        "filler_rating": 5.0,         # a thin day is filled up with the best ideas from this rating...
+        "fill_to": 3,                 # ...until there are this many
+        "subjects": 18,               # ideas discussed in the meeting
+        "build_max": 9,               # of those, at most this many get facts + clips (downloads, plan usage)
+    },
     "brain": {
         "provider": "auto",           # auto = the API if ANTHROPIC_API_KEY is set, else Gemini (as before) |
                                       # anthropic | gemini | claude_code (= always --plan: Claude Code on your plan)
