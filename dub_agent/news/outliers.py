@@ -9,9 +9,11 @@ import statistics
 import time
 from pathlib import Path
 
+from .ytpage import channel_shorts
 from ..utils import log, read_json, warn, write_json
 
-DEFAULT_REFERENCE = ["@FlagrantGamingHindi", "@GTA6VaultIndia"]
+# narrator channels about Indian gaming creators (checked 25 Dec 2026)
+DEFAULT_REFERENCE = ["@FlagrantGamingHindi", "@MinX-Plainer", "@UnseenTheorist", "@TopNotchbgmi02", "@uniquemic"]
 
 
 def scan(cfg: dict, per_channel: int = 60, max_age_h: float = 12) -> list[dict]:
@@ -25,7 +27,8 @@ def scan(cfg: dict, per_channel: int = 60, max_age_h: float = 12) -> list[dict]:
     chans = list(n.get("outlier_channels") or n.get("benchmark_channels") or []) + DEFAULT_REFERENCE
     rows = []
     for h in dict.fromkeys(chans):
-        ents = _flat(f"https://www.youtube.com/{h}/shorts", per_channel)
+        ents = [{"id": x["id"], "title": x["title"], "view_count": x["views"]} for x in channel_shorts(h)] \
+            or _flat(f"https://www.youtube.com/{h}/shorts", per_channel)
         if ents and sum(1 for e in ents if e.get("view_count")) < len(ents) // 2:
             from .scout import _channel_feed      # free RSS: views of the latest ~15 uploads, never bot-blocked
             rss = {e.get("id"): int(e.get("views") or 0) for e in _channel_feed(h)}

@@ -455,6 +455,12 @@ def _length_brief(fmt: str, topic: dict, cfg: dict, minutes: float) -> tuple[str
     return length, 16000
 
 
+CREATOR_STORY = """CREATOR STORY (this is about a PERSON, not a game clip): keep the question or contrast of the TOPIC title;
+cover_subject = his short name, cover_face true. Order: the surprising thing -> how it began -> what changed (date,
+number) -> the turn -> the answer. Every fact comes from VERIFIED RESEARCH. A claim gets its owner ("team ke mutabik").
+Real people: neutral and respectful, no insult, no gossip about family, looks or relationships, both sides of a dispute.
+The pictures show him playing, streaming or at an event: never say "is clip mein"."""
+
 HUMAN = """VOICE (humanized, like a friend telling it - not a news anchor): short spoken Hinglish sentences, one idea
 each; react like a fan ("bhai", "socho", "aur tabhi"); cause and effect with "lekin" / "toh" / "aur phir"; no
 filler ("doston", "aaj hum dekhenge", "is video mein"); never describe the screen ("is clip mein dikh raha hai") -
@@ -489,6 +495,7 @@ ANGLE: {topic.get('angle', '')}
 STORY BEATS (the spine - tell these in order): {" -> ".join(str(b) for b in (topic.get("story") or []))}
 {("HOOK (CHOSEN - the first beat says exactly this line; you may only fix its Hinglish): " if topic.get("footage_first") else "HOOK IDEA: ") + str(topic.get('hook', ''))}
 {"TITLE + HOOK RULE: do not name the source YouTuber (viewers don't know him) - say 'ek player' and lead with the thing." if topic.get("creator_famous") is False else ""}
+{CREATOR_STORY if topic.get("kind") else ""}
 COVER IDEA: {topic.get('opening_shot', '') or " | ".join(topic.get("cover_lines") or [])}
 {("KEY SCENES that show the story, in this order (the hook shows the first one): " + ", ".join(topic.get("key_refs") or [])) if topic.get("key_refs") else ""}
 {HUMAN if topic.get("footage_first") else ""}

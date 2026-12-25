@@ -421,7 +421,7 @@ def save_options(cfg: dict, batch: Path, opts: list[dict], focus: str, labels: s
     lines = [f"\n{len(opts)} {labels} Short idea(s) - each written from clips already downloaded and watched:"]
     for i, t in enumerate(opts, 1):
         v = t["verified"]
-        lines += [f"\n{i:>2}. [{GAMES[t.get('game', 'gta')]['label']}] {t['title']}   [viral {t['scorecard']['story']}/10: {t.get('why_viral', '')[:70]}]",
+        lines += [f"\n{i:>2}. [{GAMES[t['game']]['label'] if t.get('game', 'gta') in GAMES else str(t.get('kind') or 'story').upper()}] {t['title']}   [viral {t['scorecard']['story']}/10: {t.get('why_viral', '')[:70]}]",
                   (f"    CLIPS: {len(t['_footage'])} video(s) by {v['video']}  |  {len(t['_facts']['confirmed']) - 1} "
                    f"checked facts  |  {t['why_now']}" if t.get("secret") else
                    f"    NOW: {t.get('momentum') or '-'}\n    from {v['video']} @ {v['at']}  ({t['why_now']})"),

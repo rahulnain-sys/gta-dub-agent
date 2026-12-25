@@ -70,6 +70,16 @@ def cmd_secrets(a, cfg):
     secrets_options(cfg, count=max(1, min(15, a.count)))
 
 
+def cmd_stories(a, cfg):
+    from .news.creators import stories_options
+    stories_options(cfg, count=max(1, min(12, a.count)), about=" ".join(a.about or []).strip())
+
+
+def cmd_heat(a, cfg):
+    from .news.creators import show_heat
+    show_heat(cfg)
+
+
 def cmd_radar(a, cfg):
     from .news.radar import show
     show(cfg, a.game, a.hours, a.every)
@@ -509,6 +519,14 @@ def main(argv=None):
     fx.add_argument("--engine", choices=engines)
     fx.set_defaults(func=cmd_fix)
 
+    st = sub.add_parser("stories", help="news + stories about the Indian gaming creators people watch NOW (then: pick N)")
+    st.add_argument("--count", type=int, default=6, help="how many ideas (default 6)")
+    st.add_argument("--about", nargs="+", help='only about this creator, e.g. --about "Techno Gamerz"')
+    st.set_defaults(func=cmd_stories)
+
+    ht = sub.add_parser("heat", help="FREE: which creators / Indian gaming trends get the views today - no Claude calls")
+    ht.set_defaults(func=cmd_heat)
+
     sc = sub.add_parser("secrets", help="GTA 6 secrets / easter eggs / 'can you do this?' ideas from ANY date, each built "
                                         "on 1-3 videos of the same thing + checked facts (then: pick N)")
     sc.add_argument("--count", type=int, default=6, help="how many ideas (default 6)")
@@ -614,7 +632,7 @@ def main(argv=None):
     cfg = load_config(a.config)
     if a.plan:
         cfg.setdefault("brain", {})["provider"] = "claude_code"
-    if a.cmd not in ("check", "auth", "discover", "schedule", "add-creator", "models", "approve", "reject", "pending", "radar"):
+    if a.cmd not in ("check", "auth", "discover", "schedule", "add-creator", "models", "approve", "reject", "pending", "radar", "heat"):
         need_binary("ffmpeg")
         need_binary("ffprobe")
     a.func(a, cfg)
