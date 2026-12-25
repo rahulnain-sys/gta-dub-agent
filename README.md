@@ -409,7 +409,8 @@ python -m dub_agent --plan stories --about "Jonathan"
 python -m dub_agent --plan pick 1
 ```
 What YouTube showed on 25 Dec 2026 (public view counts):
-- GTA 6 fades for the Hindi audience: 5 of 6 big creators get 1.7-2.3x more views on their other games; today's top 20
+- GTA 6 fades for the Hindi audience: 6 of 9 creators we could compare get 1.5-2.3x more views on their other
+  games (small samples; Techno Gamerz is the big exception: GTA 6 does twice as well for him); today's top 20
   "GTA 6 hindi" videos: 0.5M views, "Sheru Bhai": 16M, BGMI: 6.7M. Flagrant: median 19.5K over 48 Shorts, 5.9K newest 15.
 - The PERSON wins: @MinX-Plainer (~108 subs) 67K and 60K, @UnseenTheorist (~191 subs) 76K and 59K, all with why / how /
   rivalry stories about Techno Gamerz, Scout and Jonathan. Their other Shorts did 50-2,700: the subject decides.
