@@ -25,7 +25,7 @@ from .. import audio as A
 from ..config import ROOT
 from ..captions import _esc, _ovr_color, _ts, build_ass
 from ..render import _filter_path, make_thumbnail
-from ..utils import (env, SAMPLE_RATE, ensure_dir, load_audio, log, media_duration, read_json, run, save_wav,
+from ..utils import (env, SAMPLE_RATE, ensure_dir, load_audio, log, media_duration, read_json, run, run_watched, save_wav,
                      slugify, video_encoder_args, video_size, warn, write_json, mark_encoder_bad)
 from ..voices import synth_lines
 from . import footage as F
@@ -165,6 +165,10 @@ def _stack_filter(sw: int, sh: int, focus_x: float, box) -> str:
     bot_h = H - top_h
     gw = min(sw, _even(sh * W / bot_h))
     gx = int(min(max(fx * sw - gw / 2, 0), max(0, sw - gw)))
+    if gx < cx + cw and gx + gw > cx:                # his webcam would be in the game half as well: move beside it
+        side = [x for x in (cx + cw, cx - gw) if 0 <= x <= sw - gw]
+        if side:
+            gx = _even(min(side, key=lambda x: abs(x - gx)))
     return (f"split=2[t][g];[t]{top},setsar=1[top];[g]crop={gw}:{sh}:{gx}:0,scale={W}:{bot_h}:flags=lanczos,setsar=1[bot];"
             f"[top][bot]vstack=inputs=2,setsar=1")
 
@@ -651,10 +655,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     # --- word captions (hidden under the cover; they follow the real voice when word sync is available)
     wpc = max(1, int(c["words_per_chunk"]))
     t_next = {timeline[i][0]: (timeline[i + 1][1] if i + 1 < len(timeline) else total) for i in range(len(timeline))}
-    stacked_beat = {}
+    stacked_beat: dict = {}
     for sh in shots:
-        if sh.get("first"):
-            stacked_beat[sh["beat"]] = bool(sh.get("stacked"))
+        stacked_beat[sh["beat"]] = stacked_beat.get(sh["beat"], False) or bool(sh.get("stacked"))
+
+    def clear_y(j: int, h: float, default: float) -> float:
+        """Where a card of height h covers no face: under the webcam half, or under the chin of a full-screen face."""
+        if beats[j].get("captions") == "low":
+            return max(790.0, H - LOW_CAPTIONS - int(c["size"]) - 110 - h)
+        return 790.0 if stacked_beat.get(j) else default
     for j, s0, e0 in timeline:
         b = beats[j]
         words = [w for w in b["narration"].split() if w]
@@ -716,8 +725,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             # picture it had nothing to do with)
             rows = len(dc.get("items") or dc.get("rows") or [1, 2])
             t1 = min(nxt - 0.05, total, a0 + (5.0 if is_vs else min(6.0, 2.6 + 0.7 * rows)))
+            for kk in ("rows", "items"):
+                if len(dc.get(kk) or []) > 4 and (stacked_beat.get(j) or b.get("captions") == "low"):
+                    dc = {**dc, kk: dc[kk][:4]}                 # must end above the words
             ev += OV.data_card({kk: (_bmp(v) if isinstance(v, str) else v) for kk, v in dc.items()}, a0, t1, cap_font, W,
-                               top=230, accent=acc)
+                               top=clear_y(j, OV.card_height(dc), 230), accent=acc)
         elif b.get("role") == "take" and not label and n.get("take_label", "") and s0 >= cs:
             ev.append(f"Dialogue: 5,{_ts(s0)},{_ts(e0)},Take,,0,0,0,,{{\\pos({W // 2},1118)\\fad(120,120)}}"
                       f"{_esc(_bmp(n.get('take_label', '')).upper())}")
@@ -730,15 +742,14 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     last = timeline[-1] if timeline else (0, 0.0, total)
     e_start = max(cs + 1.5, min(last[1] + 0.25, total - 1.6), total - 2.8)
     if e_start < total - 0.8:
-        y0 = 400 if not has_vs else 500                       # below the versus poll card
+        lj = timeline[-1][0] if timeline else 0
+        y0 = clear_y(lj, 330, 400) if not has_vs else clear_y(lj, 330, 270) + 230        # below the versus poll card
         if q and n.get("end_question", True) and not has_vs:
             ev.append(f"Dialogue: 6,{_ts(e_start)},{_ts(total)},Ask,,0,0,0,,{{\\pos({W // 2},{y0})\\fad(160,0)}}"
                       f"{_esc(q)}")
-            y0 = 640
+            y0 += 200 if y0 >= 790 else 240
         if n.get("end_subscribe", True):
             bw, bh = 470, 104
-            if timeline and beats[timeline[-1][0]].get("captions") == "low":
-                y0 = H - LOW_CAPTIONS - int(c["size"]) - 60 - bh        # right above the words, off the face
             bx, by = (W - bw) / 2, y0
             flip = e_start + min(1.25, (total - e_start) * 0.55)
             ev.append(f"Dialogue: 6,{_ts(e_start + 0.15)},{_ts(flip)},Fx,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\1c{brand}\\bord0\\shad0"
@@ -1098,21 +1109,42 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
         graph += (f";[{idx}:v]scale=1080:1920,setsar=1,format=rgba,fade=t=out:st={max(0.0, cv_s - 0.18):.2f}:d=0.18:alpha=1[cvr]"
                   f";[{last}][cvr]overlay=0:0:eof_action=pass:enable='lte(t,{cv_s:.2f})'[vcv]")
         last = "vcv"
-    def _final(enc_args):
-        run(["ffmpeg", "-y", "-nostdin", "-v", "error", *inputs, "-filter_complex", graph + f";[{last}]format=yuv420p[vout]",
-             "-map", "[vout]", "-map", "1:a", "-t", f"{total:.3f}", *enc_args,
-             "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out.name], cwd=vdir,
-            timeout=max(600.0, total * 25))
+    # the simplest graph that gives the same video (no looped inputs, no fades): used when the normal one gets stuck
+    plain_in = ["-i", str(video.resolve()), "-i", str(mix.resolve())]
+    plain, pl = f"[0:v]tpad=stop_mode=clone:stop_duration=3,{ass_f}[p0]", "p0"
+    if logo and logo_slots:
+        plain_in += ["-i", str(logo.resolve())]
+        sl = logo_slots[0]
+        plain += f";[2:v]format=rgba,scale={sl['size']}:{sl['size']}[plg];[p0][plg]overlay={sl['x']}:{sl['y']}[p1]"
+        pl = "p1"
+    if use_cover_img:
+        plain += (f";[{len(plain_in) // 2}:v]scale=1080:1920,setsar=1,format=rgba[pcv];[{pl}][pcv]overlay=0:0:"
+                  f"enable='lte(t,{_cover_secs(n, total):.2f})'[p2]")
+        plain_in += ["-i", str(Path(cover_png).resolve())]
+        pl = "p2"
+
+    def _final(enc_args, simple=False):
+        src, g, end = (plain_in, plain, pl) if simple else (inputs, graph, last)
+        run_watched(["ffmpeg", "-y", "-nostdin", "-v", "error", *(["-filter_complex_threads", "1"] if simple else []), *src,
+                     "-filter_complex", g + f";[{end}]format=yuv420p[vout]",
+                     "-map", "[vout]", "-map", "1:a", "-t", f"{total:.3f}", *enc_args,
+                     "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out.name], cwd=vdir)
     log("   rendering the final video...")
     enc = video_encoder_args(cfg, int(n.get('final_crf', 18)))
     try:
         _final(enc)
     except RuntimeError as e:
-        if "libx264" in enc:
-            raise
-        warn(f"   hardware encoder failed/hung on the final render ({str(e)[:160]}) - retrying with libx264")
-        mark_encoder_bad(cfg, enc[1], str(e))
-        _final(video_encoder_args(cfg, int(n.get('final_crf', 18))))
+        soft = "libx264" in enc
+        if not soft:
+            warn(f"   hardware encoder failed/hung on the final render ({str(e)[:160]}) - retrying with libx264")
+            mark_encoder_bad(cfg, enc[1], str(e))
+            try:
+                _final(video_encoder_args(cfg, int(n.get('final_crf', 18))))
+            except RuntimeError as e2:
+                soft, e = True, e2
+        if soft:
+            warn(f"   the render got stuck ({str(e)[:120]}) - third way: a simpler graph")
+            _final(video_encoder_args(cfg, int(n.get('final_crf', 18))), simple=True)
 
     # ---------------- 7) thumbnail (a Short's was made in step 3b)
     if fmt != "short":

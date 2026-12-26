@@ -47,13 +47,13 @@ def _have(items: list[dict]) -> str:
 def _find(need: dict, used: set) -> dict | None:
     """The best video for one need: the owner's own upload first, then the most watched one that is really about it."""
     from .creators import _usable
-    from .secrets import SP_ANY, _search
+    from .secrets import SP_ANY, _search, is_original
     must = re.sub(r"[^a-z0-9\u0900-\u097f ]", "", str(need.get("must") or "").lower()).strip()
     own = re.sub(r"[^a-z0-9]", "", str(need.get("owner") or "").lower())
     for q in (need.get("query"), need.get("query2")):
         if not q:
             continue
-        c = [v for v in _search([(str(q), SP_ANY)], 14) if _usable(v) and v["id"] not in used
+        c = [v for v in _search([(str(q), SP_ANY)], 14) if _usable(v) and is_original(v) and v["id"] not in used
              and (not must or must in v["title"].lower())]
         if c:
             return min(c, key=lambda v: (bool(own) and own not in re.sub(r"[^a-z0-9]", "", v["channel"].lower()),
@@ -181,7 +181,7 @@ def repeats(script: dict, items: list[dict], look: bool = True) -> list[str]:
     return out[:10]
 
 
-def drop_repeats(script: dict) -> int:
+def drop_repeats(script: dict, items: list[dict] | None = None) -> int:
     """Last resort after the re-ask: a line that has other shots loses the repeated moment."""
     seen, n = [], 0
     for i, b in enumerate(script["beats"], 1):
@@ -189,11 +189,13 @@ def drop_repeats(script: dict) -> int:
             break
         keep = []
         for s in b.get("shots") or []:
-            dup = any(o["v"] == s["v"] and min(o["to"], s["to"]) - max(o["t"], s["t"]) > 0.5 for o in seen)
+            h = _look(items, s) if items else None
+            dup = any(o["v"] == s["v"] and min(o["to"], s["to"]) - max(o["t"], s["t"]) > 0.5
+                      or (h is not None and oh is not None and float(h @ oh) >= ALIKE) for o, oh in seen)
             if not dup:
-                keep.append(s)
+                keep.append((s, h))
         if keep and len(keep) < len(b.get("shots") or []):
             n += len(b["shots"]) - len(keep)
-            b["shots"] = keep
-        seen += b.get("shots") or []
+            b["shots"] = [s for s, _h in keep]
+        seen += keep or [(s, None) for s in b.get("shots") or []]
     return n

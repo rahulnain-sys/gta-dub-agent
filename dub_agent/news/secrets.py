@@ -127,10 +127,28 @@ def _search(jobs: list[tuple[str, str]], per: int = 15) -> list[dict]:
                 ts = e.get("timestamp")
                 out.setdefault(e["id"], {
                     "id": e["id"], "title": e.get("title") or "", "channel": e.get("channel") or "",
+                    "handle": e.get("uploader_id") or "", "channel_id": e.get("channel_id") or "",
+                    "verified": bool(e.get("channel_is_verified")),
                     "url": f"https://www.youtube.com/watch?v={e['id']}", "views": int(e.get("view_count") or 0),
                     "duration": float(e.get("duration") or 0), "hours": (time.time() - ts) / 3600 if ts else None,
                     "status": e.get("live_status") or "", "live": bool(e.get("live_status")) and e.get("live_status") != "not_live"})
     return list(out.values())
+
+
+def is_own(v: dict) -> bool:
+    from .desk import own_handles
+    return bool(v.get("own")) or str(v.get("handle") or "").lower() in own_handles()
+
+
+def is_original(v: dict) -> bool:
+    """Only original uploads: a creator's own channel or a verified one. An unverified channel with a video ABOUT a known
+    person is a fan page or a re-upload ("Techno Gamerz Exclusive" - its "END OF AN ERA" edit was told as his words)."""
+    from .creators import PEOPLE
+    if is_own(v) or v.get("verified"):
+        return True
+    names = [rx for n, rx in PEOPLE.items() if n not in ("BGMI", "Free Fire", "Sheru Bhai", "Indian Bikes Driving 3D", "IShowSpeed")]
+    where = v["channel"] if "verified" not in v else f"{v['title']} {v['channel']}"      # radar rows don't know the badge
+    return not any(re.search(rx, where, re.I) for rx in names)
 
 
 def _usable(x: dict) -> bool:
@@ -325,7 +343,10 @@ def build_idea(s: dict, cfg: dict, media: Path, learn: str, cands: list[dict], w
                                for m in moms])
     if not facts_first:
         facts, unsure = facts_fn(s, cfg)
-    said = "\n".join(f"[{m['creator']}] {m.get('said') or ''}" for m in moms if m.get("said"))[:2400]
+    whose = "; ".join(f"\"{v['channel']}\" = " + ("the creator's OWN channel" if is_own(v) else
+                      "ANOTHER channel: its captions, titles and edits are its own words, never the creator's") for v in
+                      {v["channel"]: v for v in vids}.values())
+    said = "WHOSE VIDEOS: " + whose + "\n" + "\n".join(f"[{m['creator']}] {m.get('said') or ''}" for m in moms if m.get("said"))[:2400]
     try:
         r, _ = llm.ask_json(cfg, (prompt or IDEA).format(subject=s["subject"], n=len(items), cat=scene_catalog(items, 30, 0.0)[:14000],
                                              said=said or "(none)", learn=learn, unsure="; ".join(unsure) or "none",
@@ -350,7 +371,7 @@ def build_idea(s: dict, cfg: dict, media: Path, learn: str, cands: list[dict], w
     t.update({"subject": "secret", "creator": "", "names": ["GTA 6", s["subject"]], "secret": s["subject"],
               "rank": round(10 * t["scorecard"]["story"] + 3 * min(len(items), 3) + 2 * min(len(facts), 3), 1),
               "why_now": str(s.get("why") or ""), "momentum": ""})
-    t["_facts"].update({"confirmed": [f"On screen (clips by {by}): {on}"] + [f["fact"] for f in facts],
+    t["_facts"].update({"confirmed": [f"On screen (clips by {by}): {on} WHOSE VIDEOS: {whose}"] + [f["fact"] for f in facts],
                         "claimed": unsure, "people": [],
                         "sources": [{"title": f"{v['channel']}: {v['title']}", "url": v["url"]} for v in src]
                         + [{"title": urllib.parse.urlparse(f["url"]).netloc, "url": f["url"]} for f in facts],

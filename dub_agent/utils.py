@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import wave
 from pathlib import Path
 
@@ -74,6 +75,52 @@ def run(cmd: list[str], cwd: str | Path | None = None, quiet: bool = True,
     if not quiet and out:
         print(out)
     return res
+
+
+def run_watched(cmd: list[str], cwd: str | Path | None = None, stall: float = 120.0) -> None:
+    """An ffmpeg render that is judged by its PROGRESS, not by a clock: killed when no new frame came for `stall` seconds.
+    (A fixed 20-minute limit cost 20 minutes per hang - and failed good renders when the computer had been asleep.)"""
+    import tempfile
+    with tempfile.TemporaryDirectory() as td, tempfile.TemporaryFile() as fe:
+        prog = Path(td) / "progress.txt"
+        cmd = [str(c) for c in cmd]
+        proc = subprocess.Popen([cmd[0], "-progress", str(prog), "-stats_period", "1", *cmd[1:]], cwd=str(cwd) if cwd else None,
+                                stdout=subprocess.DEVNULL, stderr=fe, stdin=subprocess.DEVNULL)
+        seen, quiet, last = None, 0.0, time.monotonic()
+        try:
+            while True:
+                try:
+                    rc = proc.wait(timeout=1.0)
+                    break
+                except subprocess.TimeoutExpired:
+                    pass
+                now = time.monotonic()
+                step, last = min(now - last, 5.0), now          # a sleeping computer counts as 5 s, not as an hour
+                try:
+                    fr = re.findall(r"^frame=\s*(\d+)", prog.read_text(errors="replace")[-4000:], re.M)
+                except OSError:
+                    fr = []
+                cur = fr[-1] if fr else None
+                quiet = 0.0 if cur != seen else quiet + step
+                seen = cur
+                if quiet > stall:
+                    raise RuntimeError(f"render stuck: no new frame for {stall:.0f}s (at frame {seen or 0})")
+        except BaseException:
+            _kill_tree(proc)
+            raise
+        if rc != 0:
+            fe.seek(0)
+            raise RuntimeError(f"Command failed ({rc}): ffmpeg render\n" + fe.read().decode("utf-8", "replace")[-1500:])
+
+
+def keep_awake(on: bool = True) -> None:
+    """Windows: no automatic sleep while a long run is working (the screen may still go dark). Other systems: nothing."""
+    if os.name == "nt":
+        try:
+            import ctypes
+            ctypes.windll.kernel32.SetThreadExecutionState(0x80000001 if on else 0x80000000)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def ffprobe_json(path: str | Path) -> dict:

@@ -268,7 +268,7 @@ DEFAULTS: dict = {
         "filler_rating": 5.0,         # a thin day is filled up with the best ideas from this rating...
         "fill_to": 3,                 # ...until there are this many
         "subjects": 18,               # ideas discussed in the meeting
-        "build_max": 9,               # of those, at most this many get facts + clips (downloads, plan usage)
+        "build_max": 14,              # of those, at most this many get facts + clips - only as many as are needed
     },
     "brain": {
         "provider": "auto",           # auto = the API if ANTHROPIC_API_KEY is set, else Gemini (as before) |
