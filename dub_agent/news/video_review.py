@@ -33,7 +33,7 @@ Return JSON only:
  "overall": 1-10,
  "verdict": "UPLOAD" | "FIX FIRST" | "SKIP",
  "why": "2 sentences max",
- "fixes": ["concrete fix, e.g. 'line 4: replace scene v2#3 (trailer) with Techno's gameplay v1#6'"],
+ "fixes": ["MAJOR: concrete fix, e.g. 'line 4: replace the trailer with Techno's own gameplay'", "minor: ..."],
  "better_title": "only if clearly better, else '' - ENGLISH, 45-90 characters, like the current one"}}
 SCORES (the same rubric the 100K+ channels use):
   hook = the first 2 s (cover + first line + first picture) make a fast scroller stop
@@ -46,7 +46,9 @@ SCORES (the same rubric the 100K+ channels use):
   sound_sync = the picture changes land on the words they belong to (judge from line timings vs frames)
   scene_match = the frames show what each line says; a line that NAMES a game / person / team while another one is on
               screen is a match of 3 or less
-Rules: UPLOAD only if the average of the 8 scores is 8 or more AND no score is below 7 AND no line below 5.
+Fixes start with "MAJOR:" (a viewer would notice: wrong or repeated picture, words over a face, wrong number, unclear
+line) or "minor:" (only an editor would notice). List only what really is there; an empty list is a good answer.
+{before}Rules: UPLOAD only if the average of the 8 scores is 8 or more AND no score is below 7 AND no line below 6 AND there is no MAJOR fix AND at most 2 minor ones.
 SKIP if the story is not worth posting or facts look wrong. Otherwise FIX FIRST. Be specific; never praise for its
 own sake."""
 
@@ -112,9 +114,13 @@ def review(vdir: Path, mp4: Path, cfg: dict) -> dict | None:
     lines = "\n".join(f"{k}: {b['t0']:.1f}-{b['t1']:.1f}s [{b.get('label') or b.get('role')}] {b.get('narration', '')}"
                       for k, b in enumerate(timeline, 1))
     before = llm.USAGE["cost"]
+    old = read_json(vdir / "review.json") if (vdir / "review.json").exists() else {}
+    prev = ("This is a repaired version. The last review asked for:\n" + "\n".join(f"- {f}" for f in old["fixes"][:12])
+            + "\nCheck each of these first: is it fixed? Same standards as last time; do not raise a score without a visible "
+              "change, and do not swap solved points for matters of taste.\n") if old.get("fixes") else ""
     log("   final video review (Opus): watching the finished Short...")
     try:
-        r, _ = llm.ask_json(cfg, PROMPT.format(title=script.get("title", ""), lines=lines,
+        r, _ = llm.ask_json(cfg, PROMPT.format(title=script.get("title", ""), lines=lines, before=prev,
                                                facts="; ".join(str(x) for x in (facts.get("confirmed") or [])[:16])[:3500]),
                             task=str(a.get("video_review_task", "script")), images=sheets, key="verdict",
                             max_tokens=3000, step="video review (Opus)")
@@ -127,15 +133,22 @@ def review(vdir: Path, mp4: Path, cfg: dict) -> dict | None:
     if sc0:                                    # enforce the pass rule ourselves: avg >= 8, nothing below 7
         avg = sum(sc0.values()) / len(sc0)
         r["average"] = round(avg, 1)
-        if r.get("verdict") == "UPLOAD" and (avg < 8 or min(sc0.values()) < 7):
+        r["major"] = sum(1 for f in r.get("fixes") or [] if not str(f).lower().lstrip().startswith("minor"))
+        r["minor"] = len(r.get("fixes") or []) - r["major"]
+        strict = any(str(f).lower().lstrip().startswith(("major", "minor")) for f in r.get("fixes") or [])
+        low = [x for x in r.get("lines") or [] if isinstance(x, dict) and float(x.get("match") or 10) < 6]
+        if r.get("verdict") == "UPLOAD" and (avg < 8 or min(sc0.values()) < 7 or low or (strict and (r["major"] or r["minor"] > 2))):
             r["verdict"] = "FIX FIRST"
-            r["why"] = (f"average {avg:.1f}, lowest {min(sc0, key=sc0.get)} {min(sc0.values()):.0f} - needs 8+ "
-                        f"average and nothing under 7. " + str(r.get("why") or ""))
+            r["why"] = (f"average {avg:.1f}, lowest {min(sc0, key=sc0.get)} {min(sc0.values()):.0f}, {r['major']} major and "
+                        f"{r['minor']} minor point(s) left. " + str(r.get("why") or ""))
+        elif r.get("verdict") == "FIX FIRST" and avg >= 8 and min(sc0.values()) >= 7 and not low and strict and not r["major"] \
+                and r["minor"] <= 2:
+            r["verdict"] = "UPLOAD"            # only 1-2 small things left = done
     write_json(vdir / "review.json", r)
     sc = r.get("scores") or {}
     bad = [x for x in (r.get("lines") or []) if isinstance(x, dict) and float(x.get("match") or 10) < 6]
     txt = [f"REVIEW: {r.get('verdict', '?')}  -  average {r.get('average', r.get('overall', '?'))}/10 "
-           f"(pass = 8+ average, nothing under 7)",
+           f"(pass = 8+ average, nothing under 7, no major point, at most 2 minor)",
            "  " + "  ".join(f"{k} {v}" for k, v in sc.items()),
            f"  {r.get('why', '')}"]
     for x in bad:

@@ -206,6 +206,16 @@ def make_one(topic: dict, fmt: str, tdir: Path, cfg: dict, headlines: list[dict]
             facts.setdefault("confirmed", []).insert(
                 0, "OFFICIAL STANDINGS from the organiser's broadcast: " + facts["official_standings"].replace("\n", "; "))
         write_json(tdir / "facts.json", facts)
+    from .storyboard import enabled as _plan
+    if fmt == "short" and _plan(cfg) and not (tdir / "script.json").exists():
+        from . import ytfacts as YF
+        try:                                   # what a website says about views / subscribers is replaced by YouTube's own
+            out_ = YF.merge(facts, YF.measure(cfg, " ".join(map(str, [topic.get("title")] + (topic.get("story") or [])
+                                                                + (topic.get("names") or [])))))
+            if out_:
+                log(f"   {out_} view/subscriber number(s) from websites replaced by YouTube's own")
+        except Exception as e:  # noqa: BLE001
+            warn(f"   YouTube numbers not read ({str(e)[:60]})")
     write_json(tdir / "facts.json", facts)
     _freshness_gate(topic, facts, fmt, cfg)       # stop BEFORE paying for the script if the story is old / not real
     # 2) footage + scene logs
@@ -320,6 +330,11 @@ def make_one(topic: dict, fmt: str, tdir: Path, cfg: dict, headlines: list[dict]
         if fmt == "short" and _plan_mode(cfg) and cfg.get("news", {}).get("humanizer", True):
             from .hooklab import humanize
             humanize(script, facts, cfg)
+            from .ytfacts import guard
+            if guard(script, facts, cfg):
+                from .writer import finish_script
+                script = finish_script(script, facts, cfg)
+            write_json(tdir / "facts.json", facts)
             secs = _spoken_seconds(script, wps)
         script["qa"] = notes
         log(f"   script length: ~{secs:.0f}s spoken")

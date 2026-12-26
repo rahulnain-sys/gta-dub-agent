@@ -401,6 +401,22 @@ Bigg Boss 1-2.7K, movies/OTT under 1.3K.
   the background is the frame that SHOWS the story (from the footage check), and the creator's face is the
   sharpest HD facecam frame, much bigger. Install rembg for a clean cut-out:  python -m pip install rembg onnxruntime
 
+### v26 - repairs until only small points are left; numbers from YouTube itself (26 Dec 2026)
+**Repair.** The Live Insaan Short ended at 6.1/10 because the repair step could not do what the review asked for (move words off
+a face, add a number card, fetch Akai Onna) and gave up after 2 rounds. Now:
+- it can change pictures, words, labels, cards (numbers only from the facts) and caption position, cut a line (one per round),
+  and download new footage in every round;
+- every round starts from the best version so far; a repair that made it worse is thrown away and not repeated;
+- the review sorts its points into MAJOR (a viewer notices) and minor, and first checks whether its last points were fixed;
+- done = 8+ average, nothing under 7, no line under 6, no MAJOR point, at most 2 minor ones. At most 5 rounds
+  (`news: review_fix_rounds`), or until 2 rounds in a row bring nothing: then the footage or the story is the problem, and the
+  Short is marked HOLD / "still not a pass".
+
+**Numbers.** "13 million views" for his Granny videos came from a wiki; YouTube shows 65M. Views and subscribers now come only from
+the creator's own channel: subscribers + the COMPLETE list of videos and streams (read once a day per channel, free). What a
+website says about them is dropped, and code compares every "X million views / subs" in script, title and cards with YouTube.
+`--plan` / `daily` only. Creators are found through `CHANNELS` in news/desk.py; add more under `news: desk_channels:`.
+
 ### v25 - ONE COMMAND A DAY (25 Dec 2026)
 ```
 python -m dub_agent daily            # or double-click START_DAILY.bat (it also gets the latest version first)
@@ -452,7 +468,7 @@ Also fixed: outlier learning now reads the views of the last ~48 Shorts of narra
 - Before the voice: Opus sees real frames of every downloaded clip and picks the exact seconds for every line (and the
   cover). A moment the script needs but no clip shows is looked up in the source video and fetched; if it isn't there,
   the line is rewritten to what the pictures show. The editor uses exactly these shots, never "the next best scene".
-- After the render: review -> repair -> render again, up to 2 times (news: review_fix_rounds). It passes at 8+ average
+- After the render: review -> repair -> render again (news: review_fix_rounds; see v26). It passes at 8+ average
   with nothing under 7; the best version is kept. REVIEW.txt starts with e.g. "AUTO-REPAIR: 5.8 -> 7.4 -> 8.2 /10".
 - Repair a Short you already made:  python -m dub_agent --plan fix "output\<run>_options\short_02"
 - Fixed: info cards stayed on through the next line; dark clips jumped up to 3 s ahead (wrong picture under water / at

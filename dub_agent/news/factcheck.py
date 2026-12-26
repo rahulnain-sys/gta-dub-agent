@@ -139,6 +139,8 @@ def check(script: dict, topic: dict, facts: dict, cfg: dict) -> dict:
     base = (f"STORY: {topic.get('title', '')}\nEVENT: {topic.get('event', '')}\n"
             + (f"OFFICIAL BROADCAST STANDINGS (read from the organiser's own stream - this beats every website):\n{off}\n"
                if off else "")
+            + "".join(f"{x}  <- read from YouTube itself today: this beats every website for views and subscribers\n"
+                      for x in facts.get("confirmed") or [] if str(x).startswith("MEASURED ON YOUTUBE"))
             + "CLAIMS TO CHECK:\n" + "\n".join(f"- {c}" for c in claims))
     log(f"   fact check: {len(claims)} claim(s) with numbers/ranks -> official sites first ({kind})")
     passes = [("official", official, False, ""), ("big outlets + the creator's own words", outlets, True,

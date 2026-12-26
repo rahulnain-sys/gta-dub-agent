@@ -581,6 +581,9 @@ def _clean_word(w: str, upper: bool) -> str:
     return _esc(w.upper() if upper else w)
 
 
+LOW_CAPTIONS = 420        # px from the bottom: under the chin on a full-screen face, still above YouTube's title
+
+
 def _ass_short(script: dict, beats: list[dict], timeline, wordt: dict, sw: dict, shots: list[dict], total: float,
                pc: dict, cfg: dict, marks: dict, cover_img: bool = False) -> tuple[str, list[dict]]:
     """The whole on-screen layer of a Short as one ASS file. Returns (text, logo_slots)."""
@@ -660,6 +663,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         spans = S.spread(words, wordt[j], sw.get(j)) if wordt.get(j) else _cap_spans(words, s0, e0)
         hard_end = t_next[j] - 0.02
         emph = {S.key(w) for w in (b.get("emph") or [])}
+        mv = LOW_CAPTIONS if b.get("captions") == "low" else 0            # the repair step moves words off a face
         for ci in range(0, len(words), wpc):
             chunk = words[ci: ci + wpc]
             for k in range(len(chunk)):
@@ -686,7 +690,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 if not parts:
                     continue
                 pop = "" if k else "{\\t(0,80,\\fscx106\\fscy106)\\t(80,160,\\fscx100\\fscy100)}"
-                ev.append(f"Dialogue: 4,{_ts(ws)},{_ts(we)},Cap,,0,0,0,,{pop}{' '.join(parts)}")
+                ev.append(f"Dialogue: 4,{_ts(ws)},{_ts(we)},Cap,,0,0,{mv},,{pop}{' '.join(parts)}")
 
     # --- section pills (one per beat, right above the captions), data cards (top), twist flash
     pill_y = H - int(c["position_from_bottom"]) - int(c["size"]) - 58
@@ -700,7 +704,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         if str(label or "").startswith("+ SUBSCRIBE") and n.get("end_subscribe", True):
             label = None                               # the animated button already says it (it was there twice)
         if label and n.get("section_pills", True):
-            ev += OV.pill(_bmp(label), a0, min(nxt - 0.02, total), pill_y, cap_font, W, acc)
+            py = pill_y if b.get("captions") != "low" else H - LOW_CAPTIONS - int(c["size"]) - 58
+            ev += OV.pill(_bmp(label), a0, min(nxt - 0.02, total), py, cap_font, W, acc)
             if k > 0:
                 marks.setdefault("pop", []).append(a0)
         dc = b.get("data_card")
@@ -732,6 +737,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             y0 = 640
         if n.get("end_subscribe", True):
             bw, bh = 470, 104
+            if timeline and beats[timeline[-1][0]].get("captions") == "low":
+                y0 = H - LOW_CAPTIONS - int(c["size"]) - 60 - bh        # right above the words, off the face
             bx, by = (W - bw) / 2, y0
             flip = e_start + min(1.25, (total - e_start) * 0.55)
             ev.append(f"Dialogue: 6,{_ts(e_start + 0.15)},{_ts(flip)},Fx,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\1c{brand}\\bord0\\shad0"
