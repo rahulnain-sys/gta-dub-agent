@@ -47,6 +47,13 @@ GAMES = {"Minecraft": "minecraft hindi", "Free Fire": "free fire hindi", "GTA 5 
 _MULT = {"": 1, "k": 1e3, "thousand": 1e3, "m": 1e6, "million": 1e6, "b": 1e9, "billion": 1e9, "lakh": 1e5, "crore": 1e7}
 
 
+def own_handles() -> set:
+    """Handles that belong to the creators, teams and organisers themselves."""
+    from ..config import DEFAULTS
+    n = DEFAULTS["news"]
+    return {h.lower() for h in [*CHANNELS.values(), *n["star_creators"], *n["bgmi_stars"], "@UjjwalGamer"]}
+
+
 def header_subs(html: str) -> int | None:
     """Subscribers from the channel's OWN header. (The page also shows other channels' counts: never use those.)"""
     m = re.search(r"var ytInitialData = (\{.*?\});</script>", html, re.S)

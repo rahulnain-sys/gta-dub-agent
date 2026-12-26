@@ -401,6 +401,20 @@ Bigg Boss 1-2.7K, movies/OTT under 1.3K.
   the background is the frame that SHOWS the story (from the footage check), and the creator's face is the
   sharpest HD facecam frame, much bigger. Install rembg for a clean cut-out:  python -m pip install rembg onnxruntime
 
+### v27 - what the first real daily run taught us (26 Dec 2026)
+That run ended with 0 ready Shorts: one HOLD (6.5), one failed render, and no backups.
+- **Only original channels.** "END OF AN ERA" was an edit by the fan page "Techno Gamerz Exclusive" and was told as his words. An
+  unverified channel with a video about a known creator is never used; the writer is told whose video each clip is.
+- **A story needs an answer.** After the facts are in, a check asks what the viewer learns. "Not confirmed" / "nobody knows", or a
+  claim the facts do not carry = the idea is dropped before any video work.
+- **Backups.** A Short that fails or stays below 7 is replaced: the next idea is made, and if none is left the next subjects of
+  the meeting are built (`daily: build_max`). A technical failure is tried once more first.
+- **Render watchdog.** A render is stopped after 120 s without a new frame (was: 20+ minutes by the clock) and tried in up to
+  three ways. The computer no longer goes to sleep by itself during a run (closing the lid still stops it).
+- **Nothing over the face.** With the webcam on top, cards, the poll and the subscribe button sit on the game half; on a full-screen
+  face they go under the chin. The webcam no longer shows up a second time in the game half.
+- Look-alike pictures that are still there after the second choice are removed. Court cases are no longer made.
+
 ### v26 - repairs until only small points are left; numbers from YouTube itself (26 Dec 2026)
 **Repair.** The Live Insaan Short ended at 6.1/10 because the repair step could not do what the review asked for (move words off
 a face, add a number card, fetch Akai Onna) and gave up after 2 rounds. Now:

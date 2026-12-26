@@ -113,7 +113,7 @@ WHAT WORKS (real data):
 
 Write ONE Short idea. The voice tells the story from the facts; the pictures show the people, their gameplay, stream or
 tournament. First decide which videos fit ("videos"); leave out the others. "usable": false when the facts don't give a
-story with a real answer, or the clips show none of the people.
+story with a real answer ("nobody has confirmed it" is not an answer), or the clips show none of the people.
 - title: name first + the question or contrast, answered in the video: "Why Did <name> ...?", "<name> vs <name>: From
   ... to ...", "<name> Has <number>. But ...". English, 40-85 characters, true, ends with " 🎮". No "exposed", no
   invented drama, no view counts of our own.
@@ -122,6 +122,7 @@ story with a real answer, or the clips show none of the people.
 - best_hook: the one that stops a fan of that creator.
 - story: 5 beats: the surprising thing -> how it began -> what changed (date, number) -> the turn -> the answer + a
   question fans will argue about in the comments. Neutral: no insults, both sides in a dispute.
+- WHOSE VIDEOS (under SAID) counts: what another channel wrote or edited into its video is not a statement by the creator.
 - key_refs: the scenes to show, in order, mixing the videos; the main person visible early.
 - cover: 3 options, 1-3 words, CAPS, curiosity ("0 TROPHIES?", "WHY LEAVE?").
 - thumbnail_prompt: a ChatGPT image prompt for a dramatic 9:16 background of this story (stage, trophy, broken controller,
@@ -240,7 +241,7 @@ def _clips(s: dict, refs: dict, k: int) -> list[dict]:
     """The creators' own videos first, then other footage of the subject; one video per channel, two for the main one."""
     names = [str(w) for w in list(s.get("names") or []) + [s["keywords"][0]] if str(w).strip()]
     main, others = _pattern(names[0]), "|".join(_pattern(w) for w in names)
-    out = [{"video": refs[r]["video"], "window": None} for r in s["refs"]][:2]
+    out = [{"video": refs[r]["video"], "window": None} for r in s["refs"] if X.is_original(refs[r]["video"])][:2]
     seen = {o["video"]["id"] for o in out}
     # his newest own uploads show his face and his game, whatever the story is
     fresh = [x["video"] for x in refs.values() if re.search(main, x["video"]["channel"], re.I) and _usable(x["video"])]
@@ -248,7 +249,7 @@ def _clips(s: dict, refs: dict, k: int) -> list[dict]:
     for q in (s.get("search"), s.get("search2")):
         if q:
             found += X._search([(str(q), X.SP_ANY)], 15)
-    found = [v for v in found + fresh if _usable(v) and v["id"] not in seen
+    found = [v for v in found + fresh if _usable(v) and X.is_original(v) and v["id"] not in seen
              and re.search(others, f"{v['title']} {v['channel']}", re.I)]
 
     def order(v):

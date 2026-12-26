@@ -68,7 +68,7 @@ Return JSON only, the same fields: {{"subjects": [{{"subject": "...", "lane": ".
 
 # never made, whatever the jury says
 TABOO = re.compile(r"su[i*]cid|\bdeath of\b|passed away|dead body|\brape|molest|\bmms\b|leaked|girlfriend|boyfriend|dating|affair|"
-                   r"breakup|divorce|\bpregnan|\bf\.?i\.?r\b|arrest|\bjail(ed)?\b(?!.*(gta|game))|cancer|hospital|religio|hindu|muslim|"
+                   r"breakup|divorce|\bpregnan|\bf\.?i\.?r\b|arrest|\bjail(ed)?\b(?!.*(gta|game))|cancer|hospital|\bcourt\b|lawsuit|defam|injunction|legal (notice|battle|action)|effemin|mannerism|\bgay\b|religio|hindu|muslim|"
                    r"caste|\bgirl gamer\b", re.I)
 
 MEETING = """You are the editor-in-chief of "Khabar Yaha Waha Ki", Hindi voice-over Shorts for people who live in Indian
@@ -129,6 +129,21 @@ For each idea, 1-10:
  show     can it be SHOWN with real gaming videos, stream or match footage?
 Return JSON only: {{"ratings": [{{"i": 1, "fans": 6, "curious": 5, "payoff": 5, "talk": 4, "show": 7, "note": "the biggest
 weakness, max 12 words"}}]}}"""
+
+ANSWER = """A Short asks its viewer a question and must answer it. Be the viewer who feels cheated.
+
+TITLE: {title}
+STORY: {story}
+FACTS THAT ARE PROVEN: {facts}
+WHOSE CLIPS: {whose}
+
+What is the answer the viewer walks away with, using ONLY the proven facts (a fan channel's caption or a title is not proof)?
+payoff: 9-10 = a clear answer that surprises; 7-8 = a clear, satisfying answer; 5-6 = a real but expected answer; 1-3 = "not
+confirmed", "nobody knows", "time will tell", "it depends", or the answer is not in the facts.
+false_claim: ONLY when title or story tells the viewer something untrue or unproven about a real person or event: he said / did /
+posted something that somebody else did, an event that is not in the facts, a wrong number or winner. Background everybody can
+look up, a catchy wording or a simplified question is fine: "".
+Return JSON only: {{"answer": "one sentence", "payoff": 6, "false_claim": ""}}"""
 
 NOTES = {
     "moment": "\nThis is a MOMENT: the story is what happens in the scenes, start to payoff. No outside facts are needed. {who}",
@@ -393,6 +408,7 @@ def _mine_moment(c: dict, s: dict, cfg: dict, media: Path) -> list[dict]:
 
 
 def build(s: dict, cfg: dict, d: dict, refs: dict, learn: str, media: Path) -> dict | None:
+    from .. import llm
     from .gta import is_famous
     cr = {r: {"video": v, "title": v["title"], "window": None} for r, v in refs.items()}
     cl = C._clips(s, cr, 4)
@@ -415,6 +431,22 @@ def build(s: dict, cfg: dict, d: dict, refs: dict, learn: str, media: Path) -> d
     t.update({"subject": "creator", "creator": nm[0] if famous else "", "creator_famous": famous, "names": nm if famous else nm[1:] or ["GTA 6"],
               "kind": s["lane"], "lane": s["lane"], "game": "daily", "parts": dict(s["parts"])})
     t["_facts"]["people"] = nm if famous else []
+    if _used_up(t["title"]) or TABOO.search(f"{t['title']} {' '.join(t['story'])}"):
+        raise RuntimeError("the story drifted to a subject we don't make")
+    if s["lane"] != "moment":                               # judged again with what was really found
+        a, _ = llm.ask_json(cfg, ANSWER.format(title=t["title"], story=" -> ".join(t["story"]),
+                                               facts="; ".join(t["_facts"]["confirmed"])[:5000],
+                                               whose=t["_facts"]["confirmed"][0].split("WHOSE VIDEOS:")[-1][:500]),
+                            task="script", key="payoff", max_tokens=700, step="answer check")
+        try:
+            pay = max(1.0, min(10.0, float(a.get("payoff"))))
+        except (TypeError, ValueError):
+            pay = t["parts"]["payoff"]
+        if pay <= 3:
+            raise RuntimeError(f"the facts give no answer: {str(a.get('answer') or '')[:100]}")
+        if str(a.get("false_claim") or "").strip().lower() not in ("", "none", "no"):
+            raise RuntimeError(f"claims more than the facts: {str(a['false_claim'])[:110]}")
+        t["parts"]["payoff"], t["answer"] = pay, str(a.get("answer") or "")
     from .hooklab import lab
     lab(t, cfg)
     nf = len(t["_facts"]["confirmed"]) - 1
@@ -474,16 +506,72 @@ def _unfinished(cfg: dict) -> dict | None:
     return s if ok else None
 
 
+def _report(cfg: dict, batch: Path, opts: list[dict], state: dict, desk: dict) -> Path:
+    from .report import write_report
+    gone = {t["secret"] for t in opts} | {x["subject"] for x in state["lost"]} | {t.get("from_subject") for t in opts}
+    rest = [{"subject": s["subject"], "lane": s["lane"], "rating": s["rating"], "why": "not needed today. Jury: " + (s.get("note") or "-")}
+            for s in desk["subjects"] if s["subject"] not in gone]
+    return write_report(cfg, batch, opts, {**state, "lost": state["lost"] + rest})
+
+
+def _worth_retry(folder: Path) -> bool:
+    """A technical failure after the script was written (render stuck, download broke) - not a bad story."""
+    p = folder / "FAILED.txt"
+    return p.exists() and (folder / "script.json").exists() and bool(re.search(
+        r"stuck|timed out|Command failed|WinError|download", p.read_text(encoding="utf-8", errors="ignore"), re.I))
+
+
+def _build_more(cfg: dict, desk: dict, opts: list[dict], state: dict, conf: dict, enough) -> Exception | None:
+    """Facts + clips + hook for the next subjects of the meeting (two at a time) until enough() - appends to opts.
+    Returns the plan-limit error when there was one."""
+    from .. import llm
+    from .gta import _learn
+    learn, media, todo = _learn(cfg), Path(cfg["work_dir"]) / "moments", desk["subjects"][: int(conf["build_max"])]
+
+    def one(s):
+        name = s["subject"]                                 # the fact check may correct the subject
+        try:
+            t = build(s, cfg, desk, desk["refs"], learn, media)
+            if t:
+                t["from_subject"] = name
+            return t or "the clips do not show it"
+        except llm.CreditsExhausted as e:
+            return e
+        except Exception as e:  # noqa: BLE001
+            log(f"   skip {name[:55]} ({str(e)[:130]})")
+            return str(e)[:160]
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        while state["built"] < len(todo) and not enough():
+            pair = todo[state["built"]: state["built"] + 2]
+            names = [s["subject"] for s in pair]
+            res = list(ex.map(one, pair))
+            stop = next((x for x in res if isinstance(x, llm.CreditsExhausted)), None)
+            for s, nm, t in zip(pair, names, res):
+                if isinstance(t, str):
+                    state["lost"].append({"subject": nm, "lane": s["lane"], "rating": s["rating"], "why": t})
+                elif isinstance(t, dict):
+                    opts.append(t)
+                    _remember(cfg, [nm, t["secret"]])
+            if stop:
+                if all(isinstance(x, llm.CreditsExhausted) for x in res):
+                    return stop                              # this pair is built again next time
+                state["built"] += 2
+                return stop
+            state["built"] += 2
+    return None
+
+
 def run(cfg: dict, make: int | None = None, ideas_only: bool = False, fresh: bool = False, engine: str | None = None,
         open_page: bool = True) -> Path | None:
     from .. import llm
-    from .gta import _learn, save_options
+    from .gta import save_options
     from .make import OPTIONS_FILE, _attempt, prepare
-    from .report import write_report
-    conf = {"make": 4, "fill_to": 3, "min_rating": 7.0, "filler_rating": 5.0, "subjects": 18, "build_max": 9, **(cfg.get("daily") or {})}
+    from ..utils import keep_awake
+    conf = {"make": 4, "fill_to": 3, "min_rating": 7.0, "filler_rating": 5.0, "subjects": 18, "build_max": 14, **(cfg.get("daily") or {})}
     if make:
         conf["make"], conf["fill_to"] = make, min(make, conf["fill_to"])
     t0 = time.time()
+    keep_awake()
     old = None if fresh else _unfinished(cfg)
     if old:
         batch = Path(old["dir"])
@@ -503,42 +591,21 @@ def run(cfg: dict, make: int | None = None, ideas_only: bool = False, fresh: boo
         log("\n   THE MEETING (rating before facts and clips):")
         for i, s in enumerate(subs, 1):
             log(f"   {i:>2}. {s['rating']:>4}  [{s['lane']}] {s['subject'][:80]}")
-        learn, media, opts, lost, stop = _learn(cfg), Path(cfg["work_dir"]) / "moments", [], [], None
-
-        def one(s):
-            try:
-                t = build(s, cfg, d, refs, learn, media)
-                return t or "the clips do not show it"
-            except llm.CreditsExhausted as e:
-                return e
-            except Exception as e:  # noqa: BLE001
-                log(f"   skip {s['subject'][:55]} ({str(e)[:130]})")
-                return str(e)[:160]
-        todo, k = subs[: int(conf["build_max"])], 0
-        with ThreadPoolExecutor(max_workers=2) as ex:
-            while k < len(todo) and not stop:
-                # enough real 7+ ideas: do not download more (keeps the plan's limit for making the videos)
-                if sum(t["rating"] >= conf["min_rating"] for t in opts) >= conf["make"]:
-                    break
-                pair = todo[k:k + 2]
-                k += 2
-                for s, t in zip(pair, ex.map(one, pair)):
-                    if isinstance(t, llm.CreditsExhausted):
-                        stop = t
-                    elif isinstance(t, str):
-                        lost.append({"subject": s["subject"], "lane": s["lane"], "rating": s["rating"], "why": t})
-                    else:
-                        opts.append(t)
-        lost += [{"subject": s["subject"], "lane": s["lane"], "rating": s["rating"], "why": s.get("note") or "others were better"}
-                 for s in subs if s["subject"] not in {t["secret"] for t in opts} | {x["subject"] for x in lost}]
-        opts.sort(key=lambda t: -t["rating"])
-        state = {"dir": str(batch), "at": time.time(), "finished": not opts, "lost": lost, "picks": _choose(opts, conf), "tried": [],
+        write_json(batch / "desk.json", {"numbers": d["numbers"], "refs": refs, "subjects": subs})
+        opts = []
+        state = {"dir": str(batch), "at": time.time(), "finished": False, "lost": [], "picks": [], "tried": [], "built": 0,
                  "heat": d["heat"][:12], "games": d["games"][:8]}
+    desk = read_json(batch / "desk.json") if (batch / "desk.json").exists() else {"numbers": {}, "refs": {}, "subjects": []}
+    if not old:
+        # enough real 7+ ideas: do not download more (keeps the plan's limit for making the videos)
+        stop = _build_more(cfg, desk, opts, state, conf, lambda: sum(t["rating"] >= conf["min_rating"] for t in opts) >= conf["make"])
+        opts.sort(key=lambda t: -t["rating"])
+        state["picks"] = _choose(opts, conf)
         if opts:
             save_options(cfg, batch, opts, "daily", "rated")
-            _remember(cfg, [t["secret"] for t in opts])
+        state["finished"] = not opts and not stop
         write_json(_state_path(cfg), state)
-        write_report(cfg, batch, opts, state)
+        _report(cfg, batch, opts, state, desk)
         if stop:
             warn(f"STOPPED: {stop}\n   {len(opts)} idea(s) are saved. Run the same command again when your limit is back.")
             return batch
@@ -548,35 +615,57 @@ def run(cfg: dict, make: int | None = None, ideas_only: bool = False, fresh: boo
     if ideas_only:
         log(f"\nIdeas only. Make one:  python -m dub_agent --plan pick 1      Make the day:  python -m dub_agent daily\n{batch / 'DAILY.html'}")
         return batch
-    # ---- make
-    want = len(state["picks"])
-    queue = [i for i in state["picks"]] + [i for i in range(len(opts)) if i not in state["picks"] and opts[i]["rating"] >= conf["filler_rating"]]
-    results: list = []
-
+    # ---- make: the best idea that is left, until enough Shorts are good. A Short that fails or stays weak is replaced
+    # by the next idea - and when the list is used up, the next subjects of the meeting are built
     def good_ones():
         return sum(1 for i in range(len(opts)) if _status(batch / f"short_{i + 1:02d}").get("verdict") in ("UPLOAD", "GOOD", "CHECK IT YOURSELF"))
-    for i in queue:
-        if good_ones() >= want or len(state["tried"]) >= want + 2:
+
+    def stopped(e):
+        write_json(_state_path(cfg), state)
+        _report(cfg, batch, opts, state, desk)
+        warn(f"STOPPED: {e}\n   Nothing is lost. Run the same command again when your limit is back - it continues here.")
+        return batch
+
+    def left(minimum):
+        return [i for i in state["picks"] + sorted(range(len(opts)), key=lambda i: -opts[i]["rating"])
+                if i not in state["tried"] and opts[i]["rating"] >= minimum]
+    results: list = []
+    while good_ones() < conf["make"] and len(state["tried"]) < 2 * conf["make"] + 1:
+        def enough():                                       # a 7+ idea, or a filler while the next subjects are weak anyway
+            nxt = desk["subjects"][state.get("built", 0):][:1]
+            return bool(left(conf["min_rating"]) or (left(conf["filler_rating"]) and (
+                not nxt or nxt[0]["rating"] < conf["min_rating"] - 0.5) and good_ones() < conf["fill_to"]))
+        if not enough():
+            n0 = len(opts)
+            if state.get("built", 0) < min(len(desk["subjects"]), conf["build_max"]):
+                log(f"\n   {good_ones()} good Short(s) so far, more ideas needed - building the next ideas of the meeting...")
+                stop = _build_more(cfg, desk, opts, state, conf, enough)
+                if len(opts) > n0:
+                    save_options(cfg, batch, opts, "daily", "rated")
+                if stop:
+                    return stopped(stop)
+        todo = left(conf["min_rating"]) or (left(conf["filler_rating"]) if good_ones() < conf["fill_to"] else [])
+        if not todo:
             break
-        folder = batch / f"short_{i + 1:02d}"
-        if i in state["tried"]:
-            continue
-        t = opts[i]
-        log(f"\n   ===== {good_ones() + 1} of {want}: {t['title']}   (rating {t['rating']}{', filler' if t.get('filler') else ''})")
+        i = todo[0]
+        t, folder = opts[i], batch / f"short_{i + 1:02d}"
+        t["filler"] = t["rating"] < conf["min_rating"]
+        if i not in state["picks"]:
+            state["picks"].append(i)
+        log(f"\n   ===== Short {good_ones() + 1} of {conf['make']}: {t['title']}   (rating {t['rating']}{', filler' if t['filler'] else ''})")
         prepare(t, folder)
         try:
-            _attempt("short", t, folder, cfg, [], 10, engine, None, results)
+            if not _attempt("short", t, folder, cfg, [], 10, engine, None, results) and _worth_retry(folder):
+                log("   the render failed, the idea is fine - trying once more...")
+                _attempt("short", t, folder, cfg, [], 10, engine, None, results)
         except llm.CreditsExhausted as e:
-            write_json(_state_path(cfg), state)
-            write_report(cfg, batch, opts, state)
-            warn(f"STOPPED: {e}\n   Nothing is lost. Run the same command again when your limit is back - it continues here.")
-            return batch
+            return stopped(e)
         state["tried"].append(i)
         write_json(_state_path(cfg), state)
-        write_report(cfg, batch, opts, state)
+        _report(cfg, batch, opts, state, desk)
     state["finished"] = True
     write_json(_state_path(cfg), state)
-    page = write_report(cfg, batch, opts, state)
+    page = _report(cfg, batch, opts, state, desk)
     log(f"\nTODAY  ({(time.time() - t0) / 60:.0f} min)")
     for i, t in enumerate(opts):
         s = _status(batch / f"short_{i + 1:02d}")

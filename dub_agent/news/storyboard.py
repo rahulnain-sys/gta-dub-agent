@@ -313,7 +313,7 @@ def build(script: dict, items: list[dict], facts: dict, cfg: dict, problems: str
                     if isinstance(f, dict):
                         f["cut"] = False
                 n += _apply(script, items, r2, cfg, facts)
-            drop_repeats(script)
+            drop_repeats(script, items)
         from .ytfacts import guard
         n += guard(script, facts, cfg)             # a rewritten line may not bring a wrong number back
     except llm.CreditsExhausted:
