@@ -104,7 +104,8 @@ DEFAULTS: dict = {
         "cover_lab": True,            # several finished covers, the best at phone size wins (--plan)
         "cast_max": 7,                # fetch up to this many extra videos for things the script names (0 = off)
         "storyboard_frames": 144,     # frames looked at (one every ~2 s of the downloaded clips)
-        "review_fix_rounds": 2,       # after the render: review -> repair -> render again, at most this many times
+        "review_fix_rounds": 5,       # review -> repair -> render again until only 1-2 minor points are left, at most this
+                                      # many times (stops earlier when 2 rounds in a row bring nothing)
         "lift_dark": True,            # brighten very dark clips (night, under water)
         "secrets_videos": 3,          # secrets: up to this many different videos per Short (same subject)
         # names our viewers recognise: only these go into titles / hooks, everyone else is "A GTA 6 Player"

@@ -8,7 +8,9 @@ video was finished; the review then listed what was wrong and left it to you. No
                         frame can show is rewritten to what the frames do show - or the missing moment is looked up
                         in the source video, downloaded and offered to it once more.
   2. after the render   the review watches the Short. Below 8/10 (or anything under 7) its problems go back through
-                        step 1, the Short is rendered again and reviewed again - up to news: review_fix_rounds times.
+                        step 1, the Short is rendered again and reviewed again until 1-2 minor points are left (at most
+                        news: review_fix_rounds times). The repair can change pictures, words, cards, labels and
+                        caption position, cut a line, and download new footage.
                         The best version is the one you get.
 The editor uses beat["shots"] exactly: no "next best scene" by itself any more.
 """
@@ -46,14 +48,23 @@ For EVERY line choose the exact shots. Rules:
 - "narration": only when the line must change: simple spoken Hinglish, same length or shorter, true to the facts and
   frames, never announcing itself. Otherwise "". A claim that is neither in the facts nor visible has to go.
   Never write subscribe/follow lines (they are added automatically).
-- "card": "drop" when it adds nothing, repeats the words, or hides the picture that matters in that line.
-Return JSON only: {{"beats": [{{"i": 1, "match": 1-10, "narration": "", "card": "keep",
+- "card": "keep", or "drop" when it adds nothing, repeats the words, or hides the picture that matters in that line, or a
+  NEW card when a number needs to be seen (max 2 in the Short, numbers only from the facts):
+  {{"type": "meter", "title": "MOST VIEWED", "rows": [{{"label": "GRANNY", "value": 65}}, {{"label": "MINECRAFT", "value": 21}}]}}
+  or {{"type": "scoreboard", "title": "...", "rows": [{{"label": "...", "value": "65M"}}]}} or
+  {{"type": "versus", "title": "...", "a": "...", "b": "..."}}
+- "captions": "low" when the line's shots are a big full-screen face (the words normally sit on the chin), else "normal".
+- "label": a new 2-4 word section label in CAPS, or "" to keep it.
+- "cut": true removes a line that has no fitting picture, repeats another line or says nothing (never the first or last).
+Return JSON only: {{"beats": [{{"i": 1, "match": 1-10, "narration": "", "card": "keep", "captions": "normal", "label": "", "cut": false,
 "shots": [{{"v": 1, "t": 123.0, "to": 125.5, "x": 0.5, "shows": "max 8 words"}}]}}],
-"cover": {{"v": 1, "t": 123.0, "x": 0.5}}, "missing": [{{"i": 4, "v": 1, "what": "the exact moment to look for"}}]}}
+"cover": {{"v": 1, "t": 123.0, "x": 0.5}}, "missing": [{{"i": 4, "v": 1, "what": "the exact moment to look for", "query": "", "must": ""}}]}}
 "match" = how well your shots show the words, honestly."""
 
 FETCH = ('list the moment in "missing" (max 3, only things the source video very probably shows, "v" = the video to look '
-         'in) and give the closest shots for now; leave the narration as it is.')
+         'in) and give the closest shots for now; leave the narration as it is. When it is another game, person or video than '
+         'the ones we have, add "query" (4-6 words that find it on YouTube) and "must" (one lower-case word its title '
+         'contains): it is downloaded for you.')
 NO_FETCH = ('rewrite the line so that it says what the frames do show (missing stays []). Never leave a line that '
             'talks about something the viewer cannot see.')
 
@@ -151,10 +162,23 @@ def _ask(script: dict, items: list[dict], facts: dict, cfg: dict, problems: str,
     return r
 
 
-def _apply(script: dict, items: list[dict], r: dict, cfg: dict) -> int:
+def _card_ok(card: dict, facts: dict) -> bool:
+    """A new card may only show numbers that are in the facts."""
+    import re
+    typ, rows = str(card.get("type") or "").lower(), card.get("rows") or []
+    if typ == "versus":
+        return bool(card.get("a") and card.get("b"))
+    if typ not in ("meter", "scoreboard") or not 1 <= len(rows) <= 5 or not all(isinstance(x, dict) and x.get("label") for x in rows):
+        return False
+    known = " ".join(str(x) for x in facts.get("confirmed") or [])
+    known = set(re.findall(r"\d+", known))
+    return all(n in known for x in rows for n in re.findall(r"\d+", str(x.get("value") or "")))
+
+
+def _apply(script: dict, items: list[dict], r: dict, cfg: dict, facts: dict | None = None) -> int:
     """Put the chosen shots / new lines into the script. Returns how many lines got new words."""
     from .writer import _sign_off
-    changed, all_shots = 0, []
+    changed, all_shots, cuts, facts = 0, [], [], facts or {}
     beats = script["beats"]
     for f in r.get("beats") or []:
         try:
@@ -168,13 +192,30 @@ def _apply(script: dict, items: list[dict], r: dict, cfg: dict) -> int:
             b["shots"] = shots
             all_shots += shots
         b["match"] = f.get("match")
-        if str(f.get("card") or "").lower() == "drop":
+        card = f.get("card")
+        if isinstance(card, dict):
+            if _card_ok(card, facts):
+                b["data_card"] = card
+        elif str(card or "").lower() == "drop":
             b["data_card"] = None
+        if f.get("captions") in ("low", "normal"):
+            b["captions"] = f["captions"]
+        lab = " ".join(str(f.get("label") or "").split()).upper()
+        if 2 < len(lab) <= 28 and not str(b.get("label") or "").startswith("+ SUBSCRIBE"):
+            b["label"] = lab
+        if f.get("cut") is True:
+            cuts.append(b)
         new = " ".join(str(f.get("narration") or "").split())
         if len(new) > 8 and new != _body(b):
             b["narration"], b["speak"] = new, ""          # the finishing step writes the Hindi voice text again
             b.pop("cta_tail", None)
             b["emph"] = [w for w in b.get("emph") or [] if str(w).lower() in new.lower()]
+            changed += 1
+    for b in cuts[:1]:                                        # keep hook + ending, and a Short of at least ~20 s
+        words = sum(len(x["narration"].split()) for x in beats if x is not b)
+        if b is not beats[0] and b is not beats[-1] and len(beats) > 4 and words >= 55:
+            beats.remove(b)
+            log(f"   cut a line that could not be shown: {b['narration'][:60]}")
             changed += 1
     for b in beats:                                       # never fall back to an unseen scene
         if not b.get("shots") and all_shots:
@@ -198,6 +239,22 @@ def _fetch_missing(missing: list, items: list[dict], cfg: dict, work: Path) -> i
             first = int(str(m.get("v") or 1).lstrip("v")) - 1
         except ValueError:
             first = 0
+        if str(m.get("query") or "").strip():              # another game / person / video: find a new one
+            from .casting import _find, _get
+            need = {"thing": str(m["what"]), "query": m["query"], "query2": "", "must": m.get("must") or "", "owner": ""}
+            try:
+                v = _find(need, {it["id"] for it in items})
+                new = _get(need, v, cfg, work / "moments") if v else None
+            except llm.CreditsExhausted:
+                raise
+            except Exception as e:  # noqa: BLE001
+                new = None
+                warn(f"      '{str(m['query'])[:40]}': no clip ({str(e)[:60]})")
+            if new:
+                items.append(new)                          # at the end: the old scene numbers stay valid
+                log(f"      new footage: {new['title'][:60]}")
+                got += 1
+                continue
         order = sorted(range(len(items)), key=lambda k: k != first)[:2]
         for k in order:
             it = items[k]
@@ -244,7 +301,7 @@ def build(script: dict, items: list[dict], facts: dict, cfg: dict, problems: str
                 script["cover_scene"] = new.get(str(script.get("cover_scene")), script.get("cover_scene"))
                 facts.get("footage_check", {}).pop("key_refs", None)
             r = _ask(script, items, facts, cfg, problems, False) or r
-        n = _apply(script, items, r, cfg)
+        n = _apply(script, items, r, cfg, facts)
         from .casting import drop_repeats, repeats
         rep = repeats(script, items)
         if rep:                                    # checked by code, not by opinion: pictures come back
@@ -252,8 +309,13 @@ def build(script: dict, items: list[dict], facts: dict, cfg: dict, problems: str
             r2 = _ask(script, items, facts, cfg, problems + "\nREPEATS FOUND IN YOUR LAST CHOICE - replace every one with a "
                       "different picture that also fits the words:\n" + "\n".join("- " + x for x in rep) + "\n", False)
             if r2 and r2.get("beats"):
-                n += _apply(script, items, r2, cfg)
+                for f in r2["beats"]:                  # one line cut per round at most (the numbers have shifted)
+                    if isinstance(f, dict):
+                        f["cut"] = False
+                n += _apply(script, items, r2, cfg, facts)
             drop_repeats(script)
+        from .ytfacts import guard
+        n += guard(script, facts, cfg)             # a rewritten line may not bring a wrong number back
     except llm.CreditsExhausted:
         raise
     except Exception as e:  # noqa: BLE001
@@ -275,7 +337,7 @@ KEEP = ("script.json", "footage.json", "thumbnail.jpg", "upload.txt", "REVIEW.tx
 def as_problems(rv: dict) -> str:
     rows = [f"- line {x.get('line')}: {x.get('problem')} (now shows: {x.get('shows')})" for x in rv.get("lines") or []
             if isinstance(x, dict) and x.get("problem")]
-    rows += [f"- {f}" for f in (rv.get("fixes") or [])[:10]]
+    rows += [f"- {f}" for f in (rv.get("fixes") or [])[:12]]
     sc = rv.get("scores") or {}
     return ("\nTHE FINISHED SHORT WAS REVIEWED (" + ", ".join(f"{k} {v}" for k, v in sc.items()) + "). FIX EVERY POINT that "
             "pictures, words or cards can fix, and keep what works:\n" + "\n".join(rows) + "\n") if rows else ""
@@ -289,19 +351,21 @@ def _value(rv: dict | None) -> tuple:
 
 
 def produce_checked(tdir: Path, cfg: dict, engine: str | None, facts: dict) -> Path:
-    """Render -> review -> repair -> render again, until it passes or the rounds are used up. Keeps the best."""
+    """Render -> review -> repair -> render again until only 1-2 minor points are left. Every round starts from the BEST
+    version so far; a round that made it worse is thrown away and the next one is told what did not work. Stops at
+    news: review_fix_rounds, or when 2 rounds in a row bring nothing (more would only use up the plan)."""
     from .. import llm
     from . import video_review as VR
     from .editor import produce_news
-    rounds = int(cfg.get("news", {}).get("review_fix_rounds", 2))
-    versions, k = [], 0
+    rounds = int(cfg.get("news", {}).get("review_fix_rounds", 5))
+    versions, k, stall, failed = [], 0, 0, ""
+    (tdir / "review.json").unlink(missing_ok=True)          # an older review is not "the last round"
     while True:
         try:
             out = produce_news(tdir, cfg, engine)
         except Exception as e:  # noqa: BLE001
-            if not versions or isinstance(e, llm.CreditsExhausted):
-                if not versions:
-                    raise
+            if not versions:
+                raise
             warn(f"   the repaired version could not be made ({str(e)[:100]}) - keeping the last good one")
             break
         try:
@@ -313,15 +377,30 @@ def produce_checked(tdir: Path, cfg: dict, engine: str | None, facts: dict) -> P
         for f in [out] + [tdir / x for x in KEEP]:
             if f.exists():
                 shutil.copy2(f, d / f.name)
-        versions.append((_value(rv), d, out.name))
-        script = read_json(tdir / "script.json")
-        if not rv or rv.get("verdict") == "UPLOAD" or k >= rounds or not script.get("storyboard"):
+        before = max((v[0] for v in versions), default=None)
+        versions.append((_value(rv), d, out.name, rv))
+        if not rv or rv.get("verdict") == "UPLOAD" or k >= rounds or not read_json(tdir / "script.json").get("storyboard"):
             break
+        if before is not None:
+            better = versions[-1][0] > (before[0], before[1] + 0.05)
+            stall = 0 if better else stall + 1
+            failed = "" if better else "\nTHE LAST REPAIR DID NOT HELP (it was thrown away). It ended with: " + "; ".join(
+                str(f) for f in (rv.get("fixes") or [])[:5]) + "\nDo something bigger now: other videos (\"missing\" with a query), "\
+                "a different way to say the weak lines, or cut them.\n"
+            if stall >= 2:
+                log("   two repairs in a row brought nothing - stopping here")
+                break
+        best = max(range(len(versions)), key=lambda i: (versions[i][0], i))
+        for x in ("script.json", "footage.json", "review.json", "facts.json"):       # go on from the best one
+            if (versions[best][1] / x).exists():
+                shutil.copy2(versions[best][1] / x, tdir / x)
+        rb = versions[best][3]
         k += 1
-        log(f"   review {versions[-1][0][1]:.1f}/10 - repairing automatically (round {k} of {rounds})...")
-        items = read_json(tdir / "footage.json")
+        log(f"   best so far {versions[best][0][1]:.1f}/10, {rb.get('major', '?')} major + {rb.get('minor', '?')} minor point(s) left - "
+            f"repairing (round {k} of at most {rounds})...")
+        script, items = read_json(tdir / "script.json"), read_json(tdir / "footage.json")
         try:
-            ok = build(script, items, facts, cfg, as_problems(rv), fetch=k == 1)
+            ok = build(script, items, facts, cfg, as_problems(rb) + failed, fetch=True)
         except llm.CreditsExhausted as e:
             warn(f"   repair stopped: {e}")
             break
@@ -329,6 +408,7 @@ def produce_checked(tdir: Path, cfg: dict, engine: str | None, facts: dict) -> P
             break
         write_json(tdir / "script.json", script)
         write_json(tdir / "footage.json", items)
+        write_json(tdir / "facts.json", facts)
     best = max(range(len(versions)), key=lambda i: (versions[i][0], i))
     d, name = versions[best][1], versions[best][2]
     for old in tdir.glob("*.mp4"):

@@ -296,7 +296,15 @@ def _facts(s: dict, cfg: dict) -> tuple[list[dict], list[str]]:
          and str(x.get("url") or "").startswith("http")][:10]
     if len(f) < 2:
         raise RuntimeError(f"only {len(f)} fact(s) with a source - not safe to publish about real people")
-    return f, [str(u) for u in r.get("unsure") or []][:6]
+    from . import ytfacts as YF
+    try:                                                   # views and subscribers: YouTube itself, never a website
+        m = YF.measure(cfg, f"{s['subject']} {' '.join(map(str, s.get('names') or []))} {' '.join(map(str, s.get('keywords') or []))}")
+    except Exception as e:  # noqa: BLE001
+        warn(f"   YouTube numbers not read ({str(e)[:60]})")
+        m = {"facts": []}
+    if m["facts"]:
+        f = [{"fact": x, "url": y["url"]} for x, y in zip(m["facts"], m["sources"])] + [x for x in f if not YF.about_views(str(x["fact"]))]
+    return f, [str(u) for u in r.get("unsure") or [] if not (m["facts"] and YF.about_views(str(u)))][:6]
 
 
 def _idea_prompt(s: dict) -> str:
