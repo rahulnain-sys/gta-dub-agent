@@ -18,7 +18,7 @@ import threading
 import time
 from pathlib import Path
 
-from .utils import log, warn
+from .utils import timed, log, warn
 
 _LOCK = threading.Lock()
 USAGE = {"in": 0, "out": 0, "searches": 0, "calls": 0, "cost": 0.0}
@@ -183,6 +183,10 @@ class CreditsExhausted(RuntimeError):
     (no research, Roman-text voice), so the run stops instead."""
 
 
+class VoiceLimit(CreditsExhausted):
+    """The voice engine's daily limit is used up. The Short waits: another voice is never put in its place."""
+
+
 class PlanLimitReached(CreditsExhausted):
     """Claude Code says the Pro plan's usage limit is reached (5-hour window). Stops the run like empty credits."""
 
@@ -343,6 +347,7 @@ def _sources_from(blocks) -> list[dict]:
     return out
 
 
+@timed("Claude thinking")
 def ask_json(cfg: dict, prompt: str, task: str = "write", web: bool = False, max_searches: int = 4,
              max_tokens: int = 12000, system: str = "", key: str = "items", images: list[bytes] | None = None,
              step: str = "", info: dict | None = None, domains: list[str] | None = None):

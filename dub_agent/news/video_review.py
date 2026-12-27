@@ -48,9 +48,14 @@ SCORES (the same rubric the 100K+ channels use):
               screen is a match of 3 or less
 Fixes start with "MAJOR:" (a viewer would notice: wrong or repeated picture, words over a face, wrong number, unclear
 line) or "minor:" (only an editor would notice). List only what really is there; an empty list is a good answer.
-{before}Rules: UPLOAD only if the average of the 8 scores is 8 or more AND no score is below 7 AND no line below 6 AND there is no MAJOR fix AND at most 2 minor ones.
+{before}{draft}Rules: UPLOAD only if the average of the 8 scores is 8 or more AND no score is below 7 AND no line below 6 AND there is no MAJOR fix AND at most 2 minor ones.
 SKIP if the story is not worth posting or facts look wrong. Otherwise FIX FIRST. Be specific; never praise for its
 own sake."""
+
+
+DRAFT = """THIS IS A QUICK DRAFT made from small preview clips, with a provisional cover: do not judge sharpness, colours or the
+cover picture. Judge words, pictures, order, repeats, captions, cards.
+"""
 
 
 def _frames(mp4: Path, timeline: list[dict], total: float, tmp: Path) -> list[bytes]:
@@ -120,7 +125,7 @@ def review(vdir: Path, mp4: Path, cfg: dict) -> dict | None:
               "change, and do not swap solved points for matters of taste.\n") if old.get("fixes") else ""
     log("   final video review (Opus): watching the finished Short...")
     try:
-        r, _ = llm.ask_json(cfg, PROMPT.format(title=script.get("title", ""), lines=lines, before=prev,
+        r, _ = llm.ask_json(cfg, PROMPT.format(title=script.get("title", ""), lines=lines, before=prev, draft=DRAFT if cfg.get("_draft") else "",
                                                facts="; ".join(str(x) for x in (facts.get("confirmed") or [])[:16])[:3500]),
                             task=str(a.get("video_review_task", "script")), images=sheets, key="verdict",
                             max_tokens=3000, step="video review (Opus)")

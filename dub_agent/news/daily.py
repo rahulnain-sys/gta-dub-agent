@@ -393,6 +393,14 @@ def _facts_for(nums: dict):
             raise
         if TABOO.search(s["subject"]):                      # the "true angle" may drift there
             raise RuntimeError("not a subject for us")
+        a, _ = llm.ask_json(cfg, ANSWER.format(title=s["subject"], story="(not written yet)", whose="-",
+                                               facts="; ".join(x["fact"] for x in web + own)[:5000]),
+                            task="write", key="payoff", max_tokens=700, step="answer check")
+        try:                                                # before anything is downloaded for a story without an answer
+            if float(a.get("payoff")) <= 3:
+                raise RuntimeError(f"the facts give no answer: {str(a.get('answer') or '')[:100]}")
+        except (TypeError, ValueError):
+            pass
         return web + own, unsure
     return f
 
@@ -502,7 +510,7 @@ def _unfinished(cfg: dict) -> dict | None:
         s = read_json(p) if p.exists() else {}
     except Exception:  # noqa: BLE001
         return None
-    ok = s and not s.get("finished") and time.time() - s.get("at", 0) < 14 * 3600 and (Path(s["dir"]) / "options.json").exists()
+    ok = s and not s.get("finished") and time.time() - s.get("at", 0) < (36 if s.get("voice_wait") else 14) * 3600 and (Path(s["dir"]) / "options.json").exists()
     return s if ok else None
 
 
@@ -566,7 +574,7 @@ def run(cfg: dict, make: int | None = None, ideas_only: bool = False, fresh: boo
     from .. import llm
     from .gta import save_options
     from .make import OPTIONS_FILE, _attempt, prepare
-    from ..utils import keep_awake
+    from ..utils import keep_awake, time_report
     conf = {"make": 4, "fill_to": 3, "min_rating": 7.0, "filler_rating": 5.0, "subjects": 18, "build_max": 14, **(cfg.get("daily") or {})}
     if make:
         conf["make"], conf["fill_to"] = make, min(make, conf["fill_to"])
@@ -621,14 +629,18 @@ def run(cfg: dict, make: int | None = None, ideas_only: bool = False, fresh: boo
         return sum(1 for i in range(len(opts)) if _status(batch / f"short_{i + 1:02d}").get("verdict") in ("UPLOAD", "GOOD", "CHECK IT YOURSELF"))
 
     def stopped(e):
+        state["voice_wait"] = isinstance(e, llm.VoiceLimit)
         write_json(_state_path(cfg), state)
         _report(cfg, batch, opts, state, desk)
         warn(f"STOPPED: {e}\n   Nothing is lost. Run the same command again when your limit is back - it continues here.")
         return batch
 
     def left(minimum):
-        return [i for i in state["picks"] + sorted(range(len(opts)), key=lambda i: -opts[i]["rating"])
-                if i not in state["tried"] and opts[i]["rating"] >= minimum]
+        made = {n.lower() for i in state["tried"] for n in opts[i].get("names") or []}
+        ok = [i for i in dict.fromkeys(state["picks"] + sorted(range(len(opts)), key=lambda i: -opts[i]["rating"]))
+              if i not in state["tried"] and opts[i]["rating"] >= minimum]
+        # two Shorts about the same person on one day (Dynamo twice, 26 Dec) look like spam: others first
+        return sorted(ok, key=lambda i: any(n.lower() in made for n in opts[i].get("names") or []))
     results: list = []
     while good_ones() < conf["make"] and len(state["tried"]) < 2 * conf["make"] + 1:
         def enough():                                       # a 7+ idea, or a filler while the next subjects are weak anyway
@@ -671,9 +683,9 @@ def run(cfg: dict, make: int | None = None, ideas_only: bool = False, fresh: boo
         s = _status(batch / f"short_{i + 1:02d}")
         if s:
             log(f"   {s['verdict']:<8} idea {t['rating']}/10, video {s['average'] or '?'}/10   {t['title']}")
-    rep = llm.usage_report()
-    if rep:
-        log(rep)
+    for rep in (llm.usage_report(), time_report()):
+        if rep:
+            log(rep)
     log(f"Open this page - videos, titles, descriptions, comments, all in one place:\n   {page}")
     if open_page:
         try:

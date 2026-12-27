@@ -25,9 +25,10 @@ from .. import audio as A
 from ..config import ROOT
 from ..captions import _esc, _ovr_color, _ts, build_ass
 from ..render import _filter_path, make_thumbnail
-from ..utils import (env, SAMPLE_RATE, ensure_dir, load_audio, log, media_duration, read_json, run, run_watched, save_wav,
+from ..utils import (env, SAMPLE_RATE, ensure_dir, load_audio, log, media_duration, read_json, run, run_watched, timed, save_wav,
                      slugify, video_encoder_args, video_size, warn, write_json, mark_encoder_bad)
 from ..voices import synth_lines
+from concurrent.futures import ThreadPoolExecutor
 from . import footage as F
 from . import overlays as OV
 from . import fx as FX
@@ -39,7 +40,7 @@ FPS = 30
 STYLE_SHORT = ("high-energy Hindi YouTube storyteller talking to a friend, never a news reader. The FIRST sentence is "
                "the hook: punchy, a little shocked, fast. Then clear and conversational, leaning on names and numbers. "
                "Right before the twist drop the voice for one beat, then hit the twist hard. Finish on a playful, "
-               "rising question. Keep it moving, no long pauses")
+               "rising question. A last sentence about subscribing is thrown in lightly, quick and with a smile, never like an advert. Keep it moving, no long pauses")
 CONDENSED = ("anton", "bebas", "oswald", "league", "impact")
 
 
@@ -435,14 +436,21 @@ def _resolve_files(shots: list[dict], footage: list[dict], cfg: dict, work: Path
     for sh in shots:
         if sh["vi"] is not None:
             need.setdefault(sh["vi"], []).append((max(0.0, sh["t_src"] - 0.5), sh["t_src"] + sh["dur"] + 0.5))
-    for vi, ranges in need.items():
+    draft = bool(cfg.get("_draft"))
+
+    def get(vr):
+        vi, ranges = vr
         it = footage[vi]
         if not it.get("url") and not it.get("id"):
-            continue
+            return
+        if draft and all(F.locate(it, a + 0.5, allow_proxy=True) for a, _b in ranges):
+            return                                    # the preview clip is enough to judge the picture
         try:
             F.ensure_hd(it, ranges, cfg, work)
         except Exception as e:  # noqa: BLE001
             warn(f"   HD step failed for {it.get('title', it.get('id', '?'))[:50]}: {str(e)[:100]}")
+    with ThreadPoolExecutor(max_workers=3) as ex:     # the videos come from different places: load them side by side
+        list(ex.map(get, need.items()))
     min_score = float(cfg.get("news", {}).get("min_scene_score", 5))
     hd_alts = []
     for vi, it in enumerate(footage):
@@ -473,12 +481,12 @@ def _resolve_files(shots: list[dict], footage: list[dict], cfg: dict, work: Path
         else:
             sh["file"] = None
     hs = sorted({_size(sh["file"])[1] for sh in shots if sh.get("file")})
-    if hs:
+    if hs and not draft:
         log("   source picture quality: " + ", ".join(f"{h}p" for h in hs)
             + ("" if hs[-1] > 1080 else "  (the creator uploaded nothing better, or the 4K download failed)"))
     if swapped:
         log(f"   {swapped} shot(s) moved to another HD scene (their own footage was not available in HD)")
-    if low:
+    if low and not draft:
         msg = f"{low} shot(s) use the low-resolution preview (HD download failed) - they will look soft"
         warn("   " + msg)
         qa.append(msg)
@@ -667,7 +675,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     for j, s0, e0 in timeline:
         b = beats[j]
         words = [w for w in b["narration"].split() if w]
-        if not words or b.get("raw"):
+        if not words or b.get("raw") or b.get("role") == "cta":        # the button says it - not twice
             continue
         spans = S.spread(words, wordt[j], sw.get(j)) if wordt.get(j) else _cap_spans(words, s0, e0)
         hard_end = t_next[j] - 0.02
@@ -737,31 +745,35 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             ev.append(f"Dialogue: 8,{_ts(s0)},{_ts(s0 + 0.14)},Fx,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\1c&HFFFFFF&\\1a&H60&\\bord0"
                       f"\\shad0\\fad(0,110)}}{rect(0, 0, W, H)}{{\\p0}}")
 
-    # --- ending on moving footage: the question to answer + a subscribe pill (no frozen end card = it loops)
-    q = _bmp(script.get("comment_question") or "")
+    # --- the end card on moving footage: the question to answer + one button, together on one panel (no frozen end card
+    # = it loops). It appears with the subscribe line; the captions are silent there.
+    q = " ".join(_bmp(script.get("comment_question") or "").split())
     last = timeline[-1] if timeline else (0, 0.0, total)
-    e_start = max(cs + 1.5, min(last[1] + 0.25, total - 1.6), total - 2.8)
-    if e_start < total - 0.8:
-        lj = timeline[-1][0] if timeline else 0
-        y0 = clear_y(lj, 330, 400) if not has_vs else clear_y(lj, 330, 270) + 230        # below the versus poll card
+    is_cta = bool(timeline) and beats[last[0]].get("role") == "cta"
+    e_start = max(cs + 1.0, last[1] - 0.15) if is_cta else max(cs + 1.5, min(last[1] + 0.25, total - 1.6), total - 2.8)
+    if e_start < total - 0.8 and n.get("end_subscribe", True):
+        rows: list[str] = []
         if q and n.get("end_question", True) and not has_vs:
-            ev.append(f"Dialogue: 6,{_ts(e_start)},{_ts(total)},Ask,,0,0,0,,{{\\pos({W // 2},{y0})\\fad(160,0)}}"
-                      f"{_esc(q)}")
-            y0 += 200 if y0 >= 790 else 240
-        if n.get("end_subscribe", True):
-            bw, bh = 470, 104
-            bx, by = (W - bw) / 2, y0
-            flip = e_start + min(1.25, (total - e_start) * 0.55)
-            ev.append(f"Dialogue: 6,{_ts(e_start + 0.15)},{_ts(flip)},Fx,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\1c{brand}\\bord0\\shad0"
-                      f"\\fad(140,0)\\t(0,160,\\fscx103\\fscy103)\\t(160,320,\\fscx100\\fscy100)}}"
-                      f"{_rrect(bx, by, bw, bh, bh / 2)}{{\\p0}}")
-            ev.append(f"Dialogue: 7,{_ts(e_start + 0.15)},{_ts(flip)},Btn,,0,0,0,,{{\\pos({W // 2},{by + bh / 2:.0f})"
-                      f"\\fad(140,0)}}SUBSCRIBE")
-            ev.append(f"Dialogue: 6,{_ts(flip)},{_ts(total)},Fx,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\1c&H555555&\\bord0\\shad0}}"
-                      f"{_rrect(bx, by, bw, bh, bh / 2)}{{\\p0}}")
-            ev.append(f"Dialogue: 7,{_ts(flip)},{_ts(total)},Btn,,0,0,0,,{{\\pos({W // 2},{by + bh / 2:.0f})"
-                      f"\\1c&HDDDDDD&}}SUBSCRIBED")
-            marks.setdefault("tick", []).append(flip)
+            import textwrap
+            rows = textwrap.wrap(q, 25)[:3]
+        bw, bh, pad = 560, 124, 40
+        pw, ph = 860 if rows else bw + 2 * pad, len(rows) * 66 + bh + 2 * pad + (22 if rows else 0)
+        py = clear_y(last[0], ph, 1010.0 if is_cta else 560.0)
+        if has_vs and not is_cta:
+            py += 230                                          # the poll card is still up: go below it
+        px, by = (W - pw) / 2, py + ph - pad - bh
+        flip = e_start + min(1.35, (total - e_start) * 0.55)
+        ev.append(OV._shape(5, e_start, total, _rrect(px, py, pw, ph, 34), "&H141414&", "&H18&", "\\fad(140,0)"))
+        for k, row in enumerate(rows):
+            ev.append(f"Dialogue: 6,{_ts(e_start)},{_ts(total)},Btn,,0,0,0,,{{\\pos({W // 2},{py + pad + 30 + k * 66:.0f})\\fs52\\fsp0"
+                      f"\\1c&HFFFFFF&\\fad(140,0)}}{_esc(row)}")
+        ev.append(OV._shape(6, e_start, flip, _rrect((W - bw) / 2, by, bw, bh, 30), brand, "&H00&", "\\fad(140,0)"))
+        ev.append(f"Dialogue: 7,{_ts(e_start)},{_ts(flip)},Btn,,0,0,0,,{{\\pos({W // 2},{by + bh / 2 + 3:.0f})\\fs62\\fad(140,0)}}SUBSCRIBE")
+        ev.append(OV._shape(6, flip, total, _rrect((W - bw) / 2, by, bw, bh, 30), "&HFFFFFF&"))
+        ev.append(OV._shape(7, flip, total, OV.tick((W - bw) / 2 + 40, by + 40, 46), brand))
+        ev.append(f"Dialogue: 7,{_ts(flip)},{_ts(total)},Btn,,0,0,0,,{{\\pos({W // 2 + 34},{by + bh / 2 + 3:.0f})\\fs54\\1c&H141414&}}"
+                  f"SUBSCRIBED")
+        marks.setdefault("tick", []).append(flip)
     logos = []
     if n.get("logo_watermark", True):
         logos.append({"t0": 0.0, "t1": total, "size": 104, "x": 44, "y": 112})
@@ -841,6 +853,29 @@ def n_allow_raw(cfg: dict) -> bool:
     return bool(cfg.get("news", {}).get("allow_raw_audio", False))
 
 
+def _split_cta(beats: list[dict], cta: dict) -> list[dict]:
+    """The subscribe line becomes a beat of its own: a pause before it, no captions, its own picture. Works on a copy."""
+    from .writer import OLD_CTA, pick_cta
+    last = beats[-1] if beats else {}
+    tail = last.get("cta_tail")
+    if not tail or last.get("raw") or not last["narration"].endswith(tail[0]):
+        return beats
+    q, sp = last["narration"][: -len(tail[0])].strip(), str(last.get("speak") or "").strip()
+    if tail[1] and sp.endswith(tail[1]):
+        sp = sp[: -len(tail[1])].strip()
+    elif sp:
+        return beats                                  # cannot tell where the spoken sign-off starts
+    if not q:
+        return beats
+    pair = (pick_cta(beats, cta) or tail) if tail[0] == OLD_CTA else tail      # older Shorts get the new line as well
+    shots = list(last.get("shots") or [])
+    end = {**last, "role": "cta", "narration": pair[0], "speak": pair[1], "label": None, "data_card": None, "card": None, "emph": []}
+    if shots:
+        end["shots"] = shots[-1:] + shots[:-1]
+    return beats[:-1] + [{**last, "narration": q, "speak": sp, "label": None}, end]
+
+
+@timed("rendering")
 def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
     vdir = Path(vdir)
     meta = read_json(vdir / "meta.json")
@@ -867,8 +902,15 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
         b.setdefault("emph", [])
     for it in footage:
         F.tidy_scenes(it)
+    draft = bool(cfg.get("_draft"))          # pictures to judge, not a video to watch: preview clips, no voice, seconds not minutes
+    if draft:
+        cfg = {**cfg, "news": {**cfg.get("news", {}), "motion": False, "grade": False, "cover_lab": False, "cover_ai": "off",
+                               "word_sync": "off", "sfx_volume": 0}}
+        engine = "draft"
     n = cfg.get("news", {})
     qa: list[str] = list(script.get("qa") or [])
+    if fmt == "short":
+        beats = _split_cta(beats, n.get("cta") or {})
 
     # ---------------- 1) narration: consecutive narrated beats -> chunks -> few TTS calls
     max_chars = int(n.get("short_tts_chunk_chars", 1000)) if fmt == "short" else int(n.get("tts_chunk_chars", 900))
@@ -889,10 +931,14 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
     style = (n.get("narrator_style_short") or STYLE_SHORT) if fmt == "short" else \
         n.get("narrator_style", "energetic Hindi YouTube storyteller, steady natural pace, excited and clear, no long pauses")
     lines = [{"speaker": "narrator", "start": 0, "end": 0,
-              "text": " ".join((beats[j].get("speak") or beats[j]["narration"]) for j in p["beats"]), "style": style}
+              # the sign-off is a paragraph of its own: the voice takes a breath before it
+              "text": " ".join(("\n\n" if beats[j].get("role") == "cta" else "") + (beats[j].get("speak") or beats[j]["narration"])
+                               for j in p["beats"]), "style": style}
              for p in pieces if p["kind"] == "narr"]
     vcfg = dict(cfg)
     vcfg["voice"] = dict(cfg["voice"])
+    if fmt == "short" and n.get("same_voice", True):
+        vcfg["voice"]["only"] = True         # one channel voice for all Shorts (27 Dec: at the daily limit a robot voice took over)
     nv = dict(n.get("narrator_voices") or {})
     cat = "entertainment" if str(script.get("category", "gaming")).lower().startswith("ent") else "gaming"
     nv.update({k: v for k, v in ((n.get("narrator_voices_by_category") or {}).get(cat) or {}).items() if v})
@@ -939,15 +985,18 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
                 sync_share.append(matched)
             seg_t, src0 = t, 0.0                     # global time of the current audio piece / its start in the take
             for k, j in enumerate(p["beats"]):
-                if twist_gap and k > 0 and beats[j].get("role") == "twist" and safe[k]:
+                gap = twist_gap if beats[j].get("role") == "twist" else \
+                    float(n.get("cta_pause", 0.4)) if beats[j].get("role") == "cta" else 0.0
+                if gap and k > 0 and safe[k]:
                     a, b_ = int(src0 * SAMPLE_RATE), int(bounds[k] * SAMPLE_RATE)
                     piece = samples[a:b_].copy()
                     if len(piece) > 2 * edge:
                         piece[-edge:] *= np.linspace(1, 0, edge, dtype=np.float32)
                     narr_audio.append((piece, seg_t))
-                    seg_t += (bounds[k] - src0) + twist_gap
+                    seg_t += (bounds[k] - src0) + gap
                     src0 = bounds[k]
-                    marks.setdefault("riser", []).append(seg_t)      # the riser ENDS where the twist starts
+                    if beats[j].get("role") == "twist":
+                        marks.setdefault("riser", []).append(seg_t)  # the riser ENDS where the twist starts
                     samples[b_: b_ + edge] *= np.linspace(0, 1, len(samples[b_: b_ + edge]), dtype=np.float32)
                 off = seg_t - src0
                 timeline.append((j, bounds[k] + off, bounds[k + 1] + off))
@@ -992,7 +1041,8 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
         warn("No usable footage - building the video from text cards.")
         qa.append("NO FOOTAGE: this video is text cards only - do not upload it as it is")
     seg_files, card_bg = [], None
-    venc = video_encoder_args(cfg, 17)      # shots are re-encoded once more at the end - keep them crisp
+    fast = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "27"]
+    venc = fast if draft else video_encoder_args(cfg, 17)      # shots are re-encoded once more at the end - keep them crisp
     for si, sh in enumerate(shots):
         out = tmp / f"shot_{si:04d}.mp4"
         if sh.get("file"):
@@ -1129,8 +1179,8 @@ def produce_news(vdir: Path, cfg: dict, engine: str | None = None) -> Path:
                      "-filter_complex", g + f";[{end}]format=yuv420p[vout]",
                      "-map", "[vout]", "-map", "1:a", "-t", f"{total:.3f}", *enc_args,
                      "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out.name], cwd=vdir)
-    log("   rendering the final video...")
-    enc = video_encoder_args(cfg, int(n.get('final_crf', 18)))
+    log("   rendering a quick draft..." if draft else "   rendering the final video...")
+    enc = fast if draft else video_encoder_args(cfg, int(n.get('final_crf', 18)))
     try:
         _final(enc)
     except RuntimeError as e:
@@ -1232,7 +1282,8 @@ def _short_thumbnail(vdir, video, script, shots, footage, refs, tmp, pc, cfg, lo
         vi_, t_ = int(cs_["v"]) - 1, float(cs_["t"])
         host = next((c for c in footage[vi_].get("scenes") or [] if float(c["start"]) <= t_ < float(c["end"])), {})
         try:
-            F.ensure_hd(footage[vi_], [(max(0.0, t_ - 0.5), t_ + 1.5)], cfg, Path(cfg["work_dir"]))
+            if not cfg.get("_draft"):
+                F.ensure_hd(footage[vi_], [(max(0.0, t_ - 0.5), t_ + 1.5)], cfg, Path(cfg["work_dir"]))
         except Exception:  # noqa: BLE001
             pass
         cand.append((vi_, {**host, "start": t_, "end": t_ + 1.0, "focus_x": cs_.get("x", 0.5), "junk": False}))
@@ -1260,7 +1311,7 @@ def _short_thumbnail(vdir, video, script, shots, footage, refs, tmp, pc, cfg, lo
     # 1) the scene: AI picture grounded on 1-2 real frames, else the real frame
     scene = bg
     prompt = str(script.get("cover_scene_prompt") or "").strip()
-    if prompt:
+    if prompt and not cfg.get("_draft"):
         refs_img = [bg]
         try:
             from PIL import Image
@@ -1283,7 +1334,7 @@ def _short_thumbnail(vdir, video, script, shots, footage, refs, tmp, pc, cfg, lo
                       "or news.cover_ai: off to silence this)")
     # 2) the creator's face, when the story is about them and a facecam was detected
     face = None
-    if script.get("cover_face", True) and n.get("cover_face", True):
+    if script.get("cover_face", True) and n.get("cover_face", True) and not cfg.get("_draft"):
         face = _best_face(footage, cfg, tmp, CV)
     try:
         if script.get("storyboard") and n.get("cover_lab", True):

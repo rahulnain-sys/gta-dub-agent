@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from ..config import ROOT
-from ..utils import ydl_download
+from ..utils import timed, ydl_download
 from ..utils import log, read_json, warn, write_json
 
 MEM = ROOT / "work" / "memory"
@@ -276,6 +276,7 @@ EVENT_NOTE = (" This is an ESPORTS BROADCAST: mark as junk (junk=true, score 0) 
               " celebration, trophy, standings table.")
 
 
+@timed("finding + scanning clips")
 def mine_video(cfg: dict, x: dict, media: Path, k: int = 2, sample_if_no_heatmap: bool = False,
                event: bool = False, info: dict | None = None, windows: list | None = None) -> list[dict]:
     """Moments of ONE video: its 'most replayed' spots (or, when YouTube has no graph yet - a fresh upload -
@@ -439,6 +440,7 @@ TRANSCRIPT:
 {tx}"""
 
 
+@timed("finding + scanning clips")
 def locate_story(cfg: dict, url: str, title: str, story: str, budget: int = 40000) -> dict:
     """Read the video's own captions (no download, ~0.2 cents of Haiku) and find the minutes where the story
     happens. Raises VideoBlocked when YouTube refuses the video (age-restricted with dead cookies etc.).

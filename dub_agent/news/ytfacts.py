@@ -201,7 +201,7 @@ def guard(script: dict, facts: dict, cfg: dict, note: bool = False) -> int:
 
 FIX = """These lines of a Hindi gaming Short state views or subscribers that YouTube itself does not show. Correct them with the
 measured numbers; if the measured numbers don't fit the point of the line, say it without a number. Same length, natural
-spoken Hinglish, digits as in "65 million", the story must still make sense. "Sabse bada" only for the real biggest one.
+spoken Hinglish, digits as in "65 million" or "6.5 crore", the story must still make sense. "Sabse bada" only for the real biggest one.
 
 MEASURED: {facts}
 

@@ -195,7 +195,7 @@ Return JSON only (no description/tags/Devanagari - a second step writes those):
 FINISHER = """You prepare a finished Hindi/Hinglish news video script for voicing and upload. Do NOT change the story.
 1) "speak": for EVERY narration line, the SAME words in Devanagari exactly as a Hindi speaker says them, so the
    voice engine pronounces them right. EVERY word in Devanagari - no Latin letters at all, not even inside a word
-   (reveal -> रिवील, gaming -> गेमिंग, GTA 6 -> जीटीए सिक्स, streamer -> स्ट्रीमर, EA -> ईए, OTT -> ओटीटी).
+   (subscribers -> सब्सक्राइबर्स, views -> व्यूज़, reveal -> रिवील, gaming -> गेमिंग, GTA 6 -> जीटीए सिक्स, streamer -> स्ट्रीमर, EA -> ईए, OTT -> ओटीटी).
    Numbers as spoken words (52 -> बावन, 149 -> एक सौ उनचास, 1 crore -> एक करोड़, 14.4 million -> चौदह दशमलव चार मिलियन).
    Add commas where a speaker breathes; put "..." before a twist word for a tiny pause.
    Return it as a list of objects {"i": <line number>, "t": "<Devanagari>"} - one for every line number.
@@ -403,14 +403,34 @@ _COMMENT = re.compile(r"\s*(comment|comments)\s+(karo|kar\s*do|mein\s+batao|me\s
 _CTA_SENT = re.compile(r"[^.!?]*\b(subscribe|subscribed|follow|bell|sabsakraib|सब्सक्राइब|फॉलो)\b[^.!?]*[.!?]?", re.I)
 
 
+OLD_CTA = "Gaming aur entertainment ki har badi khabar ke liye, subscribe karo Khabar Yaha Waha Ki!"
+
+
+def cta_lines(cta: dict) -> list[list[str]]:
+    """[[roman, devanagari]] - the sign-offs of the config (an own "roman" / "speak" pair still works)."""
+    out = [[str(x[0]).strip(), str(x[1]).strip()] for x in cta.get("lines") or [] if isinstance(x, (list, tuple)) and len(x) == 2]
+    own = str(cta.get("roman") or "").strip()
+    return [[own, str(cta.get("speak") or "").strip()]] if own and own != OLD_CTA else out
+
+
+def pick_cta(beats: list[dict], cta: dict) -> list[str] | None:
+    """Always the same one for the same Short (its first line decides), different ones across Shorts."""
+    import zlib
+    ls = cta_lines(cta)
+    return ls[zlib.crc32(str(beats[0].get("narration") or "").encode()) % len(ls)] if ls and beats else None
+
+
 def _sign_off(beats: list[dict], cta: dict) -> None:
     """The last line always ends with the channel's own sign-off (config news.cta), never the writer's improvised
     'subscribe karo'. Any subscribe/follow sentence the writer added is removed first."""
     last = next((b for b in reversed(beats) if b.get("narration") and not b.get("raw")), None)
     if last is None:
         return
-    roman = str(cta.get("roman", "")).strip()
-    if roman.lower() in last["narration"].lower():
+    pair = pick_cta(beats, cta)
+    if not pair:
+        return
+    roman = pair[0]
+    if last["narration"].lower().endswith(roman.lower()) and last.get("cta_tail"):
         return
     q = _COMMENT.sub("", _CTA_SENT.sub("", last["narration"])).strip()
     q = re.sub(r"\s+", " ", q).strip(" ,")
@@ -418,7 +438,7 @@ def _sign_off(beats: list[dict], cta: dict) -> None:
         q += "?"
     last["narration"] = (q + " " + roman).strip()
     last["speak"] = ""                     # the finishing step writes the question's Hindi; the sign-off's is fixed
-    last["cta_tail"] = [roman, str(cta.get("speak") or "").strip()]
+    last["cta_tail"] = [roman, pair[1]]
     last["label"] = "+ SUBSCRIBE"
 
 
@@ -464,7 +484,10 @@ The pictures show him playing, streaming or at an event: never say "is clip mein
 HUMAN = """VOICE (humanized, like a friend telling it - not a news anchor): short spoken Hinglish sentences, one idea
 each; react like a fan ("bhai", "socho", "aur tabhi"); cause and effect with "lekin" / "toh" / "aur phir"; no
 filler ("doston", "aaj hum dekhenge", "is video mein"); never describe the screen ("is clip mein dikh raha hai") -
-tell what HAPPENS; end on a question tied to this story that people want to answer in the comments."""
+tell what HAPPENS; end on a question tied to this story that people want to answer in the comments.
+NUMBERS, like people say them: at most 3 in the whole Short, each one because it surprises. Indian counting, rounded:
+10.1 million -> "1 crore", 2.78 million -> "28 lakh", 949K -> "9 lakh se zyada". Never two decimals, never two numbers in one
+sentence. All other numbers become a comparison ("uske aadhe subscribers", "teen guna views") or go on a card."""
 
 
 def write_script(topic: dict, facts: dict, footage: list[dict], fmt: str, cfg: dict, minutes: float = 10,
@@ -529,17 +552,17 @@ FOOTAGE SCENES you can show (pick the scene that matches what the narration says
     if beats and (dropped or not (has_question or _has_cta(beats))):
         q = str(data.get("comment_question") or "").strip()
         q = q if (q and _finished(q)) else str(cta.get("question_roman") or "Aapki kya raay hai?")
-        tail = (q + " " + str(cta.get("roman", "")).strip()).strip()
+        tail = q
         # the question has no Devanagari yet -> let the finishing step write it (speak "") unless it is the stock CTA
         speak = "" if q != str(cta.get("question_roman") or "Aapki kya raay hai?") else \
-            (str(cta.get("question_speak") or "आपकी क्या राय है?") + " " + str(cta.get("speak", "")).strip()).strip()
+            str(cta.get("question_speak") or "आपकी क्या राय है?").strip()
         prev = next((b["scene"] for b in beats if b["role"] == "hook" and b["scene"]), beats[-1]["scene"])
         beats.append({"role": "question", "chapter": beats[-1]["chapter"], "narration": tail, "speak": speak,
                       "scene": prev, "raw": False, "raw_seconds": 0, "card": None, "emph": [], "label": "+ SUBSCRIBE",
                       "data_card": None})
     if beats and beats[-1]["role"] != "question" and not beats[-1]["raw"]:
         beats[-1]["role"] = "question"
-    if beats and cta.get("roman") and n.get("fixed_signoff", True):
+    if beats and cta_lines(cta) and n.get("fixed_signoff", True):
         _sign_off(beats, cta)
     data["beats"] = beats
     if beats:

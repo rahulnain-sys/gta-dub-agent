@@ -37,6 +37,7 @@ Eight shapes that stop a thumb (examples are made up - copy the shape, never the
 {shapes}
 
 Write 14 hooks, at least one per shape, for THIS story. Rules:
+- At most one number, the way it is said in Hindi: "1 crore", "28 lakh", never "2.78 million".
 - 3 to 9 words, spoken Hinglish, said in under 2.5 seconds. Short sentences. A full stop is a weapon.
 - Start inside the story. Never "kya aap jaante ho", "doston", "aaj hum", "ek aisi kahani", "is video mein", "guess karo".
 - Specific beats clever: a name, a number, an object. If it could open another video, throw it away.
@@ -67,22 +68,27 @@ unclear in one second, anything the story doesn't pay off, anything that sounds 
 {hooks}
 Return JSON only: {{"votes": [{{"i": 1, "stop": 5.5, "need": 6, "says": "the most honest reaction, max 10 words"}}]}}"""
 
-HUMAN = """Read this Hindi voice-over ALOUD, as a 21-year-old telling a friend about it on a bike ride. Fix every line that
-no person would say. The story, the order, the names and all numbers stay exactly the same.
+HUMAN = """Read this Hindi voice-over ALOUD, as a 21-year-old telling a friend about it on a bike ride. Rewrite every line that
+no person would say. The story, its order, the names and its point stay the same; the wording may change completely.
 
 {lines}
 
 FACTS (nothing else may be claimed): {facts}
 
-What gives a machine away - remove it:
-- every line equally long; neat lists of three; "na sirf... balki"; "aur yahi wajah hai"; "ek naya mod"; "itihaas rach diya"
-- announcing ("ab suno", "asli baat ye hai") more than once in the whole video
-- describing the screen; textbook Hindi (atirikt, prapt, dwara); English marketing words (epic, insane, game-changer)
-- a moral at the end
-What a person does: one very short line ("Bas.", "Aur wahi hua."), one half-finished thought, one small honest reaction,
-words like "yaar", "matlab", "dekho" at most ONCE each, a pause before the number that matters.
-Line 1 is the chosen hook: keep it word for word. The last line stays one question. Total length: the same or shorter.
-Only return lines you changed.
+1. NUMBERS are the first thing that gives a machine away. A friend uses at most 3 in the whole story, one per sentence:
+   - Indian counting, rounded, written in digits: 10.1 million -> 1 crore, 2.78 million -> 28 lakh, 457 million -> 45 crore,
+     949 thousand -> 9 lakh se zyada. Never decimals of a million, never "thousand", never the exact figure.
+   - The rest becomes a feeling or a comparison: "uske aadhe bhi nahi", "teen guna", "itne mein toh...". Or it goes.
+   Machine: "Dynamo ke 453 BGMI videos aur streams, total 132 million views. Aur Jonathan? Sirf 199 videos, 457 million views."
+   Friend:  "Dynamo ne BGMI pe jaan laga di, saadhe chaar sau videos. Jonathan ne aadhe bhi nahi daale... aur views teen guna."
+2. RHYTHM: lines of different length. One very short line ("Bas.", "Aur wahi hua."), one half-finished thought, a pause before the
+   surprise. No neat lists of three.
+3. WORDS: the ones people say. Out: "na sirf... balki", "aur yahi wajah hai", "ek naya mod", "itihaas rach diya", "sach bolun?",
+   "asli khel", "dekho" at every start, textbook Hindi (atirikt, prapt, dwara), English marketing words (epic, insane).
+   "yaar", "matlab", "bhai": at most ONCE each in the whole Short.
+4. One small honest reaction of the teller. No moral, no describing the screen, no announcing ("ab suno").
+Line 1 is the chosen hook: keep it word for word. The last line stays one short question a fan wants to answer.
+Total length: the same or shorter. Only return lines you changed.
 Return JSON only: {{"lines": [{{"i": 2, "text": "..."}}]}}"""
 
 
@@ -157,7 +163,46 @@ def lab(t: dict, cfg: dict) -> dict:
     return t
 
 
-def humanize(script: dict, facts: dict, cfg: dict) -> int:
+def _values(text: str) -> list[float]:
+    """Every number in a text as a value: "28 lakh" and "2.78 million" are the same thing."""
+    from .ytfacts import _UNIT
+    return [float(g[1].replace(",", "").rstrip(".")) * _UNIT.get((g[2] or "").lower(), 1.0) for g in re.finditer(
+        r"(\d[\d,]*(?:\.\d+)?)(?:\s*(k|thousand|hazaa?r|lakhs?|mn|m|millions?|crores?|cr|b|billion)\b)?", text, re.I)]
+
+
+def indian(text: str) -> str:
+    """"10.1 million" / "2.78M" / "949 thousand" -> "1 crore" / "28 lakh" / "9.5 lakh": how numbers are said in Hindi.
+    Rounded, never up by more than 2 % (the numbers are checked against YouTube)."""
+    from .ytfacts import _UNIT
+
+    def conv(g):
+        v = float(g[1].replace(",", "")) * _UNIT[g[2].lower()]
+        for size, word in ((1e7, "crore"), (1e5, "lakh"), (1e3, "hazaar")):
+            if v >= size:
+                x = v / size
+                step = 1.0 if x >= 10 else 0.1
+                r = round(x / step) * step
+                if r > x * 1.02:
+                    r = int(x / step + 1e-9) * step
+                return f"{r:.1f}".rstrip("0").rstrip(".") + " " + word
+        return g[0]
+    return re.sub(r"(\d[\d,]*(?:\.\d+)?)\s*(thousand|k|millions?|mn|m|billion|b)\b", conv, text, flags=re.I)
+
+
+def _stiff(i: int, text: str) -> str:
+    """What still sounds like a table read aloud, or ''."""
+    if re.search(r"\d+\.\d+\s*(million|m|billion|k)\b|\bthousand\b", text, re.I):
+        return "a decimal of a million / 'thousand'"
+    return "two or more numbers in one line" if i and len(re.findall(r"\d[\d.,]*", text)) > 1 else ""
+
+
+def _numbers_ok(new: str, known: str) -> bool:
+    """A line may lose numbers or round them the Indian way, but not bring a new one."""
+    have = _values(known)
+    return all(any(abs(v - h) <= 0.08 * max(h, 1e-9) for h in have) for v in _values(new))
+
+
+def humanize(script: dict, facts: dict, cfg: dict, again: str = "") -> int:
     """Rewrite the lines no person would say. Numbers must survive. Returns how many lines changed."""
     from .. import llm
     from .storyboard import _body
@@ -165,7 +210,7 @@ def humanize(script: dict, facts: dict, cfg: dict) -> int:
     beats = script["beats"]
     try:
         r, _ = llm.ask_json(cfg, HUMAN.format(lines="\n".join(f"{i}. {_body(b)}" for i, b in enumerate(beats, 1)),
-                                              facts="; ".join(str(x) for x in (facts.get("confirmed") or [])[:14])[:3000]),
+                                              facts="; ".join(str(x) for x in (facts.get("confirmed") or [])[:14])[:3000]) + again,
                             task="script", key="lines", max_tokens=2500, step="humanizer")
     except llm.CreditsExhausted:
         raise
@@ -173,6 +218,7 @@ def humanize(script: dict, facts: dict, cfg: dict) -> int:
         warn(f"   humanizer skipped ({str(e)[:80]})")
         return 0
     n = 0
+    known = " ".join(str(x) for x in facts.get("confirmed") or []) + " " + " ".join(_body(b) for b in beats)
     for x in r.get("lines") or []:
         try:
             i = int(x["i"]) - 1
@@ -182,13 +228,23 @@ def humanize(script: dict, facts: dict, cfg: dict) -> int:
         old = _body(b)
         if i < 1 or len(new) < 4 or new == old or len(new.split()) > len(old.split()) * 1.25 + 2:
             continue
-        if sorted(re.findall(r"\d+", old)) != sorted(re.findall(r"\d+", new)):
-            continue                                       # a number got lost or invented
+        if not _numbers_ok(new, known + " " + old):
+            log(f"      humanizer: line {i + 1} kept (a number in the new wording is not in the facts)")
+            continue
         b["narration"], b["speak"] = new, ""
         b.pop("cta_tail", None)
         b["emph"] = [w for w in b.get("emph") or [] if str(w).lower() in new.lower()]
         n += 1
-    if n:
+    left = [(i, w) for i, b in enumerate(beats) for w in [_stiff(i, _body(b))] if w]
+    if left and not again:
+        return n + humanize(script, facts, cfg, "\nYOUR LAST VERSION STILL HAS: " + "; ".join(f"line {i + 1}: {w}" for i, w in left)
+                            + ". Fix exactly these lines (say it without the figure, or as a comparison).\n")
+    for b in beats:                                        # whatever is left is at least said the Indian way
+        if not b.get("raw") and indian(_body(b)) != _body(b):
+            b["narration"], b["speak"] = indian(_body(b)), ""
+            b.pop("cta_tail", None)
+            n += 1
+    if n or again:
         _sign_off(beats, (cfg.get("news", {}).get("cta") or {}))
         finish_script(script, facts, cfg)
     log(f"   humanizer: {n} line(s) now sound like a person")
