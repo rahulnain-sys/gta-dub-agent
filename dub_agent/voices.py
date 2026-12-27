@@ -11,7 +11,7 @@ import numpy as np
 import requests
 
 from .utils import (SAMPLE_RATE, ensure_dir, env, load_audio, log, save_pcm16_as_wav, save_wav,
-                    text_hash, trim_silence, warn)
+                    text_hash, timed, trim_silence, warn)
 
 
 class QuotaError(RuntimeError):
@@ -158,6 +158,11 @@ class GeminiEngine(BaseEngine):
         self.client = genai.Client(api_key=key, http_options=_t.HttpOptions(api_version="v1beta", timeout=180_000))
         from . import models as M
         self.models = M.candidates(self.client, "tts", list(self.vcfg["gemini"].get("models") or ["auto"]))
+        self.pin = Path(cfg.get("work_dir", "work")) / "memory" / "voice_model.txt"
+        if self.vcfg.get("only"):              # the same voice sounds a little different on another model: stay on one
+            old = self.pin.read_text(encoding="utf-8").strip() if self.pin.exists() else ""
+            if old in self.models:
+                self.models = [old] + [m for m in self.models if m != old]
 
     def _direction(self, text: str, style: str, persona: str, plain: bool) -> str:
         """Prompt for the TTS model. Directions sit in clearly marked notes that are NOT part of the transcript -
@@ -179,7 +184,7 @@ class GeminiEngine(BaseEngine):
 
         last = None
         for model in list(self.models):
-            for attempt in range(3):
+            for attempt in range(5 if self.vcfg.get("only") else 3):
                 direction = self._direction(text, style, persona, plain=attempt >= 1 and isinstance(last, BadTake))
                 try:
                     resp = self.client.models.generate_content(
@@ -211,6 +216,9 @@ class GeminiEngine(BaseEngine):
                         # far too long = it also spoke the notes/added its own words; far too short = cut off
                         raise BadTake(f"voice take is {got:.0f}s but the text needs ~{exp:.0f}s")
                     save_pcm16_as_wav(out, data, sr=rate)
+                    if self.vcfg.get("only"):
+                        ensure_dir(self.pin.parent)
+                        self.pin.write_text(model, encoding="utf-8")
                     if model != self.models[0]:
                         self.models.remove(model)
                         self.models.insert(0, model)  # stick with the model that works
@@ -229,6 +237,8 @@ class GeminiEngine(BaseEngine):
                     if "429" in msg or "RESOURCE_EXHAUSTED" in msg:
                         if "per day" in msg.lower() or "PerDay" in msg:
                             raise QuotaError(f"Gemini TTS daily quota used up: {msg[:160]}")
+                        if "limit: 0" in msg:
+                            break                        # this model is not part of the key's plan at all
                         wait = 20 * (attempt + 1)
                         warn(f"Gemini TTS rate-limited, waiting {wait}s...")
                         time.sleep(wait)
@@ -237,6 +247,8 @@ class GeminiEngine(BaseEngine):
                         time.sleep(5 * (attempt + 1))
                         continue
                     break
+            if self.vcfg.get("only") and last and re.search(r"429|RESOURCE_EXHAUSTED", str(last)) and "limit: 0" not in str(last):
+                raise QuotaError(str(last)[:200])        # wait for this voice instead of changing the model
         if last and ("429" in str(last) or "RESOURCE_EXHAUSTED" in str(last)):
             raise QuotaError(str(last)[:200])
         raise RuntimeError(f"Gemini TTS failed: {last}")
@@ -372,6 +384,16 @@ class EdgeEngine(BaseEngine):
         raise RuntimeError(f"Edge TTS failed: {last}")
 
 
+class DraftEngine(BaseEngine):
+    """Silent stand-in with the length the real voice will have: for the picture drafts, so that no voice quota is used."""
+    name = "draft"
+
+    def synth(self, text, voice, style, persona, out):
+        n = int((0.3 + len(text.split()) / 3.0) * SAMPLE_RATE)
+        t = np.arange(n) / SAMPLE_RATE
+        save_wav(out, (0.05 * np.sin(2 * np.pi * 200 * t)).astype(np.float32))
+
+
 class DummyEngine(BaseEngine):
     """Offline test engine: beeps with a length matching the text (no API needed)."""
     name = "dummy"
@@ -387,7 +409,7 @@ class DummyEngine(BaseEngine):
 
 
 ENGINES = {"gemini": GeminiEngine, "sarvam": SarvamEngine, "elevenlabs": ElevenLabsEngine, "edge": EdgeEngine,
-           "dummy": DummyEngine}
+           "dummy": DummyEngine, "draft": DraftEngine}
 
 ENGINE_KEYS = {"gemini": ("GEMINI_API_KEY", "GOOGLE_API_KEY"), "sarvam": ("SARVAM_API_KEY",),
                "elevenlabs": ("ELEVENLABS_API_KEY",)}
@@ -406,10 +428,22 @@ def make_engine(name: str, cfg: dict) -> BaseEngine:
 
 # --------------------------------------------------------------------- synth all lines
 
+@timed("voice")
 def synth_lines(script: dict, engine_name: str, cfg: dict, cache_dir: Path, casting: dict | None = None) -> dict:
     """Generate audio for every line. Cached by (engine, voice, text, style) so edits only redo changed lines.
     Adds `audio` (wav path) and `audio_dur` to each line, and returns the casting used."""
     v = cfg["voice"]
+    if v.get("only") or engine_name == "draft":           # the channel has ONE voice: wait for it, never replace it
+        if not engine_ready(engine_name):
+            raise RuntimeError(f"The voice '{engine_name}' has no key in .env. (Another voice is not used for Shorts; to allow "
+                               "it: config.yaml -> news: same_voice: false)")
+        try:
+            return _synth_all(script, engine_name, cfg, cache_dir, casting)
+        except QuotaError as e:
+            from .llm import VoiceLimit
+            raise VoiceLimit(f"today's limit of the {engine_name} voice is used up ({str(e)[:90]}). The Short is ready except for "
+                             "its voice, and it keeps the channel voice: run the same command again later (a free Gemini key "
+                             "resets around 1:30 pm India time), or turn on billing for the key in Google AI Studio") from e
     chain = [engine_name] + list(v.get("fallback_engines") or [])
     if v.get("fallback_engine") and v["fallback_engine"] not in chain:
         chain.insert(1, v["fallback_engine"])

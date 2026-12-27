@@ -363,7 +363,7 @@ def final_review(script: dict, topic: dict, facts: dict, cfg: dict, footage: lis
     """Last read before voicing: duplicates, contradictions, flow. Fixes in place; returns {"issues", "changed"}."""
     from .. import llm
     n = cfg.get("news", {})
-    signoff = str((n.get("cta") or {}).get("roman") or "").strip()
+    signoff = next((b["cta_tail"][0] for b in reversed(script.get("beats") or []) if b.get("cta_tail")), "")
     res = {"issues": [], "changed": []}
     if not n.get("final_review", True) or not script.get("beats"):
         return res

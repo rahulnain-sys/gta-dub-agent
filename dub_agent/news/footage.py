@@ -11,7 +11,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from ..utils import ydl_download
+from ..utils import timed, ydl_download
 from ..utils import ensure_dir, log, media_duration, read_json, run, warn, write_json
 
 GAMING_WORDS = ("gta", "game", "gaming", "gameplay", "stream", "bgmi", "pubg", "valorant", "minecraft", "fortnite",
@@ -354,6 +354,7 @@ def ensure_hd(item: dict, ranges: list[tuple[float, float]], cfg: dict, work: Pa
     return _fetch(item, ranges, cfg, work, want)
 
 
+@timed("video downloads + cutting")
 def _fetch(item: dict, ranges: list[tuple[float, float]], cfg: dict, work: Path, h: int) -> bool:
     """Short videos: the whole file once (item["hd"]). Longer ones: only the ranges, as section files
     (item["sections"], each {start, end, file}); a later call adds the ranges that are still missing."""

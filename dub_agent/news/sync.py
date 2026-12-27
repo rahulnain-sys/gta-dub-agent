@@ -13,7 +13,7 @@ import difflib
 import re
 from pathlib import Path
 
-from ..utils import log, read_json, warn, write_json
+from ..utils import timed, log, read_json, warn, write_json
 
 _MODEL = {"m": None, "name": None, "failed": False}
 _STRIP = re.compile(r"[़ा-ॏऀ-ः॑-ॗ‌‍]")   # matras, nukta, bindus, joiners
@@ -39,6 +39,7 @@ def available(cfg: dict) -> bool:
         return False
 
 
+@timed("listening to audio")
 def heard_words(wav, cfg: dict) -> list[tuple[str, float, float]] | None:
     """[(word, start, end)] spoken in the wav, or None when listening is not possible. Cached next to the wav."""
     wav = Path(wav)
@@ -205,6 +206,7 @@ def _pcm16k(path):
     return np.frombuffer(raw, np.int16).astype(np.float32) / 32768.0
 
 
+@timed("listening to audio")
 def transcribe(path, cfg: dict, start: float = 0.0, length: float | None = None, offset: float = 0.0,
                max_chars: int = 1500) -> str:
     """What is SAID in a source clip (creator's own words), as '[mm:ss] text' lines with times in the ORIGINAL video

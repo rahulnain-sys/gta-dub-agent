@@ -1,6 +1,7 @@
 """Shared helpers: logging, ffmpeg/ffprobe wrappers, time parsing, audio I/O."""
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import os
@@ -8,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import wave
 from pathlib import Path
@@ -111,6 +113,42 @@ def run_watched(cmd: list[str], cwd: str | Path | None = None, stall: float = 12
         if rc != 0:
             fe.seek(0)
             raise RuntimeError(f"Command failed ({rc}): ffmpeg render\n" + fe.read().decode("utf-8", "replace")[-1500:])
+
+
+# ------------------------------------------------------------------------- where does the time go?
+_CLOCK: dict = {}
+_CLOCK_LOCK = threading.Lock()
+_CLOCK_TL = threading.local()
+
+
+def timed(name: str):
+    """Decorator: adds up the time spent in this kind of work, without what other timed work inside it takes."""
+    def deco(fn):
+        @functools.wraps(fn)
+        def inner(*a, **k):
+            stack = getattr(_CLOCK_TL, "s", None)
+            if stack is None:
+                stack = _CLOCK_TL.s = []
+            stack.append(0.0)
+            t0 = time.monotonic()
+            try:
+                return fn(*a, **k)
+            finally:
+                full = time.monotonic() - t0
+                own = full - stack.pop()
+                if stack:
+                    stack[-1] += full
+                with _CLOCK_LOCK:
+                    c = _CLOCK.setdefault(name, [0.0, 0])
+                    c[0] += own
+                    c[1] += 1
+        return inner
+    return deco
+
+
+def time_report() -> str:
+    rows = sorted(_CLOCK.items(), key=lambda kv: -kv[1][0])
+    return "Where the time went: " + ", ".join(f"{n} {s / 60:.0f} min ({c}x)" for n, (s, c) in rows if s >= 20) if rows else ""
 
 
 def keep_awake(on: bool = True) -> None:

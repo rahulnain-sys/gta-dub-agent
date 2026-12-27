@@ -207,7 +207,8 @@ def _apply(script: dict, items: list[dict], r: dict, cfg: dict, facts: dict | No
             cuts.append(b)
         new = " ".join(str(f.get("narration") or "").split())
         if len(new) > 8 and new != _body(b):
-            b["narration"], b["speak"] = new, ""          # the finishing step writes the Hindi voice text again
+            from .hooklab import indian
+            b["narration"], b["speak"] = indian(new), ""          # the finishing step writes the Hindi voice text again
             b.pop("cta_tail", None)
             b["emph"] = [w for w in b.get("emph") or [] if str(w).lower() in new.lower()]
             changed += 1
@@ -280,11 +281,21 @@ def _fetch_missing(missing: list, items: list[dict], cfg: dict, work: Path) -> i
     return got
 
 
-def build(script: dict, items: list[dict], facts: dict, cfg: dict, problems: str = "", fetch: bool = True) -> bool:
+def _locked(r: dict, on: bool) -> dict:
+    for f in (r.get("beats") or []) if on else []:
+        if isinstance(f, dict):
+            f["narration"], f["cut"] = "", False
+    return r
+
+
+def build(script: dict, items: list[dict], facts: dict, cfg: dict, problems: str = "", fetch: bool = True,
+          lock_words: bool = False) -> bool:
     """Choose every shot by looking at the frames (problems = what a review found). Changes script + items in place."""
     from .. import llm
     from .writer import finish_script, stable_refs
     try:
+        if lock_words:                             # the voice is recorded: only pictures, cards and positions may change
+            problems += "\nTHE VOICE IS FINAL: narration must stay \"\" and cut false in every line.\n"
         r = _ask(script, items, facts, cfg, problems, fetch)
         if not r or not r.get("beats"):
             return False
@@ -301,7 +312,7 @@ def build(script: dict, items: list[dict], facts: dict, cfg: dict, problems: str
                 script["cover_scene"] = new.get(str(script.get("cover_scene")), script.get("cover_scene"))
                 facts.get("footage_check", {}).pop("key_refs", None)
             r = _ask(script, items, facts, cfg, problems, False) or r
-        n = _apply(script, items, r, cfg, facts)
+        n = _apply(script, items, _locked(r, lock_words), cfg, facts)
         from .casting import drop_repeats, repeats
         rep = repeats(script, items)
         if rep:                                    # checked by code, not by opinion: pictures come back
@@ -312,10 +323,10 @@ def build(script: dict, items: list[dict], facts: dict, cfg: dict, problems: str
                 for f in r2["beats"]:                  # one line cut per round at most (the numbers have shifted)
                     if isinstance(f, dict):
                         f["cut"] = False
-                n += _apply(script, items, r2, cfg, facts)
+                n += _apply(script, items, _locked(r2, lock_words), cfg, facts)
             drop_repeats(script, items)
         from .ytfacts import guard
-        n += guard(script, facts, cfg)             # a rewritten line may not bring a wrong number back
+        n += 0 if lock_words else guard(script, facts, cfg)             # a rewritten line may not bring a wrong number back
     except llm.CreditsExhausted:
         raise
     except Exception as e:  # noqa: BLE001
@@ -350,35 +361,49 @@ def _value(rv: dict | None) -> tuple:
     return (1 if rv.get("verdict") == "UPLOAD" else 0, float(rv.get("average") or (sum(s) / len(s) if s else 0)))
 
 
-def produce_checked(tdir: Path, cfg: dict, engine: str | None, facts: dict) -> Path:
-    """Render -> review -> repair -> render again until only 1-2 minor points are left. Every round starts from the BEST
-    version so far; a round that made it worse is thrown away and the next one is told what did not work. Stops at
-    news: review_fix_rounds, or when 2 rounds in a row bring nothing (more would only use up the plan)."""
+def _review(tdir: Path, out: Path, cfg: dict) -> dict | None:
     from .. import llm
     from . import video_review as VR
+    try:
+        return VR.review(tdir, out, cfg)
+    except llm.CreditsExhausted:
+        raise
+    except Exception as e:  # noqa: BLE001
+        warn(f"   video review skipped ({str(e)[:100]})")
+        return None
+
+
+def _keep(tdir: Path, out: Path, name: str) -> Path:
+    d = ensure_dir(tdir / "_versions" / name)
+    for f in [out] + [tdir / x for x in KEEP]:
+        if f.exists():
+            shutil.copy2(f, d / f.name)
+    return d
+
+
+def draft_rounds(tdir: Path, cfg: dict, facts: dict) -> str:
+    """Draft -> review -> repair -> draft again until only 1-2 minor points are left. Drafts are made from the small preview
+    clips without a voice, so a round costs a minute or two - not a 4K download, a 4K render and a voice recording.
+    Every round starts from the BEST version so far; a round that made it worse is thrown away and the next one is told
+    what did not work. Stops at news: review_fix_rounds, or when 2 rounds in a row bring nothing. Returns "5.4 -> 7.9"."""
+    from .. import llm
     from .editor import produce_news
     rounds = int(cfg.get("news", {}).get("review_fix_rounds", 5))
+    cfg = {**cfg, "_draft": True}
     versions, k, stall, failed = [], 0, 0, ""
     (tdir / "review.json").unlink(missing_ok=True)          # an older review is not "the last round"
     while True:
         try:
-            out = produce_news(tdir, cfg, engine)
+            out = produce_news(tdir, cfg, None)
+        except llm.CreditsExhausted:
+            raise
         except Exception as e:  # noqa: BLE001
-            if not versions:
-                raise
-            warn(f"   the repaired version could not be made ({str(e)[:100]}) - keeping the last good one")
+            warn(f"   draft {k + 1} could not be made ({str(e)[:100]})")
             break
-        try:
-            rv = VR.review(tdir, out, cfg)
-        except Exception as e:  # noqa: BLE001
-            warn(f"   video review skipped ({str(e)[:100]})")
-            rv = None
-        d = ensure_dir(tdir / "_versions" / f"v{k + 1}")
-        for f in [out] + [tdir / x for x in KEEP]:
-            if f.exists():
-                shutil.copy2(f, d / f.name)
+        rv = _review(tdir, out, cfg)
+        d = _keep(tdir, out, f"v{k + 1}")
         before = max((v[0] for v in versions), default=None)
-        versions.append((_value(rv), d, out.name, rv))
+        versions.append((_value(rv), d, rv))
         if not rv or rv.get("verdict") == "UPLOAD" or k >= rounds or not read_json(tdir / "script.json").get("storyboard"):
             break
         if before is not None:
@@ -391,34 +416,70 @@ def produce_checked(tdir: Path, cfg: dict, engine: str | None, facts: dict) -> P
                 log("   two repairs in a row brought nothing - stopping here")
                 break
         best = max(range(len(versions)), key=lambda i: (versions[i][0], i))
-        for x in ("script.json", "footage.json", "review.json", "facts.json"):       # go on from the best one
-            if (versions[best][1] / x).exists():
-                shutil.copy2(versions[best][1] / x, tdir / x)
-        rb = versions[best][3]
+        _restore(tdir, versions[best][1])
+        rb = versions[best][2]
         k += 1
         log(f"   best so far {versions[best][0][1]:.1f}/10, {rb.get('major', '?')} major + {rb.get('minor', '?')} minor point(s) left - "
             f"repairing (round {k} of at most {rounds})...")
         script, items = read_json(tdir / "script.json"), read_json(tdir / "footage.json")
-        try:
-            ok = build(script, items, facts, cfg, as_problems(rb) + failed, fetch=True)
-        except llm.CreditsExhausted as e:
-            warn(f"   repair stopped: {e}")
-            break
-        if not ok:
+        if not build(script, items, facts, cfg, as_problems(rb) + failed, fetch=True):
             break
         write_json(tdir / "script.json", script)
         write_json(tdir / "footage.json", items)
         write_json(tdir / "facts.json", facts)
-    best = max(range(len(versions)), key=lambda i: (versions[i][0], i))
-    d, name = versions[best][1], versions[best][2]
+    if versions:
+        _restore(tdir, versions[max(range(len(versions)), key=lambda i: (versions[i][0], i))][1])
+    for old in tdir.glob("*.mp4"):
+        old.unlink(missing_ok=True)
+    return " -> ".join(f"{v[0][1]:.1f}" for v in versions if v[2])
+
+
+def _restore(tdir: Path, d: Path) -> None:
+    for x in ("script.json", "footage.json", "review.json", "facts.json"):
+        if (d / x).exists():
+            shutil.copy2(d / x, tdir / x)
+
+
+def produce_checked(tdir: Path, cfg: dict, engine: str | None, facts: dict) -> Path:
+    """Repair on drafts, then ONE real video: 4K sources and the channel voice, each fetched / recorded once. If the final
+    review still finds something a viewer would notice, the pictures (never the words) are repaired once more.
+    When the voice is at its daily limit VoiceLimit goes up: the drafts are done, the next run only makes the final."""
+    from .editor import produce_news
+    script = read_json(tdir / "script.json")
+    if not script.get("draft_ok"):
+        hist = draft_rounds(tdir, cfg, facts)
+        script = read_json(tdir / "script.json")
+        script["draft_ok"], script["draft_history"] = True, hist
+        write_json(tdir / "script.json", script)
+        log(f"   drafts: {hist or 'none'} - now the real video: 4K pictures and the channel voice, once")
+    finals: list = []
+    for k in range(2):
+        try:
+            out = produce_news(tdir, cfg, engine)
+        except Exception as e:  # noqa: BLE001
+            if not finals:
+                raise
+            warn(f"   the repaired version could not be made ({str(e)[:100]}) - keeping the first one")
+            break
+        rv = _review(tdir, out, cfg)
+        finals.append((_value(rv), _keep(tdir, out, f"final{k + 1}"), out.name, rv))
+        if k or not rv or rv.get("verdict") == "UPLOAD" or not rv.get("major") or not script.get("storyboard"):
+            break
+        log(f"   {rv['major']} major point(s) left in the final - repairing its pictures once (same voice)...")
+        script, items = read_json(tdir / "script.json"), read_json(tdir / "footage.json")
+        if not build(script, items, facts, cfg, as_problems(rv), fetch=True, lock_words=True):
+            break
+        write_json(tdir / "script.json", script)
+        write_json(tdir / "footage.json", items)
+    best = max(range(len(finals)), key=lambda i: (finals[i][0], i))
+    d, name = finals[best][1], finals[best][2]
     for old in tdir.glob("*.mp4"):
         old.unlink(missing_ok=True)
     for f in d.iterdir():
         shutil.copy2(f, tdir / f.name)
-    if len(versions) > 1:
-        hist = " -> ".join(f"{v[0][1]:.1f}" for v in versions)
-        note = f"AUTO-REPAIR: {hist} /10, version {best + 1} kept" + ("" if versions[best][0][0] else
-                                                                       "  (still not a pass - read the fixes below)")
+    hist = " | final ".join(x for x in (script.get("draft_history") or "", " -> ".join(f"{v[0][1]:.1f}" for v in finals if v[3])) if x)
+    if hist:
+        note = f"AUTO-REPAIR: {hist} /10" + ("" if finals[best][0][0] else "  (still not a pass - read the fixes below)")
         log("   " + note)
         for x in ("REVIEW.txt", "upload.txt"):
             p = tdir / x

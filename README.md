@@ -401,6 +401,23 @@ Bigg Boss 1-2.7K, movies/OTT under 1.3K.
   the background is the frame that SHOWS the story (from the footage check), and the creator's face is the
   sharpest HD facecam frame, much bigger. Install rembg for a clean cut-out:  python -m pip install rembg onnxruntime
 
+### v28 - one channel voice, a person's words, and hours less waiting (27 Dec 2026)
+**Voice.** The Shorts of 26 Dec had another voice: a speaker check gives 0.93-0.96 between our earlier Shorts, 0.99 between the
+new ones, 0.76-0.83 across. When the Gemini voice fails or reaches its daily limit, the old code continued with a free robot voice
+- and every repair round recorded a new take. Now Shorts use only the channel voice (Sadachbia) on one Gemini model, recorded ONCE
+per Short after all repairs. At the limit the Short waits (`STOPPED: today's limit of the gemini voice ...`) and the same command
+finishes it later (within 36 h). `news: same_voice: false` brings the old fallback back.
+**Time.** The daily run took ~5 h because every repair round downloaded, cut and rendered in 4K. Repairs now run on drafts from the
+small preview clips (measured: 8 s instead of 95 s for a 16 s Short); the 4K download, render and voice happen once, plus at most
+one picture repair. Videos download side by side; ideas without an answer are dropped before their clips are downloaded. The log
+ends with "Where the time went".
+**Words.** The humanizer rewrites tables into talk: at most ~3 numbers per Short, one per line, Indian counting (10.1 million ->
+1 crore, 2.78 million -> 28 lakh, also done by code), the rest as comparisons.
+**Ending.** The 7-second advert after the question is gone: a short pause, then one of three short lines (`news: cta: lines`), one
+clean panel with the question and the button, no captions on top of it.
+Also: no second Short about the same person on a day while there are others. `--plan fix <folder>` gives an older Short all of this:
+the channel voice, the new words and the new ending.
+
 ### v27 - what the first real daily run taught us (26 Dec 2026)
 That run ended with 0 ready Shorts: one HOLD (6.5), one failed render, and no backups.
 - **Only original channels.** "END OF AN ERA" was an edit by the fan page "Techno Gamerz Exclusive" and was told as his words. An

@@ -330,6 +330,7 @@ def make_one(topic: dict, fmt: str, tdir: Path, cfg: dict, headlines: list[dict]
         if fmt == "short" and _plan_mode(cfg) and cfg.get("news", {}).get("humanizer", True):
             from .hooklab import humanize
             humanize(script, facts, cfg)
+            script["humanized"] = True
             from .ytfacts import guard
             if guard(script, facts, cfg):
                 from .writer import finish_script
@@ -343,6 +344,11 @@ def make_one(topic: dict, fmt: str, tdir: Path, cfg: dict, headlines: list[dict]
     from . import storyboard as SB
     board = fmt == "short" and SB.enabled(cfg)
     if board and (not script.get("storyboard") or cfg.get("_fix")):
+        script.pop("draft_ok", None)
+        if cfg.get("_fix") and not script.get("humanized") and cfg.get("news", {}).get("humanizer", True):
+            from .hooklab import humanize                    # Shorts made before v28 get person's words as well
+            humanize(script, facts, cfg)
+            script["humanized"] = True
         rv0 = read_json(tdir / "review.json") if cfg.get("_fix") and (tdir / "review.json").exists() else {}
         if not script.get("cast"):
             from .casting import cast

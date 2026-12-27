@@ -92,9 +92,14 @@ DEFAULTS: dict = {
         "shorts_per_run": 2,          # python -m dub_agent shorts (or: options -> pick)
         # spoken sign-off, used only when the script has none. Keep it SHORT: the last 3 seconds decide whether the
         # Short is watched to the end (the old 10-word line was dead air that viewers swiped away from)
-        "cta": {"roman": "Gaming aur entertainment ki har badi khabar ke liye, subscribe karo Khabar Yaha Waha Ki!",
-                "speak": "गेमिंग और एंटरटेनमेंट की हर बड़ी ख़बर के लिए, सब्सक्राइब करो ख़बर यहाँ वहाँ की!",
+        # the last words of every Short: one of these (the old one was a 7-second advert right after the question)
+        "cta": {"lines": [["Comment mein batao, aur subscribe kar lo.", "कमेंट में बताओ, और सब्सक्राइब कर लो।"],
+                          ["Aur haan, subscribe kar lena.", "और हाँ, सब्सक्राइब कर लेना।"],
+                          ["Subscribe kar lo, kal phir milte hain.", "सब्सक्राइब कर लो, कल फिर मिलते हैं।"]],
                 "question_roman": "Aapki kya raay hai?", "question_speak": "आपकी क्या राय है?"},
+        "same_voice": True,           # Shorts: only the channel voice (narrator_voices). At its daily limit the Short waits;
+                                      # it is never voiced by another engine. false = the old fallback chain
+        "cta_pause": 0.4,             # seconds of silence between the last question and the subscribe line
         "fixed_signoff": True,        # every video ends with the cta line above (the writer's own nudge is removed)
         "max_story_age_days": 7,
         "options_count": 10,          # python -m dub_agent options -> this many checked ideas
