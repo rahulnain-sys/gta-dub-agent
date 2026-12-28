@@ -401,6 +401,14 @@ Bigg Boss 1-2.7K, movies/OTT under 1.3K.
   the background is the frame that SHOWS the story (from the footage check), and the creator's face is the
   sharpest HD facecam frame, much bigger. Install rembg for a clean cut-out:  python -m pip install rembg onnxruntime
 
+### v30 - early or not at all (28 Dec 2026)
+The BGMI 4.7 Short came 40 days after the release; a Short about it had 1.3M views a month before. For news, esports and trends:
+- **Told already?** Two free searches per idea: 4+ Shorts with 10K+ views older than 3 days, or one with 300K+, = the idea is dropped
+  before the jury (`too late: ...` in the log).
+- **When did it happen?** The fact check returns the date of the event or release. Older than `daily: max_age_days` (3) = dropped.
+  Officially announced things that are still to come are welcome.
+Stories, comparisons and moments about creators have no such limit.
+
 ### v29 - what the run of 28 Dec showed (28 Dec 2026)
 Five Shorts were tried, one was finished (5.9). Why, and what changed:
 - **Internet.** The connection dropped at ~19:29; four Shorts "failed" within 15 minutes. Now every step waits for the internet (up

@@ -272,6 +272,7 @@ DEFAULTS: dict = {
         "min_rating": 7.0,            # an idea with this overall rating is made
         "filler_rating": 5.0,         # a thin day is filled up with the best ideas from this rating...
         "fill_to": 3,                 # ...until there are this many
+        "max_age_days": 3,            # news, esports and trends: nothing older (stories about people have no limit)
         "subjects": 18,               # ideas discussed in the meeting
         "build_max": 14,              # of those, at most this many get facts + clips - only as many as are needed
     },

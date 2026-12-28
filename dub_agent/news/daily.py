@@ -61,9 +61,9 @@ CHANNEL NUMBERS: {numbers}
 DONE ALREADY: {done}
 
 Same rules: true and provable (titles are claims, put what must be proven in "verify"), showable with gaming footage, real
-people treated fairly (no relationships, family, health, religion, crime, cheating accusations, leaks), a "moment" needs its
+people treated fairly, news / esports / trend only from the last 3 days or still to come (no relationships, family, health, religion, crime, cheating accusations, leaks), a "moment" needs its
 U / G / B video in "refs", at least 4 lanes of: {lanes}.
-Return JSON only, the same fields: {{"subjects": [{{"subject": "...", "lane": "...", "names": ["..."], "refs": ["..."], "verify":
+Return JSON only, the same fields: {{"subjects": [{{"subject": "...", "lane": "...", "topic": "...", "names": ["..."], "refs": ["..."], "verify":
 "...", "search": "...", "search2": "...", "keywords": ["..."], "why": "..."}}]}}"""
 
 # never made, whatever the jury says
@@ -104,8 +104,12 @@ Rules:
   itself is astonishing.
 - Real people: nothing about relationships, family, health, religion, looks, crime, cheating accusations, leaks or a
   person's death. Disputes only with what both sides said in public.
+- BE EARLY. news, esports and trend are about something from the last 3 days, or officially announced and coming in the next
+  days. An update, mode, event or collab that has been out longer is dead: everybody has made that Short already. (A story,
+  versus or moment about a person has no such limit.)
+- "topic": the 2-3 words every other channel would put in its title for this event ("BGMI 4.8", "Arctic Chronicles").
 - "moment": "refs" must contain the U, G or B video it is in. Nothing invented anywhere.
-Return JSON only: {{"subjects": [{{"subject": "the question or thing, max 16 words", "lane": "story", "names": ["main name
+Return JSON only: {{"subjects": [{{"subject": "the question or thing, max 16 words", "lane": "story", "topic": "...", "names": ["main name
 first"], "refs": ["U3", "S12"], "verify": "2-3 facts to check", "search": "YouTube search for the main footage (4-6 words)",
 "search2": "search for the other half of the story", "keywords": ["main name as written in titles", "1-3 more"],
 "why": "why the thumb stops, max 14 words"}}]}}"""
@@ -334,9 +338,38 @@ def _clean(r: dict, refs: dict, allr: dict) -> list[dict]:
     return subs
 
 
+TIMELY = ("news", "esports", "trend")
+
+
+def told_already(s: dict) -> str:
+    """'' or why we would be late: Shorts about this event that did well days ago. (BGMI 4.7 was made 40 days after the release,
+    with a 1.3M Short about it from a month before.) Free: two searches."""
+    from .ytpage import WEEK_SHORTS, search_shorts
+    topic = str(s.get("topic") or "").strip()
+    kw = re.findall(r"[\w.]+", topic.lower())
+    if s["lane"] not in TIMELY or not kw or len(" ".join(kw)) < 5:
+        return ""
+    seen = {}
+    for sp in (WEEK_SHORTS, "EgIQCQ%3D%3D"):                # this week + any time
+        for x in search_shorts(topic, sp):
+            if all(re.search(rf"(?<!\w){re.escape(w)}", x["title"].lower()) for w in kw):
+                seen[x["id"]] = x
+    old = [x for x in seen.values() if 72 <= (x["hours"] or 0) <= 90 * 24 and x["views"] >= 10000]
+    top = max(old, key=lambda x: x["views"], default=None)
+    if top and (len(old) >= 4 or top["views"] >= 300_000):
+        return f"told already: {len(old)} Shorts with 10K+ about \"{topic}\", one with {D.human(top['views'])} views {top['hours'] / 24:.0f} days ago"
+    return ""
+
+
 def _judge(cfg: dict, subs: list[dict], d: dict, allr: dict, ours: list[dict]) -> list[dict]:
     """The jury's scores + what we measured -> rating; best first."""
     from .. import llm
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        late = list(ex.map(told_already, subs))
+    for s, why in zip(subs, late):
+        if why:
+            log(f"   too late: {s['subject'][:60]} ({why})")
+    subs = [s for s, why in zip(subs, late) if not why]
     if not subs:
         return []
     j, _ = llm.ask_json(cfg, JURY.format(ideas="\n".join(
