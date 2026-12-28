@@ -181,6 +181,63 @@ def repeats(script: dict, items: list[dict], look: bool = True) -> list[str]:
     return out[:10]
 
 
+def blank_shots(script: dict, items: list[dict], drop: bool = False) -> list[str]:
+    """Pictures nobody wants to look at: almost black, almost white, one flat colour (also when only the game half is).
+    A shot that is good for at least 1.2 s is cut down to that part; the rest is reported (drop=True: removed when the
+    line has another picture)."""
+    import numpy as np
+
+    from .fx import _gray
+    from .storyboard import sections
+
+    def good(s, t):
+        it = items[s["v"] - 1]
+        for c in sections(it):
+            if c["start"] <= t <= c["end"]:
+                g = _gray(c["file"], max(0.0, t - c["offset"]))
+                if g is None:
+                    return True
+                host = next((x for x in it.get("scenes") or [] if float(x["start"]) <= t < float(x["end"])), {})
+                g = np.array(g)
+                cam = host.get("facecam")
+                if cam and float(cam[2]) * float(cam[3]) < 0.4:          # judge the game without the bright webcam
+                    x, y, w, h = (float(v) for v in cam)
+                    m = np.ones(g.shape, bool)
+                    m[int(y * 90):int((y + h) * 90) + 1, int(x * 160):int((x + w) * 160) + 1] = False
+                    g = g[m]
+                return 12 < float(g.mean()) < 232 and float(g.std()) > 7
+        return True
+    todo = [(i, s) for i, b in enumerate(script["beats"], 1) for s in b.get("shots") or []]
+
+    def check(x):
+        i, s = x
+        ts = list(np.arange(s["t"] + 0.1, s["to"], 0.5)) or [s["t"]]
+        ok = [good(s, t) for t in ts]
+        if all(ok):
+            return None
+        best, run = (0, 0), 0
+        for k, o in enumerate(ok + [False]):
+            if o:
+                run += 1
+            else:
+                best, run = max(best, (run, k - run)), 0
+        if not best[0]:
+            return i, s
+        a, b = ts[best[1]] - 0.1, ts[best[1]] - 0.1 + best[0] * 0.5
+        if min(b, s["to"]) - a >= 1.2:
+            s["t"], s["to"] = round(float(a), 2), round(float(min(b, s["to"])), 2)
+            return None
+        return i, s
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        bad = [x for x in ex.map(check, todo) if x]
+    if drop:
+        for i, s in bad:
+            sh = script["beats"][i - 1]["shots"]
+            if len(sh) > 1 and s in sh:
+                sh.remove(s)
+    return [f"line {i}: v{s['v']} at {s['t']:.0f}s is an almost empty picture (black, white or one colour)" for i, s in bad]
+
+
 def drop_repeats(script: dict, items: list[dict] | None = None) -> int:
     """Last resort after the re-ask: a line that has other shots loses the repeated moment."""
     seen, n = [], 0

@@ -401,6 +401,22 @@ Bigg Boss 1-2.7K, movies/OTT under 1.3K.
   the background is the frame that SHOWS the story (from the footage check), and the creator's face is the
   sharpest HD facecam frame, much bigger. Install rembg for a clean cut-out:  python -m pip install rembg onnxruntime
 
+### v29 - what the run of 28 Dec showed (28 Dec 2026)
+Five Shorts were tried, one was finished (5.9). Why, and what changed:
+- **Internet.** The connection dropped at ~19:29; four Shorts "failed" within 15 minutes. Now every step waits for the internet (up
+  to an hour) and goes on; an idea is never marked as failed for it. Runs of the last 48 h that lost Shorts this way are reopened:
+  `python -m dub_agent daily` makes them from the clips that are already there.
+- **Our own proof was deleted.** "3x the views" came from our channel measurement, but v26 dropped that line as "a website's number", so
+  the fact check rewrote title, hook and script. Measurements ("MEASURED ON YOUTUBE (latest uploads)") now stay, and comparisons that
+  follow from them count as proven.
+- **Repairs that could not work.** A card with "25.7 crore" was refused because the fact says 257M; clips found in a rejected round were
+  thrown away. Both fixed. Almost black / white / one-colour pictures are now found by code.
+- **Webcam.** Its position is read per shot from the real frame (98 % overlap in a test); one box per scene cut faces in half.
+- **Thin days.** 5-7 with correct facts = FILLER: may be posted when there is nothing better. Below 5 or wrong facts = HOLD. Two postable
+  Shorts and no 7+ idea left = the day is done.
+- **Time.** Ideas took 88 minutes for ten; now it starts making Shorts after a few good ones and builds more only when needed. One
+  numbers comparison ("versus") a day. The question on the end panel is never cut off.
+
 ### v28 - one channel voice, a person's words, and hours less waiting (27 Dec 2026)
 **Voice.** The Shorts of 26 Dec had another voice: a speaker check gives 0.93-0.96 between our earlier Shorts, 0.99 between the
 new ones, 0.76-0.83 across. When the Gemini voice fails or reaches its daily limit, the old code continued with a free robot voice

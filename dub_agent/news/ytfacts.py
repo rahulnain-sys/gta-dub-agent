@@ -109,6 +109,9 @@ def measure(cfg: dict, text: str) -> dict:
     return {"facts": facts, "numbers": nums, "sources": srcs, "words": sorted(words)}
 
 
+RECENT = "MEASURED ON YOUTUBE (latest uploads)"          # desk.py: subscribers + typical views, also our own reading
+
+
 def about_views(text: str) -> bool:
     return bool(_NUM.search(text) and _VIEW.search(text))
 
@@ -118,7 +121,9 @@ def merge(facts: dict, m: dict) -> int:
     if not m["facts"]:
         return 0
     old = list(facts.get("confirmed") or [])
-    keep = [x for x in old if not str(x).startswith("MEASURED ON YOUTUBE") and not about_views(str(x))]
+    keep = [x for x in old if str(x).startswith(RECENT)]        # 28 Dec: these were thrown out as "a website's numbers",
+    # so "3x the views" had no proof any more and title, hook and script were rewritten without it
+    keep += [x for x in old if not str(x).startswith("MEASURED ON YOUTUBE") and not about_views(str(x))]
     n = sum(1 for x in old if about_views(str(x)) and not str(x).startswith("MEASURED ON YOUTUBE"))
     facts["confirmed"] = m["facts"] + keep
     for k in ("claimed", "numbers", "background"):
@@ -185,6 +190,10 @@ def guard(script: dict, facts: dict, cfg: dict, note: bool = False) -> int:
         if not m["facts"]:
             return 0
         merge(facts, m)
+        for x in facts.get("confirmed") or []:
+            if str(x).startswith(RECENT):
+                m["numbers"] += [{"value": float(g[1].replace(",", "")) * _UNIT[g[2].lower()], "what": "latest uploads", "kind":
+                                  "subs" if _SUB.match(str(x)[g.end():].lstrip()) else "views"} for g in _NUM.finditer(str(x))]
         n, bad = correct(script, m, cfg)
     except llm.CreditsExhausted:
         raise
@@ -201,7 +210,7 @@ def guard(script: dict, facts: dict, cfg: dict, note: bool = False) -> int:
 
 FIX = """These lines of a Hindi gaming Short state views or subscribers that YouTube itself does not show. Correct them with the
 measured numbers; if the measured numbers don't fit the point of the line, say it without a number. Same length, natural
-spoken Hinglish, digits as in "65 million" or "6.5 crore", the story must still make sense. "Sabse bada" only for the real biggest one.
+spoken Hinglish, digits as in "65 million" or "6.5 crore", the story must still make sense. "Sabse bada" only for the real biggest one. Never more than one number in a line.
 
 MEASURED: {facts}
 

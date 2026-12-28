@@ -141,6 +141,8 @@ def check(script: dict, topic: dict, facts: dict, cfg: dict) -> dict:
                if off else "")
             + "".join(f"{x}  <- read from YouTube itself today: this beats every website for views and subscribers\n"
                       for x in facts.get("confirmed") or [] if str(x).startswith("MEASURED ON YOUTUBE"))
+            + ("A comparison that follows from these readings is ok as well (1.45M against 504K = \"about 3x\"; 257M = 25.7 crore).\n"
+               if any(str(x).startswith("MEASURED ON YOUTUBE") for x in facts.get("confirmed") or []) else "")
             + "CLAIMS TO CHECK:\n" + "\n".join(f"- {c}" for c in claims))
     log(f"   fact check: {len(claims)} claim(s) with numbers/ranks -> official sites first ({kind})")
     passes = [("official", official, False, ""), ("big outlets + the creator's own words", outlets, True,

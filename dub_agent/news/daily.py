@@ -361,6 +361,9 @@ def _judge(cfg: dict, subs: list[dict], d: dict, allr: dict, ours: list[dict]) -
 
 
 # ------------------------------------------------------------------------------------------------ building one idea
+from .ytfacts import RECENT  # noqa: E402
+
+
 def _own_numbers(s: dict, nums: dict) -> list[dict]:
     """Facts we measured ourselves today, for the names in this subject."""
     out, day = [], dt.date.today().strftime("%d %b %Y")
@@ -369,7 +372,7 @@ def _own_numbers(s: dict, nums: dict) -> list[dict]:
         if not r.get("subs") or not any(re.search(rx, x, re.I) or x.lower() == n.lower() for x in s["names"]):
             continue
         u = f"https://www.youtube.com/{r['handle']}"
-        t = f"{n}'s channel {r['handle']} has about {D.human(r['subs'])} subscribers ({day})"
+        t = f"{RECENT} {day} - {n}'s channel {r['handle']} has about {D.human(r['subs'])} subscribers ({day})"
         t += f"; the typical (median) view count of its last {r['n']} long uploads and streams is {D.human(r['normal'])}" if r.get("normal") else ""
         t += f"; it {r['milestone']}" if r.get("milestone") else ""
         t += f"; {'+' if r['gained'] > 0 else '-'}{D.human(abs(r['gained']))} subscribers in {r['days']} days" if r.get("gained") else ""
@@ -497,7 +500,14 @@ def _status(folder: Path) -> dict:
     rv = read_json(folder / "review.json") if (folder / "review.json").exists() else {}
     a = rv.get("average")
     return {"file": mp4.name, "average": a, "why": rv.get("why", ""), "fixes": rv.get("fixes") or [],
-            "verdict": "CHECK IT YOURSELF" if a is None else "UPLOAD" if rv.get("verdict") == "UPLOAD" else "GOOD" if a >= 7 else "HOLD"}
+            "verdict": "CHECK IT YOURSELF" if a is None else "UPLOAD" if rv.get("verdict") == "UPLOAD" else "GOOD" if a >= 7 else
+            "FILLER" if a >= 5 and float((rv.get("scores") or {}).get("accuracy") or 5) >= 5 else "HOLD"}
+
+
+def _net_failed(folder: Path) -> bool:
+    from ..utils import is_net_error
+    p = folder / "FAILED.txt"
+    return p.exists() and is_net_error(p.read_text(encoding="utf-8", errors="ignore"))
 
 
 def _state_path(cfg: dict) -> Path:
@@ -510,7 +520,12 @@ def _unfinished(cfg: dict) -> dict | None:
         s = read_json(p) if p.exists() else {}
     except Exception:  # noqa: BLE001
         return None
-    ok = s and not s.get("finished") and time.time() - s.get("at", 0) < (36 if s.get("voice_wait") else 14) * 3600 and (Path(s["dir"]) / "options.json").exists()
+    if s and s.get("finished") and time.time() - s.get("at", 0) < 48 * 3600:
+        lost = [i for i in s.get("tried") or [] if _net_failed(Path(s["dir"]) / f"short_{i + 1:02d}")]
+        if lost:                                            # they never had a chance: the internet was gone
+            log(f"   {len(lost)} Short(s) of the last run failed only because the internet was gone - making them now")
+            s.update({"tried": [i for i in s["tried"] if i not in lost], "finished": False, "voice_wait": True, "reopened": True})
+    ok = s and not s.get("finished") and time.time() - s.get("at", 0) < (48 if s.get("voice_wait") else 14) * 3600 and (Path(s["dir"]) / "options.json").exists()
     return s if ok else None
 
 
@@ -527,6 +542,15 @@ def _worth_retry(folder: Path) -> bool:
     p = folder / "FAILED.txt"
     return p.exists() and (folder / "script.json").exists() and bool(re.search(
         r"stuck|timed out|Command failed|WinError|download", p.read_text(encoding="utf-8", errors="ignore"), re.I))
+
+
+def _plenty(opts: list[dict], desk: dict, state: dict, conf: dict) -> bool:
+    """Enough ideas to start with? 28 Dec: 88 minutes went into ten ideas for two Shorts. A few good ones are enough - more are
+    built later only when a Short fails."""
+    if sum(t["rating"] >= conf["min_rating"] for t in opts) >= conf["make"]:
+        return True
+    nxt = desk["subjects"][state.get("built", 0):][:1]
+    return sum(t["rating"] >= 6 for t in opts) >= conf["make"] + 1 and (not nxt or nxt[0]["rating"] < conf["min_rating"])
 
 
 def _build_more(cfg: dict, desk: dict, opts: list[dict], state: dict, conf: dict, enough) -> Exception | None:
@@ -574,7 +598,7 @@ def run(cfg: dict, make: int | None = None, ideas_only: bool = False, fresh: boo
     from .. import llm
     from .gta import save_options
     from .make import OPTIONS_FILE, _attempt, prepare
-    from ..utils import keep_awake, time_report
+    from ..utils import keep_awake, time_report, wait_online
     conf = {"make": 4, "fill_to": 3, "min_rating": 7.0, "filler_rating": 5.0, "subjects": 18, "build_max": 14, **(cfg.get("daily") or {})}
     if make:
         conf["make"], conf["fill_to"] = make, min(make, conf["fill_to"])
@@ -606,7 +630,7 @@ def run(cfg: dict, make: int | None = None, ideas_only: bool = False, fresh: boo
     desk = read_json(batch / "desk.json") if (batch / "desk.json").exists() else {"numbers": {}, "refs": {}, "subjects": []}
     if not old:
         # enough real 7+ ideas: do not download more (keeps the plan's limit for making the videos)
-        stop = _build_more(cfg, desk, opts, state, conf, lambda: sum(t["rating"] >= conf["min_rating"] for t in opts) >= conf["make"])
+        stop = _build_more(cfg, desk, opts, state, conf, lambda: _plenty(opts, desk, state, conf))
         opts.sort(key=lambda t: -t["rating"])
         state["picks"] = _choose(opts, conf)
         if opts:
@@ -628,8 +652,12 @@ def run(cfg: dict, make: int | None = None, ideas_only: bool = False, fresh: boo
     def good_ones():
         return sum(1 for i in range(len(opts)) if _status(batch / f"short_{i + 1:02d}").get("verdict") in ("UPLOAD", "GOOD", "CHECK IT YOURSELF"))
 
+    def usable():                                           # 7+ and the 5-7 ones that keep the channel going on a thin day
+        return sum(1 for i in range(len(opts)) if _status(batch / f"short_{i + 1:02d}").get("verdict") in
+                   ("UPLOAD", "GOOD", "CHECK IT YOURSELF", "FILLER"))
+
     def stopped(e):
-        state["voice_wait"] = isinstance(e, llm.VoiceLimit)
+        state["voice_wait"] = isinstance(e, (llm.VoiceLimit, llm.Offline))
         write_json(_state_path(cfg), state)
         _report(cfg, batch, opts, state, desk)
         warn(f"STOPPED: {e}\n   Nothing is lost. Run the same command again when your limit is back - it continues here.")
@@ -640,13 +668,21 @@ def run(cfg: dict, make: int | None = None, ideas_only: bool = False, fresh: boo
         ok = [i for i in dict.fromkeys(state["picks"] + sorted(range(len(opts)), key=lambda i: -opts[i]["rating"]))
               if i not in state["tried"] and opts[i]["rating"] >= minimum]
         # two Shorts about the same person on one day (Dynamo twice, 26 Dec) look like spam: others first
-        return sorted(ok, key=lambda i: any(n.lower() in made for n in opts[i].get("names") or []))
+        lanes = [opts[i].get("lane") for i in state["tried"]]
+        return sorted(ok, key=lambda i: any(n.lower() in made for n in opts[i].get("names") or [])
+                      or (opts[i].get("lane") == "versus" and "versus" in lanes))     # one numbers comparison a day
     results: list = []
+    drops = 0
     while good_ones() < conf["make"] and len(state["tried"]) < 2 * conf["make"] + 1:
+        if usable() >= conf["make"] and not left(conf["min_rating"]):
+            log(f"   {usable()} Short(s) can be posted and no 7+ idea is left - done for today")
+            break
+        if not wait_online():
+            return stopped(llm.Offline("there was no internet connection for an hour"))
         def enough():                                       # a 7+ idea, or a filler while the next subjects are weak anyway
             nxt = desk["subjects"][state.get("built", 0):][:1]
             return bool(left(conf["min_rating"]) or (left(conf["filler_rating"]) and (
-                not nxt or nxt[0]["rating"] < conf["min_rating"] - 0.5) and good_ones() < conf["fill_to"]))
+                not nxt or nxt[0]["rating"] < conf["min_rating"]) and good_ones() < conf["fill_to"]))
         if not enough():
             n0 = len(opts)
             if state.get("built", 0) < min(len(desk["subjects"]), conf["build_max"]):
@@ -672,6 +708,9 @@ def run(cfg: dict, make: int | None = None, ideas_only: bool = False, fresh: boo
                 _attempt("short", t, folder, cfg, [], 10, engine, None, results)
         except llm.CreditsExhausted as e:
             return stopped(e)
+        if _net_failed(folder) and drops < 3:               # not the idea's fault: the same one again
+            drops += 1
+            continue
         state["tried"].append(i)
         write_json(_state_path(cfg), state)
         _report(cfg, batch, opts, state, desk)
