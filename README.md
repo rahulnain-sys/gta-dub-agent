@@ -401,6 +401,15 @@ Bigg Boss 1-2.7K, movies/OTT under 1.3K.
   the background is the frame that SHOWS the story (from the footage check), and the creator's face is the
   sharpest HD facecam frame, much bigger. Install rembg for a clean cut-out:  python -m pip install rembg onnxruntime
 
+### v31 - the Techno Gamerz slot (29 Dec 2026)
+Our own last 48 Shorts: Techno Gamerz 3,700 typical views (4 of our top 4), esports 1,200, other famous creators 1,100, GTA 6 with
+unknown players 406. So `daily` always looks for one story about him and makes it first:
+- reads both his channels (Techno Gamerz + Ujjwal), a month back, without videos we already used;
+- six ideas of his own, written with our earlier Shorts about him and their views in mind, rated by the same strict jury;
+- his best idea (5+) is Short 1, also before a 7+ about somebody else. Same checks as always (facts, answer, clips, review);
+- no idea passes, or two of his Shorts fail: the day goes on with the others.
+Settings: `daily: star_slot: {"Techno Gamerz": ["@TechnoGamerzOfficial", "@UjjwalGamer"]}`; `{}` = off.
+
 ### v30 - early or not at all (28 Dec 2026)
 The BGMI 4.7 Short came 40 days after the release; a Short about it had 1.3M views a month before. For news, esports and trends:
 - **Told already?** Two free searches per idea: 4+ Shorts with 10K+ views older than 3 days, or one with 300K+, = the idea is dropped

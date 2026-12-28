@@ -272,6 +272,9 @@ DEFAULTS: dict = {
         "min_rating": 7.0,            # an idea with this overall rating is made
         "filler_rating": 5.0,         # a thin day is filled up with the best ideas from this rating...
         "fill_to": 3,                 # ...until there are this many
+        # one Short of every run is about him, when a story passes the checks. Our own channel, 48 Shorts: Techno Gamerz 3,700
+        # typical views, everybody else ~1,100 (28 Dec 2026). {} = off; more names = tried in this order
+        "star_slot": {"Techno Gamerz": ["@TechnoGamerzOfficial", "@UjjwalGamer"]},
         "max_age_days": 3,            # news, esports and trends: nothing older (stories about people have no limit)
         "subjects": 18,               # ideas discussed in the meeting
         "build_max": 14,              # of those, at most this many get facts + clips - only as many as are needed
