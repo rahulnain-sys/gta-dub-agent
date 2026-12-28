@@ -40,8 +40,94 @@ USED_UP = ("Why Techno Gamerz ended his GTA 5 series empire", "Jonathan 2 Finals
 
 def _used_up(subject: str) -> bool:
     from .radar import _words
-    w = _words(subject)
-    return any(len(w & _words(u)) >= 3 for u in USED_UP)
+
+    def core(t):                                            # without the names: "Techno Gamerz started a series" is another story
+        w = _words(re.sub(r"techno ?gamerz|jonathan|scout|goblin|team ?soul", " ", t, flags=re.I))
+        return {re.sub(r"(ed|s)$", "", x) for x in w} - {"hi", "did", "really"}
+    w = core(subject)
+    return any(len(w & core(u)) >= 2 for u in USED_UP)
+
+
+STAR = """You write for a small Hindi gaming Shorts channel. On THIS channel Shorts about {name} get three times the views of
+everything else, so one Short a day is about him. Propose the {n} strongest, best first, all different from each other.
+
+HIS OWN VIDEOS (ref: views, age | channel | title) - the footage; both channels are his:
+{videos}
+SHORTS PEOPLE WATCH ABOUT HIM (views, age, title; claims, not facts): {shorts}
+HIS NUMBERS, measured today: {numbers}
+OUR SHORTS ABOUT HIM so far, with views - learn from them, never the same story again: {ours}
+DONE OR OFFERED ALREADY: {done}
+
+What worked: him DOING something in a video that raises a question (what did he find, what went wrong, what does it cost,
+why did he do that), and a question about his career that can really be answered. At least half "moment" (one of his own
+videos above in "refs": its surprise, turn, fail or reveal); the rest "story" (provable from pages or his own channel).
+Never "who gets more views", never a plain summary ("he explored", "he bought"), nothing private, no rumours, nothing about
+what other people's edits say. One question per subject, answered inside 40 seconds.
+Return JSON only: {{"subjects": [{{"subject": "the question, max 16 words", "lane": "moment", "topic": "", "names": ["{name}"],
+"refs": ["T1"], "verify": "2-3 facts to check", "search": "YouTube search for the footage (4-6 words)", "search2": "",
+"keywords": ["{name}"], "why": "why the thumb stops, max 14 words"}}]}}"""
+
+
+def star_subjects(cfg: dict, d: dict, refs: dict, allr: dict, ours: list[dict], done: list[str], used: set) -> list[dict]:
+    """Rated subjects about the channel's star(s): he uploads every few days, so his last month counts, both channels."""
+    from .. import llm
+    from .scout import _channel_feed
+    from .ytpage import search_shorts
+    out = []
+    for name, handles in ((cfg.get("daily") or {}).get("star_slot") or {}).items():
+        now, vids = time.time(), []
+        for h in handles:
+            for e in _channel_feed(h):
+                a = (now - (e.get("timestamp") or 0)) / 3600
+                if a <= 35 * 24 and not e.get("is_short") and e["id"] not in used:
+                    vids.append({"id": e["id"], "title": e["title"], "channel": e.get("channel") or name, "who": name, "own": True,
+                                 "views": int(e["views"] or 0), "hours": max(0.3, a), "duration": 900.0, "live": False, "status": "",
+                                 "url": f"https://www.youtube.com/watch?v={e['id']}"})
+        vids = sorted([v for v in vids if C._usable(v)], key=lambda v: v["hours"])[:16]
+        if not vids:
+            log(f"   star slot: no unused video of {name} from the last month")
+            continue
+        base = len([k for k in refs if k.startswith("T")])
+        mine = {f"T{base + k}": v for k, v in enumerate(vids, 1)}
+        refs.update(mine)
+        allr.update(mine)
+        rx = C._pattern(name)
+        try:
+            r, _ = llm.ask_json(cfg, STAR.format(
+                name=name, n=6, videos="\n".join(f"{k}: {D.human(v['views'])}, {v['hours'] / 24:.0f} days | {v['channel']} | {v['title'][:100]}"
+                                                 for k, v in mine.items()),
+                shorts="; ".join(f"{D.human(x['views'])}, {(x['hours'] or 0) / 24:.0f}d: {x['title'][:80]}" for x in
+                                 sorted(search_shorts(name), key=lambda x: -x["views"])[:20]) or "?",
+                numbers=_numbers_text({k: v for k, v in d["numbers"].items() if k == name}) or "?",
+                ours="; ".join(f"{x['title'][:80]} ({D.human(x['views'])})" for x in ours if re.search(rx, x["title"], re.I)) or "(none yet)",
+                done="; ".join(t for t in done if re.search(rx, t, re.I))[:3000] or "(none)"),
+                task="script", key="subjects", max_tokens=5000, step="star slot")
+        except llm.CreditsExhausted:
+            raise
+        except Exception as e:  # noqa: BLE001
+            warn(f"   star slot skipped ({str(e)[:80]})")
+            continue
+        got = _judge(cfg, _clean(r, refs, allr)[:6], d, allr, ours)
+        for s in got:
+            s["star"] = name
+        if got:
+            log(f"   star slot: {len(got)} subject(s) about {name}, best {got[0]['rating']}: {got[0]['subject'][:70]}")
+        out += got
+    return out
+
+
+def _with_star(subs: list[dict], stars: list[dict]) -> list[dict]:
+    """Best star subject first, then in turns with the others: his slot is filled early, the others are not starved."""
+    if not stars:
+        return subs
+    names = {s["star"].lower() for s in stars}
+    rest = [s for s in subs if not any(n.lower() in names for n in s.get("names") or [])]
+    more = [dict(s, star=next(n for n in s["names"] if n.lower() in names)) for s in subs if any(n.lower() in names for n in s.get("names") or [])]
+    a, b, out = _unique(stars + more), list(rest), []
+    while a or b:
+        out += a[:1] + b[:1]
+        a, b = a[1:], b[1:]
+    return out
 
 
 SECOND = """You are the editor-in-chief of a Hindi gaming Shorts channel. A strict jury rated your ideas; most fail for the
@@ -279,7 +365,8 @@ def meeting(cfg: dict, d: dict, n: int) -> tuple[list[dict], dict]:
     """(subjects, rated, best first; the videos behind the refs)"""
     from .. import llm
     from .scout import recent_footage
-    lines, refs, allr = _sources(d, recent_footage(10))
+    used = recent_footage(10)
+    lines, refs, allr = _sources(d, used)
     ours, done = our_results(cfg), _done(cfg)
     top = sorted(ours, key=lambda x: -x["views"])
     ours_t = "; ".join(f"{x['title'][:70]} ({D.human(x['views'])})" for x in top[:6]) + " | worst: " + \
@@ -304,7 +391,7 @@ def meeting(cfg: dict, d: dict, n: int) -> tuple[list[dict], dict]:
             raise
         except Exception as e:  # noqa: BLE001
             warn(f"   second draft skipped ({str(e)[:80]})")
-    return subs, refs
+    return _with_star(subs, star_subjects(cfg, d, refs, allr, ours, done, used)), refs
 
 
 def _unique(subs: list[dict]) -> list[dict]:
@@ -473,7 +560,7 @@ def build(s: dict, cfg: dict, d: dict, refs: dict, learn: str, media: Path) -> d
         return None
     nm = s["names"] or [""]
     t.update({"subject": "creator", "creator": nm[0] if famous else "", "creator_famous": famous, "names": nm if famous else nm[1:] or ["GTA 6"],
-              "kind": s["lane"], "lane": s["lane"], "game": "daily", "parts": dict(s["parts"])})
+              "kind": s["lane"], "lane": s["lane"], "star": s.get("star"), "game": "daily", "parts": dict(s["parts"])})
     t["_facts"]["people"] = nm if famous else []
     if _used_up(t["title"]) or TABOO.search(f"{t['title']} {' '.join(t['story'])}"):
         raise RuntimeError("the story drifted to a subject we don't make")
@@ -520,6 +607,9 @@ def _choose(opts: list[dict], conf: dict) -> list[int]:
     good = spread([i for i in order if opts[i]["rating"] >= conf["min_rating"]])[: conf["make"]]
     fill = spread([i for i in order if i not in good and opts[i]["rating"] >= conf["filler_rating"]])
     pick = good + fill[: max(0, conf["fill_to"] - len(good))]
+    star = next((i for i in order if opts[i].get("star") and opts[i]["rating"] >= conf["filler_rating"]), None)
+    if star is not None:                                    # the star's best idea is always the first Short
+        pick = ([star] + [i for i in pick if i != star])[: max(1, len(pick))]
     for i in pick:
         opts[i]["filler"] = i not in good
     return pick
@@ -580,6 +670,9 @@ def _worth_retry(folder: Path) -> bool:
 def _plenty(opts: list[dict], desk: dict, state: dict, conf: dict) -> bool:
     """Enough ideas to start with? 28 Dec: 88 minutes went into ten ideas for two Shorts. A few good ones are enough - more are
     built later only when a Short fails."""
+    todo = desk["subjects"][state.get("built", 0): int(conf["build_max"])]
+    if any(s.get("star") for s in todo) and not any(t.get("star") and t["rating"] >= conf["filler_rating"] for t in opts):
+        return False                                        # his slot is still empty and there are subjects left for it
     if sum(t["rating"] >= conf["min_rating"] for t in opts) >= conf["make"]:
         return True
     nxt = desk["subjects"][state.get("built", 0):][:1]
@@ -707,7 +800,8 @@ def run(cfg: dict, make: int | None = None, ideas_only: bool = False, fresh: boo
     results: list = []
     drops = 0
     while good_ones() < conf["make"] and len(state["tried"]) < 2 * conf["make"] + 1:
-        if usable() >= conf["make"] and not left(conf["min_rating"]):
+        if usable() >= conf["make"] and not left(conf["min_rating"]) and (any(opts[k].get("star") for k in state["tried"])
+                                                                          or not any(t.get("star") for t in opts)):
             log(f"   {usable()} Short(s) can be posted and no 7+ idea is left - done for today")
             break
         if not wait_online():
@@ -725,7 +819,11 @@ def run(cfg: dict, make: int | None = None, ideas_only: bool = False, fresh: boo
                     save_options(cfg, batch, opts, "daily", "rated")
                 if stop:
                     return stopped(stop)
-        todo = left(conf["min_rating"]) or (left(conf["filler_rating"]) if good_ones() < conf["fill_to"] else [])
+        star_done = sum(1 for k in state["tried"] if opts[k].get("star"))
+        star = [] if star_done >= 2 or any(opts[k].get("star") and _status(batch / f"short_{k + 1:02d}").get("verdict") in (
+            "UPLOAD", "GOOD", "FILLER", "CHECK IT YOURSELF") for k in state["tried"]) else \
+            [k for k in left(conf["filler_rating"]) if opts[k].get("star")]
+        todo = star or left(conf["min_rating"]) or (left(conf["filler_rating"]) if good_ones() < conf["fill_to"] else [])
         if not todo:
             break
         i = todo[0]
@@ -733,7 +831,7 @@ def run(cfg: dict, make: int | None = None, ideas_only: bool = False, fresh: boo
         t["filler"] = t["rating"] < conf["min_rating"]
         if i not in state["picks"]:
             state["picks"].append(i)
-        log(f"\n   ===== Short {good_ones() + 1} of {conf['make']}: {t['title']}   (rating {t['rating']}{', filler' if t['filler'] else ''})")
+        log(f"\n   ===== Short {good_ones() + 1} of {conf['make']}: {t['title']}   (rating {t['rating']}{', filler' if t['filler'] else ''}{', star slot' if t.get('star') else ''})")
         prepare(t, folder)
         try:
             if not _attempt("short", t, folder, cfg, [], 10, engine, None, results) and _worth_retry(folder):
