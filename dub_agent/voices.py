@@ -438,7 +438,8 @@ def synth_lines(script: dict, engine_name: str, cfg: dict, cache_dir: Path, cast
             raise RuntimeError(f"The voice '{engine_name}' has no key in .env. (Another voice is not used for Shorts; to allow "
                                "it: config.yaml -> news: same_voice: false)")
         try:
-            return _synth_all(script, engine_name, cfg, cache_dir, casting)
+            from .llm import with_net
+            return with_net(lambda: _synth_all(script, engine_name, cfg, cache_dir, casting), "voice")
         except QuotaError as e:
             from .llm import VoiceLimit
             raise VoiceLimit(f"today's limit of the {engine_name} voice is used up ({str(e)[:90]}). The Short is ready except for "

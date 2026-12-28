@@ -755,7 +755,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         rows: list[str] = []
         if q and n.get("end_question", True) and not has_vs:
             import textwrap
-            rows = textwrap.wrap(q, 25)[:3]
+            said = " ".join(_bmp(next((beats[j]["narration"] for j, _a, _b in reversed(timeline)
+                                       if beats[j].get("role") != "cta"), "")).split())
+            fit = [textwrap.wrap(x, 28) for x in (q, said) if x]
+            rows = next((x for x in fit if len(x) <= 3), [])       # a question that does not fit is left out, never cut off
         bw, bh, pad = 560, 124, 40
         pw, ph = 860 if rows else bw + 2 * pad, len(rows) * 66 + bh + 2 * pad + (22 if rows else 0)
         py = clear_y(last[0], ph, 1010.0 if is_cta else 560.0)
@@ -765,7 +768,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         flip = e_start + min(1.35, (total - e_start) * 0.55)
         ev.append(OV._shape(5, e_start, total, _rrect(px, py, pw, ph, 34), "&H141414&", "&H18&", "\\fad(140,0)"))
         for k, row in enumerate(rows):
-            ev.append(f"Dialogue: 6,{_ts(e_start)},{_ts(total)},Btn,,0,0,0,,{{\\pos({W // 2},{py + pad + 30 + k * 66:.0f})\\fs52\\fsp0"
+            ev.append(f"Dialogue: 6,{_ts(e_start)},{_ts(total)},Btn,,0,0,0,,{{\\pos({W // 2},{py + pad + 30 + k * 66:.0f})\\fs48\\fsp0"
                       f"\\1c&HFFFFFF&\\fad(140,0)}}{_esc(row)}")
         ev.append(OV._shape(6, e_start, flip, _rrect((W - bw) / 2, by, bw, bh, 30), brand, "&H00&", "\\fad(140,0)"))
         ev.append(f"Dialogue: 7,{_ts(e_start)},{_ts(flip)},Btn,,0,0,0,,{{\\pos({W // 2},{by + bh / 2 + 3:.0f})\\fs62\\fad(140,0)}}SUBSCRIBE")

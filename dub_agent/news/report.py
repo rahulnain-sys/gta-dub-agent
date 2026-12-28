@@ -17,7 +17,7 @@ h2{font-size:20px;margin:52px 0 14px}p{margin:0}.dim{color:var(--dim)}
 .none{display:grid;place-items:center;color:var(--dim);padding:20px;text-align:center}
 .short h3{font-size:21px;line-height:1.3;margin:0 0 8px;overflow-wrap:anywhere}
 .tag{display:inline-block;font-weight:700;font-size:13px;border-radius:6px;padding:3px 9px;color:#101114;background:var(--dim);margin:0 6px 10px 0}
-.UPLOAD{background:var(--ok)}.GOOD{background:var(--hot)}.CHECK{background:var(--warn)}.HOLD,.FAILED{background:var(--bad)}
+.UPLOAD{background:var(--ok)}.GOOD{background:var(--hot)}.FILLER,.CHECK{background:var(--warn)}.HOLD,.FAILED{background:var(--bad)}
 .hook{font-size:17px;margin:0 0 14px}.two{display:grid;grid-template-columns:minmax(0,1fr) 116px;gap:18px;align-items:start}
 .two img{width:116px;border-radius:8px;display:block}
 .bars{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:6px 20px;margin:0 0 16px;font-size:14px}
@@ -51,7 +51,7 @@ def _short(k: int, i: int, t: dict, folder: Path, slot: str) -> str:
     name = folder.name
     verdict = s.get("verdict") or ("FAILED" if failed else "WAITING")
     tags = f'<span class="tag {verdict.split()[0]}">{verdict}{" " + str(s["average"]) + "/10" if s.get("average") else ""}</span>' \
-           f'<span class="tag">Idea {t["rating"]}/10</span>' + ('<span class="tag CHECK">Filler</span>' if t.get("filler") else "")
+           f'<span class="tag">Idea {t["rating"]}/10</span>' + ('<span class="tag CHECK">Filler idea</span>' if t.get("filler") else "")
     media = f'<video controls preload="metadata" src="{_e(name)}/{_e(s["file"])}"' + \
         (f' poster="{name}/thumbnail.jpg"' if (folder / "thumbnail.jpg").exists() else "") + "></video>" if s else \
         f'<div class="none">{"This one failed. The reason is on the right." if failed else "Not made yet. Run the daily command again to continue."}</div>'
@@ -64,6 +64,8 @@ def _short(k: int, i: int, t: dict, folder: Path, slot: str) -> str:
         copy = "".join(f'<textarea hidden id="c{k}_{j}">{_e(v)}</textarea><button data-t="c{k}_{j}">Copy {n.lower()}</button>'
                        for j, (n, v) in enumerate(items))
     why = f'<p class="dim">{_e((folder / "FAILED.txt").read_text(encoding="utf-8", errors="ignore")[:400])}</p>' if failed else ""
+    if s.get("verdict") == "FILLER":
+        why = f'<p>OK to post on a day without a better one. Weak point: {_e(s["why"])}</p>'
     if s.get("verdict") == "HOLD":
         why = f'<p>Do not upload as it is: {_e(s["why"])}</p>'
     f = t.get("_facts") or {}
@@ -72,7 +74,7 @@ def _short(k: int, i: int, t: dict, folder: Path, slot: str) -> str:
     facts = "".join(f"<li>{_e(x)}</li>" for x in (f.get("confirmed") or [])[:12])
     rest = "".join(f"<li>{_e(x)}</li>" for x in s.get("fixes") or [])
     cover = f'<a href="{name}/thumbnail.jpg"><img src="{name}/thumbnail.jpg" alt="Cover"></a>' if (folder / "thumbnail.jpg").exists() else ""
-    when = f'<p class="dim" style="margin-bottom:12px">Post at {_e(slot)}</p>' if slot and verdict in ("UPLOAD", "GOOD", "CHECK IT YOURSELF") else ""
+    when = f'<p class="dim" style="margin-bottom:12px">Post at {_e(slot)}</p>' if slot and verdict in ("UPLOAD", "GOOD", "CHECK IT YOURSELF", "FILLER") else ""
     return f"""<section class="short">{media}<div>{tags}<h3>{_e(up.get("title") or t["title"])}</h3>{when}
 <div class="two"><div><p class="hook">“{_e(t.get("hook"))}”</p><div class="bars">{bars}</div></div>{cover}</div>{copy}{why}
 <details><summary>Facts and sources ({len(f.get("confirmed") or [])})</summary><ul>{facts}</ul><ul>{src}</ul></details>
@@ -88,7 +90,7 @@ def write_report(cfg: dict, batch: Path, opts: list[dict], state: dict) -> Path:
     cards, k = [], 0
     from .daily import _status
     for i in shown:
-        ok = _status(batch / f"short_{i + 1:02d}").get("verdict") in ("UPLOAD", "GOOD", "CHECK IT YOURSELF")
+        ok = _status(batch / f"short_{i + 1:02d}").get("verdict") in ("UPLOAD", "GOOD", "CHECK IT YOURSELF", "FILLER")
         cards.append(_short(i, i, opts[i], batch / f"short_{i + 1:02d}", slots[k] if ok and k < len(slots) else "tomorrow" if ok else ""))
         k += ok
     rows = "".join(f'<tr><td class="n">{t["rating"]}</td><td>{_e(t["title"])}</td><td>{_e(t.get("lane"))}</td><td>'

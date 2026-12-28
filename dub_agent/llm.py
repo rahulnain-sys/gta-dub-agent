@@ -187,6 +187,27 @@ class VoiceLimit(CreditsExhausted):
     """The voice engine's daily limit is used up. The Short waits: another voice is never put in its place."""
 
 
+class Offline(CreditsExhausted):
+    """No internet for an hour. The run stops and is continued later; no idea is marked as failed."""
+
+
+def with_net(fn, what: str = "", tries: int = 4):
+    """Run fn; when it fails because the internet is gone, wait for it and try again."""
+    from .utils import is_net_error, online, wait_online
+    for k in range(tries):
+        try:
+            return fn()
+        except CreditsExhausted:
+            raise
+        except Exception as e:  # noqa: BLE001
+            if not is_net_error(e) or k == tries - 1:
+                raise
+            if online():
+                time.sleep(5 * (k + 1))                     # a short hiccup, or only that server
+            elif not wait_online():
+                raise Offline("there was no internet connection for an hour") from e
+
+
 class PlanLimitReached(CreditsExhausted):
     """Claude Code says the Pro plan's usage limit is reached (5-hour window). Stops the run like empty credits."""
 
@@ -264,6 +285,11 @@ _PLAN_MODELS = {"write": "sonnet", "fast": "haiku", "script": "opus"}
 
 
 def _cli_json(cfg: dict, prompt: str, task: str, web: bool, max_searches: int, system: str, step: str,
+              images: list[bytes] | None) -> tuple[str, list[dict]]:
+    return with_net(lambda: _cli_once(cfg, prompt, task, web, max_searches, system, step, images), step)
+
+
+def _cli_once(cfg: dict, prompt: str, task: str, web: bool, max_searches: int, system: str, step: str,
               images: list[bytes] | None) -> tuple[str, list[dict]]:
     """One Claude call through `claude -p` (headless Claude Code). It signs in with YOUR claude.ai login, so it
     uses the Pro/Max plan's usage, not API credits. ANTHROPIC_API_KEY is removed from its environment on purpose:

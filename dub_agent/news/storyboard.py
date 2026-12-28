@@ -44,7 +44,11 @@ For EVERY line choose the exact shots. Rules:
 - All shots must look like the same thing: no clip that shows another creature / place / person / game than the story.
 - Avoid black or unreadable frames, menus, burned-in subtitles, webcam-only frames, and body shots of bystanders.
 - "x" = where the subject is, 0 (left) to 1 (right): the Short is a narrow vertical cut around that point.
+- "cam" = the streamer's webcam in THAT frame as [left, top, width, height], each 0 to 1 of the whole frame (look at the exact
+  frame: it moves between scenes); null when there is no webcam or his face fills the picture. The Short puts this box on top,
+  so it must hold his whole head, without banners or chat.
 - If NO frame shows a line's words: {no_frame}
+- At most one number in a line, said the Indian way (1 crore, 28 lakh).
 - "narration": only when the line must change: simple spoken Hinglish, same length or shorter, true to the facts and
   frames, never announcing itself. Otherwise "". A claim that is neither in the facts nor visible has to go.
   Never write subscribe/follow lines (they are added automatically).
@@ -57,7 +61,7 @@ For EVERY line choose the exact shots. Rules:
 - "label": a new 2-4 word section label in CAPS, or "" to keep it.
 - "cut": true removes a line that has no fitting picture, repeats another line or says nothing (never the first or last).
 Return JSON only: {{"beats": [{{"i": 1, "match": 1-10, "narration": "", "card": "keep", "captions": "normal", "label": "", "cut": false,
-"shots": [{{"v": 1, "t": 123.0, "to": 125.5, "x": 0.5, "shows": "max 8 words"}}]}}],
+"shots": [{{"v": 1, "t": 123.0, "to": 125.5, "x": 0.5, "cam": [0.7, 0.05, 0.28, 0.35], "shows": "max 8 words"}}]}}],
 "cover": {{"v": 1, "t": 123.0, "x": 0.5}}, "missing": [{{"i": 4, "v": 1, "what": "the exact moment to look for", "query": "", "must": ""}}]}}
 "match" = how well your shots show the words, honestly."""
 
@@ -120,6 +124,17 @@ def frame_sheets(items: list[dict], limit: int = 144) -> list[bytes]:
     return sheets
 
 
+def _cam(b) -> list[float] | None:
+    """A believable webcam box (or None = there is none in this shot)."""
+    try:
+        x, y, w, h = (float(v) for v in b)
+    except (TypeError, ValueError):
+        return None
+    x, y = max(0.0, x), max(0.0, y)
+    w, h = min(w, 1 - x), min(h, 1 - y)
+    return [round(v, 3) for v in (x, y, w, h)] if 0.08 <= w <= 0.6 and 0.1 <= h <= 0.8 else None
+
+
 def valid_shot(items: list[dict], s: dict) -> dict | None:
     """A shot must lie inside a clip we really have; anything else would show a random picture or nothing."""
     try:
@@ -133,7 +148,10 @@ def valid_shot(items: list[dict], s: dict) -> dict | None:
         if c["start"] - 1.0 <= t < c["end"] - 0.6:
             t = max(t, c["start"])
             to = min(max(to, t + 1.2), c["end"], t + 12)
-            return {"v": v, "t": round(t, 2), "to": round(to, 2), "x": round(x, 2), "shows": str(s.get("shows") or "")[:80]}
+            out = {"v": v, "t": round(t, 2), "to": round(to, 2), "x": round(x, 2), "shows": str(s.get("shows") or "")[:80]}
+            if "cam" in s:
+                out["cam"] = _cam(s["cam"])
+            return out
     return None
 
 
@@ -170,9 +188,18 @@ def _card_ok(card: dict, facts: dict) -> bool:
         return bool(card.get("a") and card.get("b"))
     if typ not in ("meter", "scoreboard") or not 1 <= len(rows) <= 5 or not all(isinstance(x, dict) and x.get("label") for x in rows):
         return False
+    from .hooklab import _numbers_ok
     known = " ".join(str(x) for x in facts.get("confirmed") or [])
-    known = set(re.findall(r"\d+", known))
-    return all(n in known for x in rows for n in re.findall(r"\d+", str(x.get("value") or "")))
+    digits = set(re.findall(r"\d+", known))
+
+    def ok(x):                                             # "25.7 crore", "25.7" under "VIEWS (CRORE)" and "257M" are the same
+        v = str(x.get("value") if x.get("value") is not None else "")
+        if not re.search(r"\d", v):
+            return False
+        unit = re.search(r"\b(crore|lakh|million|cr)\b", f"{card.get('title', '')} {x['label']}", re.I)
+        return all(n in digits for n in re.findall(r"\d+", v)) or _numbers_ok(v, known) or \
+            bool(unit and _numbers_ok(f"{v} {unit[1]}", known))
+    return all(ok(x) for x in rows)
 
 
 def _apply(script: dict, items: list[dict], r: dict, cfg: dict, facts: dict | None = None) -> int:
@@ -313,17 +340,18 @@ def build(script: dict, items: list[dict], facts: dict, cfg: dict, problems: str
                 facts.get("footage_check", {}).pop("key_refs", None)
             r = _ask(script, items, facts, cfg, problems, False) or r
         n = _apply(script, items, _locked(r, lock_words), cfg, facts)
-        from .casting import drop_repeats, repeats
-        rep = repeats(script, items)
+        from .casting import blank_shots, drop_repeats, repeats
+        rep = blank_shots(script, items) + repeats(script, items)
         if rep:                                    # checked by code, not by opinion: pictures come back
-            log(f"   {len(rep)} repeated picture(s) found - choosing again: {rep[0]}")
-            r2 = _ask(script, items, facts, cfg, problems + "\nREPEATS FOUND IN YOUR LAST CHOICE - replace every one with a "
+            log(f"   {len(rep)} repeated or empty picture(s) found - choosing again: {rep[0]}")
+            r2 = _ask(script, items, facts, cfg, problems + "\nREPEATS AND EMPTY PICTURES FOUND IN YOUR LAST CHOICE - replace every one with a "
                       "different picture that also fits the words:\n" + "\n".join("- " + x for x in rep) + "\n", False)
             if r2 and r2.get("beats"):
                 for f in r2["beats"]:                  # one line cut per round at most (the numbers have shifted)
                     if isinstance(f, dict):
                         f["cut"] = False
                 n += _apply(script, items, _locked(r2, lock_words), cfg, facts)
+            blank_shots(script, items, drop=True)
             drop_repeats(script, items)
         from .ytfacts import guard
         n += 0 if lock_words else guard(script, facts, cfg)             # a rewritten line may not bring a wrong number back
@@ -416,7 +444,9 @@ def draft_rounds(tdir: Path, cfg: dict, facts: dict) -> str:
                 log("   two repairs in a row brought nothing - stopping here")
                 break
         best = max(range(len(versions)), key=lambda i: (versions[i][0], i))
+        now = read_json(tdir / "footage.json")
         _restore(tdir, versions[best][1])
+        _keep_new_footage(tdir, now)
         rb = versions[best][2]
         k += 1
         log(f"   best so far {versions[best][0][1]:.1f}/10, {rb.get('major', '?')} major + {rb.get('minor', '?')} minor point(s) left - "
@@ -432,6 +462,18 @@ def draft_rounds(tdir: Path, cfg: dict, facts: dict) -> str:
     for old in tdir.glob("*.mp4"):
         old.unlink(missing_ok=True)
     return " -> ".join(f"{v[0][1]:.1f}" for v in versions if v[2])
+
+
+def _keep_new_footage(tdir: Path, now: list[dict]) -> None:
+    """A round that is thrown away keeps the clips it found (they were downloaded again and again before). New videos are at
+    the END of the list, so the video numbers of the better version stay right."""
+    old = read_json(tdir / "footage.json")
+    if [i["id"] for i in now[: len(old)]] != [i["id"] for i in old]:
+        return
+    for a, b in zip(old, now):
+        have = {round(float(s["start"]), 1) for s in a.get("lowres_sections") or []}
+        a.setdefault("lowres_sections", []).extend(s for s in b.get("lowres_sections") or [] if round(float(s["start"]), 1) not in have)
+    write_json(tdir / "footage.json", old + now[len(old):])
 
 
 def _restore(tdir: Path, d: Path) -> None:
@@ -463,7 +505,7 @@ def produce_checked(tdir: Path, cfg: dict, engine: str | None, facts: dict) -> P
             break
         rv = _review(tdir, out, cfg)
         finals.append((_value(rv), _keep(tdir, out, f"final{k + 1}"), out.name, rv))
-        if k or not rv or rv.get("verdict") == "UPLOAD" or not rv.get("major") or not script.get("storyboard"):
+        if k or not rv or rv.get("verdict") == "UPLOAD" or finals[-1][0][1] >= 7 or not rv.get("major") or not script.get("storyboard"):
             break
         log(f"   {rv['major']} major point(s) left in the final - repairing its pictures once (same voice)...")
         script, items = read_json(tdir / "script.json"), read_json(tdir / "footage.json")
@@ -523,6 +565,8 @@ def plan_from_shots(b: dict, j: int, s0: float, e0: float, items: list[dict], ma
     for i, (s, at, d) in enumerate(cuts):
         vi = s["v"] - 1
         host = next((c for c in items[vi].get("scenes") or [] if float(c["start"]) <= s["t"] < float(c["end"])), {})
+        if "cam" in s:                                    # where the webcam is in this very shot, seen by eye
+            host = {**host, "facecam": s["cam"]}
         out.append({"beat": j, "start": pos, "dur": d, "vi": vi, "t_src": at, "raw": False, "first": i == 0,
                     "scene": {**host, "start": s["t"], "end": max(s["to"], at + d), "focus_x": s["x"], "junk": False,
                               "score": host.get("score", 7)},

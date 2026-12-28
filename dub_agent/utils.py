@@ -151,6 +151,45 @@ def time_report() -> str:
     return "Where the time went: " + ", ".join(f"{n} {s / 60:.0f} min ({c}x)" for n, (s, c) in rows if s >= 20) if rows else ""
 
 
+_NET = re.compile(r"ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH|getaddrinfo|name resolution|NameResolution|"
+                  r"can.t reach the API|network is unreachable|connection (aborted|reset|refused|error)|unable to connect|"
+                  r"fetch failed|Errno 11001|max retries exceeded|check your internet", re.I)
+NET_WAIT_MIN = 60.0
+
+
+def is_net_error(text) -> bool:
+    return bool(_NET.search(str(text)))
+
+
+def online() -> bool:
+    for u in ("https://www.youtube.com/generate_204", "https://www.google.com/generate_204"):
+        try:
+            import requests
+            if requests.get(u, timeout=8).status_code < 500:
+                return True
+        except Exception:  # noqa: BLE001
+            continue
+    return False
+
+
+def wait_online(minutes: float | None = None) -> bool:
+    """True as soon as the internet works (at once when it does). Waits up to an hour: a drop at 19:29 on 28 Dec made four
+    Shorts fail in 15 minutes, one after the other."""
+    if online():
+        return True
+    end, k = time.monotonic() + 60 * (NET_WAIT_MIN if minutes is None else minutes), 0
+    warn("The internet connection is gone. Waiting for it - nothing is lost...")
+    while time.monotonic() < end:
+        time.sleep(15)
+        if online():
+            log("   the internet is back - going on")
+            return True
+        k += 1
+        if k % 20 == 0:
+            log("   still no internet...")
+    return False
+
+
 def keep_awake(on: bool = True) -> None:
     """Windows: no automatic sleep while a long run is working (the screen may still go dark). Other systems: nothing."""
     if os.name == "nt":
@@ -389,6 +428,15 @@ def ydl_download(url: str, opts: dict, seconds: float = 300, what: str = "downlo
     """yt-dlp download in its own process with a hard time limit. When YouTube's player changes and yt-dlp can't
     solve its 'n challenge', downloads crawl at a few KB/s for hours - this stops after `seconds` instead.
     Raises RuntimeError on time-out or failure (callers already handle download errors)."""
+    for k in range(3):
+        try:
+            return _ydl_once(url, opts, seconds, what)
+        except RuntimeError:
+            if k == 2 or online() or not wait_online():       # the video's own problem - or no internet for an hour
+                raise
+
+
+def _ydl_once(url: str, opts: dict, seconds: float, what: str) -> None:
     import multiprocessing as mp
     opts = dict(opts)
     opts.setdefault("throttledratelimit", 100_000)    # re-extract when YouTube throttles below ~100 KB/s
