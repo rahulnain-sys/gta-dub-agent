@@ -94,7 +94,9 @@ the thing happened. These are real people: an accusation is not a fact; say who 
 not evidence. If the subject as written is false or unprovable: "wrong" says why, and "true_angle" gives the story the
 facts DO support, if it is still a strong question about the same person (e.g. rumour "X left the team" -> "Why Do Fans
 Think X Is Leaving? What Is Actually Confirmed"); else "". Never about looks, mannerisms, family or relationships.
-Return JSON only: {{"facts": [{{"fact": "one short sentence with names, numbers and date", "url": "https://..."}}],
+"happened": the date of the newest event the subject is about; for an update, mode, collab or event: the day it was RELEASED,
+not the day of an article. "" when it is not about one event.
+Return JSON only: {{"happened": "YYYY-MM-DD or ''", "facts": [{{"fact": "one short sentence with names, numbers and date", "url": "https://..."}}],
 "unsure": ["what is only claimed, by whom"], "wrong": "'' or what is false about the subject", "true_angle": "''  or the provable subject, max 16 words"}}"""
 
 IDEA = """You are the head writer of "Khabar Yaha Waha Ki", a Hindi voice-over Shorts channel about Indian gaming
@@ -287,6 +289,15 @@ def _facts(s: dict, cfg: dict) -> tuple[list[dict], list[str]]:
     from .. import llm
     r, _ = llm.ask_json(cfg, FACTS.format(subject=s["subject"], verify=s.get("verify") or "-", today=dt.date.today()),
                         task="write", web=True, max_searches=5, key="facts", max_tokens=3500, step="creator facts")
+    lane = str(s.get("lane") or s.get("kind") or "")
+    if lane in ("news", "esports", "trend"):
+        try:
+            age = (dt.date.today() - dt.date.fromisoformat(str(r.get("happened") or "")[:10])).days
+        except ValueError:
+            age = None
+        limit = int((cfg.get("daily") or {}).get("max_age_days", 3))
+        if age is not None and age > limit:
+            raise RuntimeError(f"not made: old news - it happened {age} days ago ({r['happened']}), everybody has told it")
     wrong, better = str(r.get("wrong") or "").strip(), str(r.get("true_angle") or "").strip()
     if wrong and not better:
         raise RuntimeError(f"not made: {wrong[:110]}")
