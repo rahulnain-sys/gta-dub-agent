@@ -47,6 +47,9 @@ For EVERY line choose the exact shots. Rules:
 - "cam" = the streamer's webcam in THAT frame as [left, top, width, height], each 0 to 1 of the whole frame (look at the exact
   frame: it moves between scenes); null when there is no webcam or his face fills the picture. The Short puts this box on top,
   so it must hold his whole head, without banners or chat.
+- "face": true when a person's face fills most of that picture (no webcam box): words and cards are then moved under the chin.
+- No screenshots of profiles, posts, tweets, chats, comment sections, menus or inventories, unless the line is about exactly
+  that; old follower numbers on them contradict ours.
 - If NO frame shows a line's words: {no_frame}
 - At most one number in a line, said the Indian way (1 crore, 28 lakh).
 - "narration": only when the line must change: simple spoken Hinglish, same length or shorter, true to the facts and
@@ -61,7 +64,7 @@ For EVERY line choose the exact shots. Rules:
 - "label": a new 2-4 word section label in CAPS, or "" to keep it.
 - "cut": true removes a line that has no fitting picture, repeats another line or says nothing (never the first or last).
 Return JSON only: {{"beats": [{{"i": 1, "match": 1-10, "narration": "", "card": "keep", "captions": "normal", "label": "", "cut": false,
-"shots": [{{"v": 1, "t": 123.0, "to": 125.5, "x": 0.5, "cam": [0.7, 0.05, 0.28, 0.35], "shows": "max 8 words"}}]}}],
+"shots": [{{"v": 1, "t": 123.0, "to": 125.5, "x": 0.5, "cam": [0.7, 0.05, 0.28, 0.35], "face": false, "shows": "max 8 words"}}]}}],
 "cover": {{"v": 1, "t": 123.0, "x": 0.5}}, "missing": [{{"i": 4, "v": 1, "what": "the exact moment to look for", "query": "", "must": ""}}]}}
 "match" = how well your shots show the words, honestly."""
 
@@ -151,6 +154,8 @@ def valid_shot(items: list[dict], s: dict) -> dict | None:
             out = {"v": v, "t": round(t, 2), "to": round(to, 2), "x": round(x, 2), "shows": str(s.get("shows") or "")[:80]}
             if "cam" in s:
                 out["cam"] = _cam(s["cam"])
+            if s.get("face") is True and not out.get("cam"):
+                out["face"] = True
             return out
     return None
 
@@ -567,7 +572,7 @@ def plan_from_shots(b: dict, j: int, s0: float, e0: float, items: list[dict], ma
         host = next((c for c in items[vi].get("scenes") or [] if float(c["start"]) <= s["t"] < float(c["end"])), {})
         if "cam" in s:                                    # where the webcam is in this very shot, seen by eye
             host = {**host, "facecam": s["cam"]}
-        out.append({"beat": j, "start": pos, "dur": d, "vi": vi, "t_src": at, "raw": False, "first": i == 0,
+        out.append({"beat": j, "start": pos, "dur": d, "vi": vi, "t_src": at, "raw": False, "first": i == 0, "bigface": bool(s.get("face")),
                     "scene": {**host, "start": s["t"], "end": max(s["to"], at + d), "focus_x": s["x"], "junk": False,
                               "score": host.get("score", 7)},
                     "zoom": (i % 2) if bi % 2 == 0 else (2 if i % 2 == 0 else 1), "fixed": True})

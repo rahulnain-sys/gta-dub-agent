@@ -663,6 +663,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     # --- word captions (hidden under the cover; they follow the real voice when word sync is available)
     wpc = max(1, int(c["words_per_chunk"]))
     t_next = {timeline[i][0]: (timeline[i + 1][1] if i + 1 < len(timeline) else total) for i in range(len(timeline))}
+    big = {sh["beat"] for sh in shots if sh.get("bigface") and not sh.get("stacked")}
+    beats = [dict(b, captions="low") if j in big else b for j, b in enumerate(beats)]
     stacked_beat: dict = {}
     for sh in shots:
         stacked_beat[sh["beat"]] = stacked_beat.get(sh["beat"], False) or bool(sh.get("stacked"))
@@ -734,8 +736,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             rows = len(dc.get("items") or dc.get("rows") or [1, 2])
             t1 = min(nxt - 0.05, total, a0 + (5.0 if is_vs else min(6.0, 2.6 + 0.7 * rows)))
             for kk in ("rows", "items"):
-                if len(dc.get(kk) or []) > 4 and (stacked_beat.get(j) or b.get("captions") == "low"):
-                    dc = {**dc, kk: dc[kk][:4]}                 # must end above the words
+                if len(dc.get(kk) or []) > 3 and (stacked_beat.get(j) or b.get("captions") == "low"):
+                    dc = {**dc, kk: dc[kk][:3]}                 # must end above the words
             ev += OV.data_card({kk: (_bmp(v) if isinstance(v, str) else v) for kk, v in dc.items()}, a0, t1, cap_font, W,
                                top=clear_y(j, OV.card_height(dc), 230), accent=acc)
         elif b.get("role") == "take" and not label and n.get("take_label", "") and s0 >= cs:
