@@ -100,29 +100,44 @@ def pill(label: str, t0: float, t1: float, cy: float, font: str, W: int = 1080, 
 
 
 # ------------------------------------------------------------------------------------------------ data cards
+def _fit(text: str, font: str, size: int, room: float, least: int = 26) -> tuple[str, int]:
+    """The whole text in the room it has: smaller letters first, only then "..."  (labels were cut at 20 letters)."""
+    while size > least and text_w(text, font, size) > room:
+        size -= 2
+    while len(text) > 4 and text_w(text, font, size) > room:
+        text = text[:-2].rstrip(" .") + "."
+    return text, size
+
+
+ROW = 76                  # one line of a card; readable on a phone
+
+
 def data_card(dc: dict, t0: float, t1: float, font: str, W: int = 1080, top: float = 200,
               accent: str = "&H00E6FF&", green: str = "&H6CD84A&") -> list[str]:
     """Events for one data card shown t0..t1 at the top of the frame."""
     typ = str(dc.get("type", "")).lower()
-    title = _esc(str(dc.get("title") or "").upper())[:34]
+    title = _esc(str(dc.get("title") or "").upper())[:60]
     ev: list[str] = []
     if t1 - t0 < 0.8:
         return ev
     pop = "\\fad(140,120)"
-    bx, bw = 120.0, W - 240.0
-    pad = 30
+    bx, bw = 60.0, W - 120.0
+    pad = 34
+    title, ts = _fit(title, font, 46, bw - 2 * pad)
     if typ == "versus":
-        a, b = _esc(str(dc.get("a") or "").upper())[:16], _esc(str(dc.get("b") or "").upper())[:16]
+        a, _s1 = _fit(_esc(str(dc.get("a") or "").upper()), font, 40, 360, 30)
+        b, _s2 = _fit(_esc(str(dc.get("b") or "").upper()), font, 40, 360, 30)
         if not (a and b):
             return ev
         aw, bw2 = text_w(a, font, 40) + 60, text_w(b, font, 40) + 60
         ow = text_w("or", font, 30) + 30
         inner = aw + bw2 + ow
-        bw = max(inner, text_w(title, font, 38) + 20) + 2 * pad
+        title, ts = _fit(title, font, 38, W - 200)
+        bw = max(inner, text_w(title, font, ts) + 20) + 2 * pad
         bx = (W - bw) / 2
         h = 200
         ev.append(_shape(3, t0, t1, rrect(bx, top, bw, h, 22), "&H141414&", "&H20&", pop))
-        ev.append(f"Dialogue: 4,{_ts(t0)},{_ts(t1)},DcT,,0,0,0,,{{\\an5\\pos({W / 2:.0f},{top + 52:.0f})\\fs38{pop}}}{title}")
+        ev.append(f"Dialogue: 4,{_ts(t0)},{_ts(t1)},DcT,,0,0,0,,{{\\an5\\pos({W / 2:.0f},{top + 52:.0f})\\fs{ts}{pop}}}{title}")
         x0 = (W - inner) / 2
         y0 = top + 98
         ev.append(_shape(4, t0 + 0.15, t1, rrect(x0, y0, aw, 70, 14), accent, "&H00&", pop))
@@ -135,17 +150,17 @@ def data_card(dc: dict, t0: float, t1: float, font: str, W: int = 1080, top: flo
         return ev
 
     if typ == "checklist":
-        items = [_esc(str(x).upper())[:26] for x in (dc.get("items") or []) if str(x).strip()][:6]
+        items = [_esc(str(x).upper())[:44] for x in (dc.get("items") or []) if str(x).strip()][:6]
         if not items:
             return ev
         try:
             total = int(dc.get("total") or len(items))
         except (TypeError, ValueError):
             total = len(items)
-        row = 60
+        row = ROW
         h = 96 + row * len(items) + 16
         ev.append(_shape(3, t0, t1, rrect(bx, top, bw, h, 22), "&H141414&", "&H20&", pop))
-        ev.append(f"Dialogue: 4,{_ts(t0)},{_ts(t1)},DcT,,0,0,0,,{{\\pos({bx + pad:.0f},{top + 46:.0f}){pop}}}{title}")
+        ev.append(f"Dialogue: 4,{_ts(t0)},{_ts(t1)},DcT,,0,0,0,,{{\\pos({bx + pad:.0f},{top + 46:.0f})\\fs{ts}{pop}}}{title}")
         step = min(0.9, max(0.35, (t1 - t0 - 0.6) / max(1, len(items))))
         for k, it in enumerate(items):
             ta = t0 + 0.3 + k * step
@@ -154,7 +169,8 @@ def data_card(dc: dict, t0: float, t1: float, font: str, W: int = 1080, top: flo
             y = top + 96 + k * row
             ev.append(_shape(4, ta, t1, rrect(bx + pad, y + 6, 38, 38, 8), green, "&H00&", "\\fad(90,0)"))
             ev.append(_shape(5, ta, t1, tick(bx + pad + 4, y + 10, 30), "&HFFFFFF&", "&H00&", "\\fad(90,0)"))
-            ev.append(f"Dialogue: 4,{_ts(ta)},{_ts(t1)},DcI,,0,0,0,,{{\\pos({bx + pad + 56:.0f},{y + 26:.0f})\\fad(90,0)}}{it}")
+            it, fs = _fit(it, font, 44, bw - 2 * pad - 60)
+            ev.append(f"Dialogue: 4,{_ts(ta)},{_ts(t1)},DcI,,0,0,0,,{{\\pos({bx + pad + 56:.0f},{y + 26:.0f})\\fs{fs}\\fad(90,0)}}{it}")
             nt = min(t1, t0 + 0.3 + (k + 1) * step) if k + 1 < len(items) else t1
             ev.append(f"Dialogue: 4,{_ts(ta)},{_ts(nt)},DcR,,0,0,0,,{{\\pos({bx + bw - pad:.0f},{top + 46:.0f})\\1c{accent}}}"
                       f"{k + 1} / {total}")
@@ -164,10 +180,10 @@ def data_card(dc: dict, t0: float, t1: float, font: str, W: int = 1080, top: flo
         rows = [r for r in (dc.get("rows") or []) if isinstance(r, dict) and str(r.get("label") or "").strip()][:5]
         if not rows:
             return ev
-        row = 62
+        row = ROW
         h = 96 + row * len(rows) + 14
         ev.append(_shape(3, t0, t1, rrect(bx, top, bw, h, 22), "&H141414&", "&H20&", pop))
-        ev.append(f"Dialogue: 4,{_ts(t0)},{_ts(t1)},DcT,,0,0,0,,{{\\pos({bx + pad:.0f},{top + 46:.0f}){pop}}}{title}")
+        ev.append(f"Dialogue: 4,{_ts(t0)},{_ts(t1)},DcT,,0,0,0,,{{\\pos({bx + pad:.0f},{top + 46:.0f})\\fs{ts}{pop}}}{title}")
         vals = []
         for r in rows:
             try:
@@ -178,9 +194,10 @@ def data_card(dc: dict, t0: float, t1: float, font: str, W: int = 1080, top: flo
         for k, r in enumerate(rows):
             ta = t0 + 0.25 + k * 0.18
             y = top + 98 + k * row
-            lab = _esc(str(r.get("label")).upper())[:20]
+            wide = typ == "meter" and vals[k] is not None and not (vals[k] <= 12 and float(vals[k]).is_integer())
+            lab, fs = _fit(_esc(str(r.get("label")).upper()), font, 44, bw * (0.42 if wide else 0.62))
             val = _esc(str(r.get("value") if r.get("value") is not None else ""))[:12]
-            ev.append(f"Dialogue: 4,{_ts(ta)},{_ts(t1)},DcI,,0,0,0,,{{\\pos({bx + pad:.0f},{y + 24:.0f})\\fad(100,0)}}{lab}")
+            ev.append(f"Dialogue: 4,{_ts(ta)},{_ts(t1)},DcI,,0,0,0,,{{\\pos({bx + pad:.0f},{y + 24:.0f})\\fs{fs}\\fad(100,0)}}{lab}")
             if typ == "meter" and vals[k] is not None and vals[k] <= 12 and float(vals[k]).is_integer():
                 n = int(vals[k])                         # dots, like the benchmark ("●●●●●●●●● 9")
                 x = bx + bw - pad - 40 - n * 30
@@ -188,18 +205,18 @@ def data_card(dc: dict, t0: float, t1: float, font: str, W: int = 1080, top: flo
                     ev.append(_shape(4, ta + d * 0.05, t1, circle(x + d * 30 + 11, y + 24, 11),
                                      accent if k == 0 else "&HFFFFFF&", "&H00&", "\\fad(60,0)"))
                 ev.append(f"Dialogue: 4,{_ts(ta)},{_ts(t1)},DcR,,0,0,0,,{{\\pos({bx + bw - pad:.0f},{y + 24:.0f})"
-                          f"\\1c{accent}\\fad(100,0)}}{val}")
+                          f"\\fs44\\1c{accent}\\fad(100,0)}}{val}")
             elif typ == "meter" and vals[k] is not None:
-                full = bw * 0.38
-                x = bx + bw - pad - 120 - full
+                full = bw * 0.32
+                x = bx + bw - pad - 160 - full
                 frac = max(0.04, vals[k] / vmax)
                 ev.append(_shape(4, ta, t1, rrect(x, y + 10, full * frac, 28, 10), accent if k == 0 else "&HFFFFFF&",
                                  "&H00&", f"\\clip({x:.0f},0,{x:.0f},1920)\\t(0,400,\\clip({x:.0f},0,{x + full:.0f},1920))"))
                 ev.append(f"Dialogue: 4,{_ts(ta)},{_ts(t1)},DcR,,0,0,0,,{{\\pos({bx + bw - pad:.0f},{y + 24:.0f})"
-                          f"\\1c{accent}\\fad(100,0)}}{val}")
+                          f"\\fs44\\1c{accent}\\fad(100,0)}}{val}")
             else:
                 ev.append(f"Dialogue: 4,{_ts(ta)},{_ts(t1)},DcR,,0,0,0,,{{\\pos({bx + bw - pad:.0f},{y + 24:.0f})"
-                          f"\\1c{accent}\\fad(100,0)}}{val}")
+                          f"\\fs44\\1c{accent}\\fad(100,0)}}{val}")
         return ev
     return ev
 
@@ -209,4 +226,4 @@ def card_height(dc: dict) -> float:
     if typ == "versus":
         return 200
     n = len(dc.get("items") or dc.get("rows") or [])
-    return 96 + (60 if typ == "checklist" else 62) * max(1, n) + 16
+    return 96 + ROW * max(1, n) + 16

@@ -28,7 +28,8 @@ from . import secrets as X
 LANES = {
     "news": "something that happened in Indian gaming in the last 48 h (a creator, team, game, event)",
     "story": "why / how / rise / fall / comeback / record of a creator or team people search for now",
-    "versus": "two creators, teams or games compared with real numbers (see CHANNEL NUMBERS), with a surprising winner",
+    "versus": "a rivalry or a difference between two creators or teams that is a STORY (what happened between them, how one overtook "
+              "the other and why) - not a table of subs and views",
     "moment": "one scene of a NEW video or stream: a clutch, a fail, a rage, something funny or crazy - GTA 6, BGMI, any game",
     "esports": "BGMI tournament: the decisive moment or the human story behind a result (never a points table)",
     "trend": "a game or thing everybody plays now (Sheru Bhai, Indian Bikes, Minecraft, a new Indian game): what it is, why",
@@ -121,6 +122,7 @@ def _with_star(subs: list[dict], stars: list[dict]) -> list[dict]:
     if not stars:
         return subs
     names = {s["star"].lower() for s in stars}
+    subs = [s for s in subs if not (is_stats(s["subject"]) and any(n.lower() in names for n in s.get("names") or []))]
     rest = [s for s in subs if not any(n.lower() in names for n in s.get("names") or [])]
     more = [dict(s, star=next(n for n in s["names"] if n.lower() in names)) for s in subs if any(n.lower() in names for n in s.get("names") or [])]
     a, b, out = _unique(stars + more), list(rest), []
@@ -152,6 +154,32 @@ U / G / B video in "refs", at least 4 lanes of: {lanes}.
 Return JSON only, the same fields: {{"subjects": [{{"subject": "...", "lane": "...", "topic": "...", "names": ["..."], "refs": ["..."], "verify":
 "...", "search": "...", "search2": "...", "keywords": ["..."], "why": "..."}}]}}"""
 
+_STATS = re.compile(r"\bsubs?\b|subscriber|(more|fewer|less|double|triple|half|\d+ ?x|times)\b.{0,25}\bviews?\b|\bviews?\b.{0,25}\b(more|fewer|"
+                    r"less|double|triple|half|\d+ ?x|per (video|upload)|ahead)|who (gets|has) more|views per", re.I)
+
+
+def is_stats(text: str) -> bool:
+    """A table told as a story: subs against views, who has more. (No fact check stops these - we measure the numbers ourselves -
+    so nearly everything that survived was one of them.)"""
+    return bool(_STATS.search(text or ""))
+
+
+def _limit_stats(cfg: dict, subs: list[dict]) -> list[dict]:
+    """None when one was made in the last days, else only the best one. Never in the star's slot."""
+    from .scout import recent_titles
+    days = float((cfg.get("daily") or {}).get("stats_gap_days", 4))
+    room, out = not any(is_stats(t) for t in recent_titles(days)), []
+    for s in subs:
+        if is_stats(s["subject"]):
+            if s.get("star") or not room:
+                continue
+            room = False
+        out.append(s)
+    if len(out) < len(subs):
+        log(f"   {len(subs) - len(out)} \"subs against views\" idea(s) left out - we had enough of those")
+    return out
+
+
 # never made, whatever the jury says
 TABOO = re.compile(r"su[i*]cid|\bdeath of\b|passed away|dead body|\brape|molest|\bmms\b|leaked|girlfriend|boyfriend|dating|affair|"
                    r"breakup|divorce|\bpregnan|\bf\.?i\.?r\b|arrest|\bjail(ed)?\b(?!.*(gta|game))|cancer|hospital|\bcourt\b|lawsuit|defam|injunction|legal (notice|battle|action)|effemin|mannerism|\bgay\b|religio|hindu|muslim|"
@@ -163,12 +191,16 @@ make a 16-24 year old Indian gamer stop, watch to the end, argue in the comments
 
 LANES (use at least 4; at most {cap} of one): {lanes}
 
+WHAT BROKE OUT on channels like ours lately (learn the shape, the subjects are taken):
+{broke}
+
 MEASURED on this kind of channel (only to show what KIND wins - these subjects are used up by others: proposing one of
 them, or the same question with other words, is a failure):
  WON  "Why Techno Gamerz Ended His 54.3M GTA 5 Empire" 76K and "Scout vs Jonathan: From "Hacker" to Best Friends to
       Biggest Rivalry" 60K (channels with under 200 subscribers); "Goblin Left Team Soul?!" 320K; swamp python so long you
       can't see its end (GTA 6) 113K; our own best: Techno Gamerz exploring Vice City 21K
  LOST (50-600 views) an unknown YouTuber's clip told as "he did X", points tables, "went live", trailers, movies
+ TIRED "A has more subs, B has more views": we made five of these in five days. AT MOST ONE idea may be about subs or view counts.
 
 HOT (Shorts views in the last 24 h / this week): {heat}
 TRENDING GAMES in Hindi (typical Short of this week): {games}
@@ -202,10 +234,11 @@ first"], "refs": ["U3", "S12"], "verify": "2-3 facts to check", "search": "YouTu
 
 JURY = """You rate ideas for a small Hindi gaming Shorts channel (under 100 subscribers, so nobody watches out of
 loyalty). You did not write them and you get no credit for being kind. Real results for calibration:
- 9-10  "Why Techno Gamerz Ended His 54.3M GTA 5 Empire" (76K views on a 191-subscriber channel)
- 7-8   "GamerFleet Played Granny for 66 Hours", "GTA 6 Has a Swamp Python So Long You Can't See Its End"
+ 9-10  "Techno Gamerz Stole a Car in GTA 6, Then Registered It in His Name" (314K), "Scout vs Jonathan: From "Hacker" to Best
+       Friends to India's Biggest Rivalry" (247K on a 150-subscriber channel)
+ 7-8   "Techno Gamerz Went for Breakfast in GTA 6. It Was a Robbery" (107K), "Falak: The Grenade That Took 4 Years to Explode"
  5-6   "Techno Gamerz Bought a New House in GTA 6" (3K)
- 3-4   "Google Play Arena Day 2: Revenant XSpark Leads" (900)
+ 3-4   "X Has More Subs, Y Gets More Views" (1-2K; viewers have seen it), "Google Play Arena Day 2: Revenant XSpark Leads" (900)
  1-2   "A GTA 6 Player Drifted a Bike Across a Plaza" (80)
 Most ideas are a 4 to 6. Give 8+ only where you would bet your own money.
 
@@ -213,8 +246,10 @@ Most ideas are a 4 to 6. Give 8+ only where you would bet your own money.
 
 For each idea, 1-10:
  fans     how many Hindi gaming viewers know and care about this name / game / thing
- curious  is there ONE question you must see answered? (a title that already tells everything = 4 or less)
- payoff   is there a real answer that surprises, not "it depends" or "nobody knows"?
+ curious  is there ONE question you must see answered? A plain report ("X bought a house") = 4 or less. An event with a twist
+          ("Went for Breakfast. It Was a Robbery") does NOT give it away: you want to see how that happened.
+ payoff   is there a real answer or scene that surprises, not "it depends" or "nobody knows"? When it says what happens in the
+          video, the payoff is there to be seen.
  talk     will people argue, tag a friend, take a side?
  show     can it be SHOWN with real gaming videos, stream or match footage?
 Return JSON only: {{"ratings": [{{"i": 1, "fans": 6, "curious": 5, "payoff": 5, "talk": 4, "show": 7, "note": "the biggest
@@ -361,6 +396,22 @@ def _remember(cfg: dict, subjects: list[str]) -> None:
     write_json(p, old + [{"subject": s, "at": time.time()} for s in subjects])
 
 
+def _broke(cfg: dict) -> str:
+    try:
+        from .outliers import brief
+        return "\n".join(x for x in brief(cfg, 14).splitlines()[1:]) or "(no data)"
+    except Exception:  # noqa: BLE001
+        return "(no data)"
+
+
+def _to_watch(cfg: dict, refs: dict, stars: set) -> dict:
+    """The videos worth reading: the star's newest, then new uploads of creators our viewers know, breakouts first."""
+    from .gta import is_famous
+    t = [r for r in refs if r[0] == "T"][:6]
+    u = [r for r, v in refs.items() if r[0] == "U" and (v.get("who") in D.CHANNELS or is_famous(cfg, v["channel"])) and v.get("who") not in stars]
+    return {r: refs[r] for r in t + u}
+
+
 def meeting(cfg: dict, d: dict, n: int) -> tuple[list[dict], dict]:
     """(subjects, rated, best first; the videos behind the refs)"""
     from .. import llm
@@ -374,7 +425,7 @@ def meeting(cfg: dict, d: dict, n: int) -> tuple[list[dict], dict]:
     r, _ = llm.ask_json(cfg, MEETING.format(
         n=n, cap=max(3, n // 3), lanes="; ".join(f"{k} = {v}" for k, v in LANES.items()), heat=C.heat_text(d["heat"], 20).replace("\n", " "),
         games="; ".join(f"{g['name']} {D.human(g['median'])}" for g in d["games"]) or "?", numbers=_numbers_text(d["numbers"]) or "?",
-        ours=ours_t, news="; ".join(d["news"][:40]) or "(none)", sources="\n".join(lines), done="; ".join(done[:120]) or "(none)"),
+        broke=_broke(cfg), ours=ours_t, news="; ".join(d["news"][:40]) or "(none)", sources="\n".join(lines), done="; ".join(done[:120]) or "(none)"),
         task="script", key="subjects", max_tokens=9000, step="editor meeting")
     subs = _judge(cfg, _clean(r, refs, allr)[:n], d, allr, ours)
     if subs and n >= 6:                                     # the second draft answers the jury
@@ -391,7 +442,27 @@ def meeting(cfg: dict, d: dict, n: int) -> tuple[list[dict], dict]:
             raise
         except Exception as e:  # noqa: BLE001
             warn(f"   second draft skipped ({str(e)[:80]})")
-    return _with_star(subs, star_subjects(cfg, d, refs, allr, ours, done, used)), refs
+    star = star_subjects(cfg, d, refs, allr, ours, done, used)
+    who = set((cfg.get("daily") or {}).get("star_slot") or {})
+    try:
+        from .watch import watch_first
+        ev = [s for s in _clean({"subjects": watch_first(cfg, _to_watch(cfg, refs, who), who)}, refs, allr)
+              if not any(len(_w(s["subject"]) & _w(x)) >= 4 for x in done)]
+        ev = _judge(cfg, ev, d, allr, ours)
+        if ev:
+            log(f"   best event: {ev[0]['rating']}  {ev[0]['subject'][:80]}")
+    except llm.CreditsExhausted:
+        raise
+    except Exception as e:  # noqa: BLE001
+        warn(f"   watching first skipped ({str(e)[:80]})")
+        ev = []
+    star = _unique([s for s in ev if s.get("star")] + star)
+    return _limit_stats(cfg, _with_star(_unique([s for s in ev if not s.get("star")] + subs), star)), refs
+
+
+def _w(t: str) -> set:
+    from .radar import _words
+    return _words(t)
 
 
 def _unique(subs: list[dict]) -> list[dict]:
@@ -460,7 +531,8 @@ def _judge(cfg: dict, subs: list[dict], d: dict, allr: dict, ours: list[dict]) -
     if not subs:
         return []
     j, _ = llm.ask_json(cfg, JURY.format(ideas="\n".join(
-        f"{i}. [{s['lane']}] {s['subject']}  (about: {', '.join(s['names'][:3])}; evidence: "
+        f"{i}. [{s['lane']}] {s['subject']}  (" + (f"what happens in the video: {s['event'][:300]}; " if s.get("event") else "")
+        + f"about: {', '.join(s['names'][:3])}; evidence: "
         + "; ".join(allr[z]["title"][:60] for z in s["all_refs"][:2]) + ")" for i, s in enumerate(subs, 1))),
         task="write", key="ratings", max_tokens=4000, step="idea jury")
     for x in j.get("ratings") or []:
@@ -534,6 +606,12 @@ def _mine_moment(c: dict, s: dict, cfg: dict, media: Path) -> list[dict]:
     v = c["video"]
     if not c.get("main"):
         return C._mine(c, s, cfg, media)
+    if s.get("windows"):                                    # watched before: exactly the seconds where it happens
+        from .scout import mine_video
+        got = mine_video(cfg, {"url": v["url"], "title": v["title"], "views": v["views"], "hours": v.get("hours") or 0}, media,
+                         len(s["windows"]), windows=s["windows"])
+        if got:
+            return got
     g = "bgmi" if re.search(GAMES["bgmi"]["title_re"], v["title"], re.I) else "gta"
     return _moments({**v, "_game": g}, cfg, media)
 
@@ -552,6 +630,8 @@ def build(s: dict, cfg: dict, d: dict, refs: dict, learn: str, media: Path) -> d
     who = "" if famous else ("Indian viewers do not know this uploader: never his name in title or hooks - 'A GTA 6 player' / "
                              "'ek player', or lead with the thing itself.")
     prompt = C._idea_prompt({"kind": s["lane"]}).replace("CHECKED FACTS (", NOTES.get(s["lane"], "").replace("{who}", who)
+                                                         + (("\nWHAT HAPPENS (read in its transcript; tell this, as far as the scenes show it): "
+                                                             + re.sub(r"[{}]", "", s["event"])) if s.get("event") else "")
                                                          + "\n\nCHECKED FACTS (", 1)
     t = X.build_idea(s, cfg, media, learn, cl, 1 if s["lane"] == "moment" else 4,
                      mine=_mine_moment if s["lane"] == "moment" else C._mine,

@@ -401,6 +401,18 @@ Bigg Boss 1-2.7K, movies/OTT under 1.3K.
   the background is the frame that SHOWS the story (from the footage check), and the creator's face is the
   sharpest HD facecam frame, much bigger. Install rembg for a clean cut-out:  python -m pip install rembg onnxruntime
 
+### v32 - events instead of tables (29 Dec 2026)
+Five of our last seven Shorts were "A has more subs, B has more views". Reasons: we measure those numbers ourselves, so such ideas passed
+every fact check while better ones fell out; a comparison about him could take the Techno slot; and the meeting judged videos by
+their titles only. The Shorts that break out are events ("Techno Gamerz Stole a Car in GTA 6, Then Registered It in His Name" 314K).
+- **Watch first** (news/watch.py): before the meeting the agent reads the captions + most replayed seconds of ~14 new creator videos
+  (nothing is downloaded, every video once) and takes out real events: what he did -> the turn -> the end, with the seconds. The
+  Short is cut from exactly those seconds. `daily: watch_first`.
+- **Tables:** at most one in `stats_gap_days` (4), never in the star's slot, whatever lane they are filed under.
+- The meeting sees what broke out on channels like ours (real view counts), and the jury is calibrated with those.
+- **Cards** are bigger and never cut a label; words, cards and button go under the chin by themselves when a face fills the picture; no
+  screenshots of profiles, tweets or menus as filler.
+
 ### v31 - the Techno Gamerz slot (29 Dec 2026)
 Our own last 48 Shorts: Techno Gamerz 3,700 typical views (4 of our top 4), esports 1,200, other famous creators 1,100, GTA 6 with
 unknown players 406. So `daily` always looks for one story about him and makes it first:
