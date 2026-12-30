@@ -86,6 +86,11 @@ def cmd_daily(a, cfg):
     daily(cfg, make=a.count, ideas_only=a.ideas, fresh=a.new, engine=a.engine, open_page=not a.no_open)
 
 
+def cmd_clean(a, cfg):
+    from .news.cleanup import clean_media
+    clean_media(cfg, quiet=False)
+
+
 def cmd_heat(a, cfg):
     from .news.creators import show_heat
     show_heat(cfg)
@@ -544,6 +549,9 @@ def main(argv=None):
     dy.add_argument("--engine", choices=engines)
     dy.set_defaults(func=cmd_daily)
 
+    cl = sub.add_parser("clean", help="FREE: delete old downloaded source clips (work/news_media only) - daily does this by itself")
+    cl.set_defaults(func=cmd_clean)
+
     ht = sub.add_parser("heat", help="FREE: which creators / Indian gaming trends get the views today - no Claude calls")
     ht.set_defaults(func=cmd_heat)
 
@@ -652,7 +660,7 @@ def main(argv=None):
     cfg = load_config(a.config)
     if a.plan:
         cfg.setdefault("brain", {})["provider"] = "claude_code"
-    if a.cmd not in ("check", "auth", "discover", "schedule", "add-creator", "models", "approve", "reject", "pending", "radar", "heat"):
+    if a.cmd not in ("check", "auth", "discover", "schedule", "add-creator", "models", "approve", "reject", "pending", "radar", "heat", "clean"):
         need_binary("ffmpeg")
         need_binary("ffprobe")
     a.func(a, cfg)

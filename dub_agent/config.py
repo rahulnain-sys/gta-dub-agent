@@ -97,6 +97,8 @@ DEFAULTS: dict = {
                           ["Aur haan, subscribe kar lena.", "और हाँ, सब्सक्राइब कर लेना।"],
                           ["Subscribe kar lo, kal phir milte hain.", "सब्सक्राइब कर लो, कल फिर मिलते हैं।"]],
                 "question_roman": "Aapki kya raay hai?", "question_speak": "आपकी क्या राय है?"},
+        "media_keep_days": 3,         # downloaded source clips (work/news_media) older than this are deleted; 0 = keep
+        "media_max_gb": 25,           # ...and the oldest ones while the folder is bigger than this; 0 = no limit
         "same_voice": True,           # Shorts: only the channel voice (narrator_voices). At its daily limit the Short waits;
                                       # it is never voiced by another engine. false = the old fallback chain
         "cta_pause": 0.4,             # seconds of silence between the last question and the subscribe line
