@@ -401,6 +401,12 @@ Bigg Boss 1-2.7K, movies/OTT under 1.3K.
   the background is the frame that SHOWS the story (from the footage check), and the creator's face is the
   sharpest HD facecam frame, much bigger. Install rembg for a clean cut-out:  python -m pip install rembg onnxruntime
 
+### v33 - the clip cache cleans itself (30 Dec 2026)
+`work/news_media` had grown to 100 GB. `daily` now deletes, before and after a run, source clips older than 3 days
+(`news: media_keep_days`) and the oldest ones while the folder is over 25 GB (`media_max_gb`), never those of the last 12 hours. Only
+video files directly in that folder; `output`, `work/memory` and `work/moments` are never touched. By hand: `python -m dub_agent
+clean`. With less than 10 GB free the log says so.
+
 ### v32 - events instead of tables (29 Dec 2026)
 Five of our last seven Shorts were "A has more subs, B has more views". Reasons: we measure those numbers ourselves, so such ideas passed
 every fact check while better ones fell out; a comparison about him could take the Techno slot; and the meeting judged videos by

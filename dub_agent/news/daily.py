@@ -810,6 +810,8 @@ def run(cfg: dict, make: int | None = None, ideas_only: bool = False, fresh: boo
         conf["make"], conf["fill_to"] = make, min(make, conf["fill_to"])
     t0 = time.time()
     keep_awake()
+    from .cleanup import clean_media
+    clean_media(cfg)
     old = None if fresh else _unfinished(cfg)
     if old:
         batch = Path(old["dir"])
@@ -928,6 +930,7 @@ def run(cfg: dict, make: int | None = None, ideas_only: bool = False, fresh: boo
     state["finished"] = True
     write_json(_state_path(cfg), state)
     page = _report(cfg, batch, opts, state, desk)
+    clean_media(cfg)
     log(f"\nTODAY  ({(time.time() - t0) / 60:.0f} min)")
     for i, t in enumerate(opts):
         s = _status(batch / f"short_{i + 1:02d}")
