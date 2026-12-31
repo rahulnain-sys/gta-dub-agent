@@ -382,8 +382,9 @@ def _fetch(item: dict, ranges: list[tuple[float, float]], cfg: dict, work: Path,
         fmt = f"bv[height<={h}][dynamic_range=SDR]/bv*[height<={h}][dynamic_range=SDR]/bv*[height<={h}]"
     base = {"quiet": True, "noplaylist": True, "merge_output_format": "mp4", "socket_timeout": 30, "retries": 5,
             "format": fmt, **cookie_opts()}
+    from ..kick import is_kick
     try:
-        if dur > whole:
+        if dur > whole or is_kick(item["url"]):           # a Kick recording is hours long: NEVER the whole file (23 GB)
             from yt_dlp.utils import download_range_func
             item["sections"] = [s_ for s_ in item.get("sections") or [] if Path(s_.get("file", "")).exists()]
             todo = [m for m in _merge(ranges, dur) if not _covered(item, m[0], m[1])]
@@ -396,7 +397,12 @@ def _fetch(item: dict, ranges: list[tuple[float, float]], cfg: dict, work: Path,
                             external_downloader_args={"ffmpeg_o": ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "13",
                                                                    "-pix_fmt", "yuv420p"]
                                                       + (["-r", "30", "-f", "matroska"] if h > 1080 else [])})
-                ydl_download(item["url"], opts, 300 if h <= 1080 else 600, "HD sections download")
+                from ..kick import cut
+                if is_kick(item["url"]):
+                    for a, b in todo:
+                        cut(item["url"], a, b, media / f"{name}_sec_{a}.mp4", h)
+                else:
+                    ydl_download(item["url"], opts, 300 if h <= 1080 else 600, "HD sections download")
                 for a, b in todo:
                     f = _section_file(media, name, a)
                     if f:

@@ -175,20 +175,56 @@ def _candidates(cfg: dict, n: int, wide: bool = False, game: str = "gta", hours:
     return out[:n], r["topics"]
 
 
+_AT = re.compile(r"^(\S+?)@(\d[\d:.]*-\d[\d:.]*(?:,\d[\d:.]*-\d[\d:.]*)*)$")
+
+
+def parse_clip(arg: str) -> tuple[str, list[list[float]]]:
+    """"https://...@9:00-9:10,1:02:05-1:02:30" -> (link, [[540, 550], [3725, 3750]]). Without @ the link alone."""
+    def sec(t: str) -> float:
+        n = 0.0
+        for part in t.split(":"):
+            n = n * 60 + float(part)
+        return n
+    arg = arg.strip()
+    m = _AT.match(arg)
+    if not m:
+        if re.search(r"@[\d:.,-]*$", arg):
+            raise SystemExit(f"These minutes are not readable: {arg}\n  Write them like this: \"<link>@9:00-9:10\"")
+        return arg, []
+    out = []
+    for w in m.group(2).split(","):
+        try:
+            a, b = (sec(t) for t in w.split("-"))
+        except ValueError:
+            raise SystemExit(f"These minutes are not readable: {w}  (write 9:00-9:10)") from None
+        if not a < b or b - a > 180:
+            raise SystemExit(f"{w}: the end must come after the start, and one piece may be at most 3 minutes long")
+        while b - a > 50:                                   # one look of the AI covers about 45 s
+            out.append([a, a + 45])
+            a += 45
+        out.append([a, b])
+    return m.group(1), out
+
+
 def _from_url(url: str, game: str) -> dict:
     """Ideas from ONE video the user (or the radar) names."""
     import time
 
     from ..discover import _ydl
-    with _ydl({"noplaylist": True}) as y:
-        i = y.extract_info(url, download=False) or {}
+    from ..kick import is_kick, read_info
+    if is_kick(url):
+        i = read_info(url)
+    else:
+        with _ydl({"noplaylist": True}) as y:
+            i = y.extract_info(url, download=False) or {}
     if not i.get("id"):
         raise SystemExit(f"YouTube did not give this video: {url}  (check the link and cookies.txt)")
     ts = i.get("timestamp") or i.get("release_timestamp")
     h = max(0.3, (time.time() - ts) / 3600) if ts else 24.0
     v = int(i.get("view_count") or 0)
     return {"title": i.get("title") or "", "channel": i.get("channel") or "", "handle": i.get("uploader_id") or "",
-            "channel_id": i.get("channel_id") or "", "url": f"https://www.youtube.com/watch?v={i['id']}", "views": v,
+            "channel_id": i.get("channel_id") or "", "url": (f"https://www.youtube.com/watch?v={i['id']}" if "youtu" in url
+                                                      else i.get("webpage_url") or url), "views": v,
             "hours": h, "hours_exact": bool(ts), "group": "gaming", "_game": game, "radar": 50.0,
             "speed": v / max(1.0, h), "tag": f"{h:.0f}h old | {v / max(1.0, h) / 1000:.1f}K views/h"}
 
@@ -348,6 +384,109 @@ def _one(x: dict, cfg: dict, media: Path, learn: str, topics: list | None = None
     return out
 
 
+CHOSEN = """
+
+THE EDITOR CHOSE THESE CLIPS, and this overrides what is said above about one video: the scenes come from {n} videos, v1 to v{n}, in the
+order of the story:
+{vids}
+Write exactly ONE idea that tells them as one story, in this order, with every video in it (key_refs from each of them).
+WHAT HAPPENS IN THEM, from the editor, who has watched them in full size: {story}
+The scene list was made from small pictures: it often cannot read the kill feed, says "a player" and misses who that is. So take names,
+teams, day, weapon and result from the editor, and build the story on that. Only where a scene clearly shows something else, leave
+that point out and name it in "missing". Add nothing that neither the editor nor the scenes nor the words said give you. The
+transcripts are machine-made and garble names; the editor's spelling is right. on_screen: say it with these names.
+Real people: neutral, no side taken, no insult of our own. A remark is quoted as it was said, with who said it and where; if he said he
+did not know who it was, that belongs in the story. A joke stays a joke. Never "exposed", "destroyed him", "beef", "war".
+The title names the people the story is about (2 at most), not the uploader of the clips.
+Add to the idea: "names": ["the people the story is about, most important first"], "missing": "" or what is not supported."""
+
+
+def _captions_at(url: str, windows: list) -> str:
+    """What YouTube's captions say in these seconds (better with names than our own small listening model)."""
+    if "youtu" not in url:
+        return ""
+    try:
+        from .watch import read_video
+        r = read_video(url, 400000)
+    except Exception:  # noqa: BLE001
+        return ""
+    out = []
+    for ln in (r or {}).get("tx", "").splitlines():
+        m = re.match(r"\[(\d+):(\d+)\] (.*)", ln)
+        if m:
+            t = int(m.group(1)) * 60 + int(m.group(2))
+            if any(a - 14 <= t <= b for a, b in windows):
+                out.append(m.group(3))
+    return " ".join(out)[:900]
+
+
+def _chosen(cfg: dict, clips: list[tuple[str, list]], game: str, story: str, media: Path, learn: str) -> list[dict]:
+    """ONE Short from exactly these minutes of these videos (YouTube or Kick), in this order."""
+    from .. import llm
+    from .make import _merge_same_video
+    from .scout import mine_video
+    from .writer import scene_catalog
+    items, moms, srcs, saids, lost = [], [], [], [], []
+    for link, win in clips:
+        try:
+            x = dict(_from_url(link, game), _note=story)
+            got = mine_video(cfg, x, media, len(win), windows=win) if win else _moments(x, cfg, media)
+        except llm.CreditsExhausted:
+            raise
+        except Exception as e:  # noqa: BLE001
+            warn(f"   {link}: {str(e)[:140]}")
+            got = []
+        if not got:
+            lost.append(link)
+            continue
+        cap = _captions_at(x["url"], win) if win else ""
+        moms += got
+        srcs.append(x)
+        saids.append((cap + " | " if cap else "") + " ".join(m.get("said") or "" for m in got)[:900])
+        items += [{"id": m["id"], "url": m["url"], "title": m["title"], "channel": m["creator"], "duration": m["duration"],
+                   "scenes": m["scenes"], "prescanned": True,
+                   "lowres_sections": [{"start": m["start"], "end": m["end"], "file": m.get("clip", "")}]} for m in got]
+        log(f"   {x['channel']}: {x['title'][:50]} - {len(got)} piece(s) watched")
+    if lost:                                                # a story with a hole in it is worse than no story
+        raise SystemExit("No idea made, because these clips could not be loaded:\n  " + "\n  ".join(lost))
+    items = _merge_same_video(items)
+    by = {it["id"]: k for k, it in enumerate(items, 1)}
+    order = list(dict.fromkeys(m["id"] for m in moms))
+    g, titles = GAMES[game], " + ".join(x["title"][:60] for x in srcs)
+    vids = "\n".join(f"  v{by[i]}: {next(it for it in items if it['id'] == i)['channel']} - "
+                     f"{next(it for it in items if it['id'] == i)['title'][:80]}" for i in order)
+    said = "\n".join(f"v{by[m]}: {s}" for m, s in zip([next(z["id"] for z in moms if z["url"] == x["url"]) for x in srcs], saids))
+    rules = {"title_shape": f'"<Name> <did a specific thing>. <Short twist>." about {g["label"]};', "who": "Our viewers know these players.",
+             "hook_c": "name + surprise"}
+    p = IDEA.format(lens=g["lens"], cover_eg=g["cover_eg"], **rules, game=g["label"], channel="several videos", title=titles,
+                    views=sum(int(x.get("views") or 0) for x in srcs), hours=min(float(x.get("hours") or 0) for x in srcs),
+                    cat=scene_catalog(items, 40, 0.0)[:14000], said=said or "(none)", learn=learn, momentum="chosen by the editor",
+                    rising=topics_text([])) + CHOSEN.format(n=len(items), vids=vids, story=story or "(nothing given)")
+    r, _ = llm.ask_json(cfg, p, task="write", key="ideas", max_tokens=5000, step="idea from footage")
+    ideas = [i for i in (r.get("ideas") or []) if isinstance(i, dict) and i.get("title")
+             and len([b for b in i.get("story") or [] if b]) >= 3][:1]
+    if not ideas:
+        log(f"   no story in these clips: {str(r.get('why_not') or '')[:200]}")
+        return []
+    i = ideas[0]
+    names = [str(n) for n in i.get("names") or [] if n][:4] or [srcs[0]["channel"]]
+    t = make_topic(i, items, moms, said, [{k: x.get(k) for k in ("title", "channel", "url", "views", "hours")} for x in srcs], game,
+                   50.0, "chosen by you", famous=True)
+    t.update({"creator": names[0], "names": names + [g["label"]], "why_now": f"{len(srcs)} video(s) you chose"})
+    f = t["_facts"]
+    f["people"] = names
+    f["sources"] = [{"title": f"{x['channel']}: {x['title']}", "url": x["url"]} for x in srcs]
+    f["confirmed"] = ["On screen in the clips: " + str(i.get("on_screen") or "")] + (
+        ["Seen in the clips by the editor: " + story] if story else []) + [f"Said in the clips (machine transcript) {s}"
+                                                                                  for s in said.splitlines() if len(s) > 8]
+    unused = [f"v{k}" for k in by.values() if not any(str(z).startswith(f"v{k}#") for z in t["key_refs"])]
+    if unused:
+        warn("   not in the story: " + ", ".join(unused))
+    if i.get("missing"):
+        warn("   left out, the clips do not carry it: " + str(i["missing"])[:300])
+    return [t]
+
+
 def make_topic(i: dict, items: list[dict], moms: list[dict], said: str, srcs: list[dict], game: str, radar: float,
                momentum: str, famous: bool) -> dict:
     """One idea (Claude's JSON) + its scanned clips -> the topic dict that `pick` turns into a Short."""
@@ -384,19 +523,27 @@ def make_topic(i: dict, items: list[dict], moms: list[dict], said: str, srcs: li
 
 
 def gta_options(cfg: dict, videos: int = 8, wide: bool = False, games: list[str] | None = None,
-                hours: float | None = None, url: str | None = None) -> Path:
+                hours: float | None = None, url: str | list[str] | None = None, story: str = "") -> Path:
     """games: ["gta"] (default), ["bgmi"] or both - `videos` videos are watched PER game: the ones breaking out in
-    the last 24 h (or `hours`). url = make ideas from this one video."""
+    the last 24 h (or `hours`). url = make ideas from this one video; several, or with minutes ("<link>@9:00-9:10") = one
+    Short from exactly those pieces, `story` = what it should tell."""
     from .. import llm
     games = [g for g in (games or ["gta"]) if g in GAMES] or ["gta"]
     labels = " + ".join(GAMES[g]["label"] for g in games)
+    clips = [parse_clip(u) for u in ([url] if isinstance(url, str) else url or [])]
     stamp = dt.datetime.now().strftime("%Y%m%d_%H%M")
     batch = ensure_dir(Path(cfg["output_dir"]) / f"{stamp}_options")
+    if len(clips) > 1 or story or any(w for _u, w in clips):
+        if not clips:
+            raise SystemExit("--story needs the clips too: --url \"<link>@9:00-9:10\" \"<link>@28:35-29:20\"")
+        log(f"One Short from the {len(clips)} video(s) you chose ({llm.brain_name(cfg)})")
+        opts = _chosen(cfg, clips, games[0], story, Path(cfg["work_dir"]) / "moments", _learn(cfg))
+        return save_options(cfg, batch, opts, games[0], labels)
     log(f"Footage first: the {labels} videos breaking out now -> their most hyped moments -> Shorts ideas "
         f"({llm.brain_name(cfg)})")
     topics: dict = {}
-    if url:
-        cands = [_from_url(url, games[0])]
+    if clips:
+        cands = [_from_url(clips[0][0], games[0])]
     else:
         cands = []
         for g in games:

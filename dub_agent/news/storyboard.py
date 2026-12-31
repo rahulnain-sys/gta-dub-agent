@@ -59,7 +59,7 @@ For EVERY line choose the exact shots. Rules:
   NEW card when a number needs to be seen (max 2 in the Short, numbers only from the facts):
   {{"type": "meter", "title": "MOST VIEWED", "rows": [{{"label": "GRANNY", "value": 65}}, {{"label": "MINECRAFT", "value": 21}}]}}
   or {{"type": "scoreboard", "title": "...", "rows": [{{"label": "...", "value": "65M"}}]}} or
-  {{"type": "versus", "title": "...", "a": "...", "b": "..."}}
+  {{"type": "versus", "title": "...", "a": "...", "b": "...", "sep": "or" when the viewer chooses, "vs" when two sides face each other}}
 - "captions": "low" when the line's shots are a big full-screen face (the words normally sit on the chin), else "normal".
 - "label": a new 2-4 word section label in CAPS, or "" to keep it.
 - "cut": true removes a line that has no fitting picture, repeats another line or says nothing (never the first or last).

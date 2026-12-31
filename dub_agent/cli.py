@@ -105,7 +105,7 @@ def cmd_gta(a, cfg):
     from .news.gta import gta_options
     games = ["gta", "bgmi"] if a.game == "all" else [a.game]
     gta_options(cfg, videos=max(1, a.videos or int(cfg["news"].get("gta_videos", 8))), wide=a.wide, games=games,
-                hours=a.hours, url=a.url)
+                hours=a.hours, url=a.url, story=a.story or "")
 
 
 def cmd_pick(a, cfg):
@@ -527,7 +527,9 @@ def main(argv=None):
     gt.add_argument("--game", choices=["gta", "bgmi", "all"], default="gta",
                     help="gta (default) | bgmi = BGMI creator streams, official tournaments, watch parties | all")
     gt.add_argument("--hours", type=float, help="only videos of the last N hours, e.g. 6 (default 24, more on a quiet day)")
-    gt.add_argument("--url", help="make ideas from this one video (e.g. one the radar found)")
+    gt.add_argument("--url", nargs="+", help="make ideas from this one video. Several links (YouTube or Kick), each with the minutes "
+                    "you want, make ONE Short: \"<link>@9:00-9:10\" \"<link>@28:35-29:20\"")
+    gt.add_argument("--story", help="with --url: what the Short should tell, in your words")
     gt.set_defaults(func=cmd_gta)
 
     fx = sub.add_parser("fix", help="repair a finished Short: re-pick every shot by looking at the frames, render, review, repair")

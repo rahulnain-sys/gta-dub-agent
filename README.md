@@ -401,6 +401,17 @@ Bigg Boss 1-2.7K, movies/OTT under 1.3K.
   the background is the frame that SHOWS the story (from the footage check), and the creator's face is the
   sharpest HD facecam frame, much bigger. Install rembg for a clean cut-out:  python -m pip install rembg onnxruntime
 
+### v34 - one Short from the minutes you choose, Kick included (31 Dec 2026)
+```
+python -m dub_agent --plan gta --game bgmi --url "<link>@5:10:02-5:10:42" "<link>@28:35-29:20" --story "who is who and what happens"
+```
+- `--url` takes several links (YouTube or Kick), each with the minutes you want (`@from-to`, more pieces with a comma) and makes ONE
+  Short from exactly those pieces, in that order. `--story` = what happens in them: the AI looks at small pictures and cannot
+  read the kill feed, so names and results come from you - only write what you have seen yourself. If a clip cannot be loaded,
+  nothing is made (no story with a hole in it).
+- Comparison cards can say "VS" (two sides) instead of "or" (a question to the viewer).
+- **Kick recordings** (dub_agent/kick.py): only the 10-second pieces inside the range are loaded; yt-dlp + ffmpeg fail on a 6-hour stream.
+
 ### v33 - the clip cache cleans itself (30 Dec 2026)
 `work/news_media` had grown to 100 GB. `daily` now deletes, before and after a run, source clips older than 3 days
 (`news: media_keep_days`) and the oldest ones while the folder is over 25 GB (`media_max_gb`), never those of the last 12 hours. Only

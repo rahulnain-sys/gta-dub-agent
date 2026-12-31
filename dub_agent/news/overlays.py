@@ -130,7 +130,8 @@ def data_card(dc: dict, t0: float, t1: float, font: str, W: int = 1080, top: flo
         if not (a and b):
             return ev
         aw, bw2 = text_w(a, font, 40) + 60, text_w(b, font, 40) + 60
-        ow = text_w("or", font, 30) + 30
+        sep = "VS" if str(dc.get("sep") or "").lower() == "vs" else "or"      # "or" = a question to the viewer
+        ow = text_w(sep, font, 30) + 30
         inner = aw + bw2 + ow
         title, ts = _fit(title, font, 38, W - 200)
         bw = max(inner, text_w(title, font, ts) + 20) + 2 * pad
@@ -143,7 +144,7 @@ def data_card(dc: dict, t0: float, t1: float, font: str, W: int = 1080, top: flo
         ev.append(_shape(4, t0 + 0.15, t1, rrect(x0, y0, aw, 70, 14), accent, "&H00&", pop))
         ev.append(f"Dialogue: 5,{_ts(t0 + 0.15)},{_ts(t1)},DcC,,0,0,0,,{{\\pos({x0 + aw / 2:.0f},{y0 + 36:.0f}){pop}}}{a}")
         ev.append(f"Dialogue: 5,{_ts(t0 + 0.15)},{_ts(t1)},DcI,,0,0,0,,{{\\an5\\pos({x0 + aw + ow / 2:.0f},{y0 + 36:.0f})"
-                  f"\\fs30{pop}}}or")
+                  f"\\fs30{pop}}}{sep}")
         xb = x0 + aw + ow
         ev.append(_shape(4, t0 + 0.3, t1, rrect(xb, y0, bw2, 70, 14), green, "&H00&", pop))
         ev.append(f"Dialogue: 5,{_ts(t0 + 0.3)},{_ts(t1)},DcC,,0,0,0,,{{\\pos({xb + bw2 / 2:.0f},{y0 + 36:.0f}){pop}}}{b}")
