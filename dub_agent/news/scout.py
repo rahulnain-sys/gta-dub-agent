@@ -289,8 +289,12 @@ def mine_video(cfg: dict, x: dict, media: Path, k: int = 2, sample_if_no_heatmap
     media.mkdir(parents=True, exist_ok=True)
     if info is None:
         try:
-            with yt_dlp.YoutubeDL({"quiet": True, "skip_download": True, "noplaylist": True, **cookie_opts()}) as y:
-                info = y.extract_info(x["url"], download=False)
+            from ..kick import is_kick, read_info
+            if is_kick(x["url"]):
+                info = read_info(x["url"])
+            else:
+                with yt_dlp.YoutubeDL({"quiet": True, "skip_download": True, "noplaylist": True, **cookie_opts()}) as y:
+                    info = y.extract_info(x["url"], download=False)
         except Exception as e:  # noqa: BLE001
             if any(w in str(e).lower() for w in _BLOCK_WORDS):
                 raise VideoBlocked("YouTube asks to sign in / confirm age for this video - refresh cookies.txt") from None
@@ -319,7 +323,11 @@ def mine_video(cfg: dict, x: dict, media: Path, k: int = 2, sample_if_no_heatmap
                     "download_ranges": download_range_func(None, [(a, b)]), "force_keyframes_at_cuts": True,
                     **cookie_opts()}
             try:
-                ydl_download(x["url"], opts, 120, "moment download")
+                from ..kick import cut, is_kick
+                if is_kick(x["url"]):
+                    cut(x["url"], a, b, clip, 360, 23)
+                else:
+                    ydl_download(x["url"], opts, 120, "moment download")
             except Exception as e2:  # noqa: BLE001
                 warn(f"   moment download failed ({str(e2)[:60]})")
                 continue
@@ -329,6 +337,9 @@ def mine_video(cfg: dict, x: dict, media: Path, k: int = 2, sample_if_no_heatmap
                 f"{info.get('channel', '')}. Chapters: {chapters or 'n/a'}. Describe exactly what happens (who does "
                 "what, what is funny/surprising/emotional, what objects/cars/places are on screen), so a writer can "
                 "tell it as a 45-second story." + (EVENT_NOTE if event else ""))
+        if x.get("_note"):                       # small pictures hide the names in the kill feed
+            note += ("\nThe editor watched this video and says what happens in it (use these names where the picture fits, and only "
+                     "there): " + str(x["_note"])[:700])
         from .sync import transcribe
         said = transcribe(clip, cfg, 0.0, None, offset=a, max_chars=900)
         if said:
