@@ -59,6 +59,8 @@ HIS NUMBERS, measured today: {numbers}
 OUR SHORTS ABOUT HIM so far, with views - learn from them, never the same story again: {ours}
 DONE OR OFFERED ALREADY: {done}
 
+The scene a video is NAMED after ("Stealing a supercar from a truck") is its strongest one: propose it first, told with the twist
+inside it. That other channels tell it too is no reason to skip it - only our own list above is.
 What worked: him DOING something in a video that raises a question (what did he find, what went wrong, what does it cost,
 why did he do that), and a question about his career that can really be answered. At least half "moment" (one of his own
 videos above in "refs": its surprise, turn, fail or reveal); the rest "story" (provable from pages or his own channel).
@@ -118,17 +120,19 @@ def star_subjects(cfg: dict, d: dict, refs: dict, allr: dict, ours: list[dict], 
 
 
 def _with_star(subs: list[dict], stars: list[dict]) -> list[dict]:
-    """Best star subject first, then in turns with the others: his slot is filled early, the others are not starved."""
+    """Best star subject first, then two others for every one of his: his slot is filled early, and since only one of his is
+    made a day, most of the work goes into the others."""
     if not stars:
-        return subs
+        return sorted(subs, key=lambda s: -pull(s))
+    subs = sorted(subs, key=lambda s: -pull(s))
     names = {s["star"].lower() for s in stars}
     subs = [s for s in subs if not (is_stats(s["subject"]) and any(n.lower() in names for n in s.get("names") or []))]
     rest = [s for s in subs if not any(n.lower() in names for n in s.get("names") or [])]
     more = [dict(s, star=next(n for n in s["names"] if n.lower() in names)) for s in subs if any(n.lower() in names for n in s.get("names") or [])]
     a, b, out = _unique(stars + more), list(rest), []
     while a or b:
-        out += a[:1] + b[:1]
-        a, b = a[1:], b[1:]
+        out += a[:1] + b[:2]
+        a, b = a[1:], b[2:]
     return out
 
 
@@ -154,7 +158,7 @@ U / G / B video in "refs", at least 4 lanes of: {lanes}.
 Return JSON only, the same fields: {{"subjects": [{{"subject": "...", "lane": "...", "topic": "...", "names": ["..."], "refs": ["..."], "verify":
 "...", "search": "...", "search2": "...", "keywords": ["..."], "why": "..."}}]}}"""
 
-_STATS = re.compile(r"\bsubs?\b|subscriber|(more|fewer|less|double|triple|half|\d+ ?x|times)\b.{0,25}\bviews?\b|\bviews?\b.{0,25}\b(more|fewer|"
+_STATS = re.compile(r"\bsubs?\b|subscriber|kaun (kitna )?aage|who('s| is) (ahead|bigger)|(more|fewer|less|double|triple|half|\d+ ?x|times)\b.{0,25}\bviews?\b|\bviews?\b.{0,25}\b(more|fewer|"
                     r"less|double|triple|half|\d+ ?x|per (video|upload)|ahead)|who (gets|has) more|views per", re.I)
 
 
@@ -165,19 +169,44 @@ def is_stats(text: str) -> bool:
 
 
 def _limit_stats(cfg: dict, subs: list[dict]) -> list[dict]:
-    """None when one was made in the last days, else only the best one. Never in the star's slot."""
+    """Comparisons (subs against views, A vs B): none when one was made in the last days, else only the best one. Never in the
+    star's slot."""
     from .scout import recent_titles
     days = float((cfg.get("daily") or {}).get("stats_gap_days", 4))
-    room, out = not any(is_stats(t) for t in recent_titles(days)), []
+    room, out = not (any(is_stats(t) for t in recent_titles(days)) or _recent_lane("versus", days)), []
     for s in subs:
-        if is_stats(s["subject"]):
+        if is_stats(s["subject"]) or s.get("lane") == "versus":
             if s.get("star") or not room:
                 continue
             room = False
         out.append(s)
     if len(out) < len(subs):
-        log(f"   {len(subs) - len(out)} \"subs against views\" idea(s) left out - we had enough of those")
+        log(f"   {len(subs) - len(out)} comparison idea(s) left out - we had enough of those")
     return out
+
+
+# One surprising moment of one known person beats everything else. 2 Jan 2027, same creators on The Gaming Kaand (a channel like
+# ours) and here: Jonathan 128K "Spent 2 Lakh UC. The Golden X-Suit Was Still Locked" / 2K; GamerFleet 75K "Followed His Village
+# Leader. He Was the Hackers' Spy" / 2K "GamerFleet vs BeastBoyShub"; esports results 1-3K on both. So between two ideas with about
+# the same rating the moment is built and made first.
+PULL = {"moment": 0.5, "news": 0.2, "esports": -0.4, "versus": -0.8}
+
+
+def pull(t: dict) -> float:
+    """The order in which ideas are built and made (the rating itself stays honest)."""
+    return float(t.get("rating") or 0) + PULL.get(str(t.get("lane") or ""), 0.0) - (0.5 if is_stats(str(t.get("title") or t.get("subject") or "")) else 0.0)
+
+
+def main_name(t: dict) -> str:
+    return str((t.get("names") or [""])[0]).lower()
+
+
+def _recent_lane(lane: str, days: float) -> bool:
+    from .scout import HISTORY
+    try:
+        return any(h.get("lane") == lane and h.get("made", 0) >= time.time() - days * 86400 for h in read_json(HISTORY)) if HISTORY.exists() else False
+    except Exception:  # noqa: BLE001
+        return False
 
 
 # never made, whatever the jury says
@@ -189,7 +218,10 @@ MEETING = """You are the editor-in-chief of "Khabar Yaha Waha Ki", Hindi voice-o
 gaming YouTube. This is the morning meeting. Below is everything the desk found. Propose the {n} subjects that would
 make a 16-24 year old Indian gamer stop, watch to the end, argue in the comments and subscribe.
 
-LANES (use at least 4; at most {cap} of one): {lanes}
+LANES: {lanes}
+At least half of your subjects are "moment": ONE surprising thing ONE known person did in a new video or stream, with its end. The
+rest from at least 2 other lanes, at most {cap} of one, at most one "versus". At most a third about the same person: name at least
+6 different creators.
 
 WHAT BROKE OUT on channels like ours lately (learn the shape, the subjects are taken):
 {broke}
@@ -199,6 +231,10 @@ them, or the same question with other words, is a failure):
  WON  "Why Techno Gamerz Ended His 54.3M GTA 5 Empire" 76K and "Scout vs Jonathan: From "Hacker" to Best Friends to
       Biggest Rivalry" 60K (channels with under 200 subscribers); "Goblin Left Team Soul?!" 320K; swamp python so long you
       can't see its end (GTA 6) 113K; our own best: Techno Gamerz exploring Vice City 21K
+ WON  moments on a channel as small as ours, last week: "Jonathan Spent 2 Lakh UC. The Golden X-Suit Was Still Locked" 128K,
+      "GamerFleet Followed His Minecraft Village Leader. He Was The Hackers' Spy" 75K, "CarryMinati Won At Chess On MrBeast's Set By
+      Accident. Then He Asked To Undo It" 35K, "Techno Gamerz Stole A Lamborghini From A Moving Truck" 18K - made 8 to 39 hours
+      after the creator's upload. The same people as a comparison on OUR channel: 2K
  LOST (50-600 views) an unknown YouTuber's clip told as "he did X", points tables, "went live", trailers, movies
  TIRED "A has more subs, B has more views": we made five of these in five days. AT MOST ONE idea may be about subs or view counts.
 
@@ -236,9 +272,11 @@ JURY = """You rate ideas for a small Hindi gaming Shorts channel (under 100 subs
 loyalty). You did not write them and you get no credit for being kind. Real results for calibration:
  9-10  "Techno Gamerz Stole a Car in GTA 6, Then Registered It in His Name" (314K), "Scout vs Jonathan: From "Hacker" to Best
        Friends to India's Biggest Rivalry" (247K on a 150-subscriber channel)
+ 8-9   "Jonathan Spent 2 Lakh UC. The Golden X-Suit Was Still Locked" (128K), "GamerFleet Followed His Village Leader. He Was the
+       Hackers' Spy" (75K) - both from channels with under 500 subscribers
  7-8   "Techno Gamerz Went for Breakfast in GTA 6. It Was a Robbery" (107K), "Falak: The Grenade That Took 4 Years to Explode"
  5-6   "Techno Gamerz Bought a New House in GTA 6" (3K)
- 3-4   "X Has More Subs, Y Gets More Views" (1-2K; viewers have seen it), "Google Play Arena Day 2: Revenant XSpark Leads" (900)
+ 3-4   "X Has More Subs, Y Gets More Views", "GamerFleet vs BeastBoyShub: Who Is Ahead?" (1-2K; viewers have seen it), "Google Play Arena Day 2: Revenant XSpark Leads" (900)
  1-2   "A GTA 6 Player Drifted a Bike Across a Plaza" (80)
 Most ideas are a 4 to 6. Give 8+ only where you would bet your own money.
 
@@ -349,12 +387,13 @@ def _video(x: dict) -> dict:
 
 
 def _sources(d: dict, used: set) -> tuple[list[str], dict, dict]:
+    from .radar import ADULT
     refs, lines, allr = {}, [], {}
     for tag, rows, n in (("U", d["uploads"], 40), ("G", d["gta"], 24), ("B", d["bgmi"], 24)):
         k = 0
         for x in rows:
             v = _video(x)
-            if k >= n or v["id"] in used or not C._usable(v) or v["id"] in {o["id"] for o in refs.values()}:
+            if k >= n or v["id"] in used or ADULT.search(v["title"]) or not C._usable(v) or v["id"] in {o["id"] for o in refs.values()}:
                 continue
             k += 1
             refs[f"{tag}{k}"] = v
@@ -407,8 +446,13 @@ def _broke(cfg: dict) -> str:
 def _to_watch(cfg: dict, refs: dict, stars: set) -> dict:
     """The videos worth reading: the star's newest, then new uploads of creators our viewers know, breakouts first."""
     from .gta import is_famous
-    t = [r for r in refs if r[0] == "T"][:6]
-    u = [r for r, v in refs.items() if r[0] == "U" and (v.get("who") in D.CHANNELS or is_famous(cfg, v["channel"])) and v.get("who") not in stars]
+    t = [r for r in refs if r[0] == "T"][:4]
+    u, per = [], {}
+    for r, v in refs.items():                               # two videos per person: ten creators are read, not one three times
+        w = str(v.get("who") or v["channel"])
+        if r[0] == "U" and (v.get("who") in D.CHANNELS or is_famous(cfg, v["channel"])) and w not in stars and per.get(w, 0) < 2:
+            per[w] = per.get(w, 0) + 1
+            u.append(r)
     return {r: refs[r] for r in t + u}
 
 
@@ -477,17 +521,19 @@ def _unique(subs: list[dict]) -> list[dict]:
 
 
 def _clean(r: dict, refs: dict, allr: dict) -> list[dict]:
+    from .radar import ADULT
     subs = []
     for s in r.get("subjects") or []:
         if not isinstance(s, dict) or not s.get("subject"):
             continue
         s["lane"] = str(s.get("lane") or "story").lower()
         s["lane"] = s["lane"] if s["lane"] in LANES else "story"
-        s["names"] = [str(x) for x in s.get("names") or [] if str(x).strip()]
+        s["names"] = [C.known_name(str(x)) for x in s.get("names") or [] if str(x).strip()]
+        s["subject"] = C.known_name(str(s["subject"]))
         s["keywords"] = [str(x) for x in s.get("keywords") or [] if str(x).strip()] or s["names"][:1]
         s["all_refs"] = [str(z) for z in s.get("refs") or [] if str(z) in allr]
         s["refs"] = [z for z in s["all_refs"] if z in refs]
-        if TABOO.search(f"{s['subject']} {s.get('verify', '')}"):
+        if TABOO.search(f"{s['subject']} {s.get('verify', '')}") or ADULT.search(s["subject"]):
             log(f"   not for us: {s['subject'][:70]}")
         elif _used_up(s["subject"]):
             continue
@@ -507,6 +553,8 @@ def told_already(s: dict) -> str:
     kw = re.findall(r"[\w.]+", topic.lower())
     if s["lane"] not in TIMELY or not kw or len(" ".join(kw)) < 5:
         return ""
+    if s["lane"] == "news" and C.named(topic, s.get("names") or []):
+        return ""                                           # "Scout is back" finds his old comebacks; the fact check knows the real date
     seen = {}
     for sp in (WEEK_SHORTS, "EgIQCQ%3D%3D"):                # this week + any time
         for x in search_shorts(topic, sp):
@@ -627,8 +675,8 @@ def build(s: dict, cfg: dict, d: dict, refs: dict, learn: str, media: Path) -> d
         cl = [{"video": main, "window": None, "main": True}] + [c for c in cl if c["video"]["id"] != main["id"]
                                                                and c["video"]["channel"] == main["channel"]][:1]
         famous = is_famous(cfg, main["channel"]) or bool(main.get("who"))
-    who = "" if famous else ("Indian viewers do not know this uploader: never his name in title or hooks - 'A GTA 6 player' / "
-                             "'ek player', or lead with the thing itself.")
+    who = "" if famous else ("Indian viewers do not know this uploader: never his name in title or hooks, and never 'A GTA 6 Player ...' "
+                             "(36-420 views): lead with the THING itself - 'GTA 6 Has a ...', 'This Bike in GTA 6 ...'.")
     prompt = C._idea_prompt({"kind": s["lane"]}).replace("CHECKED FACTS (", NOTES.get(s["lane"], "").replace("{who}", who)
                                                          + (("\nWHAT HAPPENS (read in its transcript; tell this, as far as the scenes show it): "
                                                              + re.sub(r"[{}]", "", s["event"])) if s.get("event") else "")
@@ -675,7 +723,7 @@ def build(s: dict, cfg: dict, d: dict, refs: dict, learn: str, media: Path) -> d
 # ------------------------------------------------------------------------------------------------ the day
 def _choose(opts: list[dict], conf: dict) -> list[int]:
     """Which ideas are made (indexes, best first): every 7+ up to the maximum; fillers from 5 when the day is thin."""
-    order = sorted(range(len(opts)), key=lambda i: -opts[i]["rating"])
+    order = sorted(range(len(opts)), key=lambda i: -pull(opts[i]))
 
     def spread(ix):                                        # one Short per person first, a second one only if room is left
         seen, first, again = set(), [], []
@@ -685,7 +733,8 @@ def _choose(opts: list[dict], conf: dict) -> list[int]:
             seen.add(n)
         return first + again
     good = spread([i for i in order if opts[i]["rating"] >= conf["min_rating"]])[: conf["make"]]
-    fill = spread([i for i in order if i not in good and opts[i]["rating"] >= conf["filler_rating"]])
+    # an unknown player's clip fills no day: those got 36-420 views
+    fill = spread([i for i in order if i not in good and opts[i]["rating"] >= conf["filler_rating"] and opts[i].get("creator_famous") is not False])
     pick = good + fill[: max(0, conf["fill_to"] - len(good))]
     star = next((i for i in order if opts[i].get("star") and opts[i]["rating"] >= conf["filler_rating"]), None)
     if star is not None:                                    # the star's best idea is always the first Short
@@ -753,6 +802,9 @@ def _plenty(opts: list[dict], desk: dict, state: dict, conf: dict) -> bool:
     todo = desk["subjects"][state.get("built", 0): int(conf["build_max"])]
     if any(s.get("star") for s in todo) and not any(t.get("star") and t["rating"] >= conf["filler_rating"] for t in opts):
         return False                                        # his slot is still empty and there are subjects left for it
+    have = {main_name(t) for t in opts if t["rating"] >= conf["filler_rating"]}
+    if len(have) == 1 and any(main_name(s) not in have for s in todo):
+        return False                                        # a day is about at least two different people
     if sum(t["rating"] >= conf["min_rating"] for t in opts) >= conf["make"]:
         return True
     nxt = desk["subjects"][state.get("built", 0):][:1]
@@ -873,8 +925,15 @@ def run(cfg: dict, make: int | None = None, ideas_only: bool = False, fresh: boo
 
     def left(minimum):
         made = {n.lower() for i in state["tried"] for n in opts[i].get("names") or []}
-        ok = [i for i in dict.fromkeys(state["picks"] + sorted(range(len(opts)), key=lambda i: -opts[i]["rating"]))
-              if i not in state["tried"] and opts[i]["rating"] >= minimum]
+        ok = [i for i in dict.fromkeys(state["picks"] + sorted(range(len(opts)), key=lambda i: -pull(opts[i])))
+              if i not in state["tried"] and opts[i]["rating"] >= minimum
+              and (opts[i].get("creator_famous") is not False or opts[i]["rating"] >= conf["min_rating"])]
+        # one good Short per person and day, as long as somebody else is left or can still be built
+        posted = {main_name(opts[i]) for i in state["tried"] if _status(batch / f"short_{i + 1:02d}").get("verdict") in
+                  ("UPLOAD", "GOOD", "CHECK IT YOURSELF", "FILLER")}
+        others = [i for i in ok if main_name(opts[i]) not in posted]
+        if others or any(main_name(s) not in posted for s in desk["subjects"][state.get("built", 0): int(conf["build_max"])]):
+            ok = others
         # two Shorts about the same person on one day (Dynamo twice, 26 Dec) look like spam: others first
         lanes = [opts[i].get("lane") for i in state["tried"]]
         return sorted(ok, key=lambda i: any(n.lower() in made for n in opts[i].get("names") or [])

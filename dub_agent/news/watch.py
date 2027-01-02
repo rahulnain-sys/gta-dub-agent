@@ -24,10 +24,13 @@ CHAPTERS: {chapters}
 Find up to {n} EVENTS a 17-year-old would retell to a friend in one breath: he does something concrete -> something nobody expected
 happens -> how it ends. Shapes that got 100K-600K views (made for other videos, copy the shape, not the content):
  "Techno Gamerz Stole a Car in GTA 6, Then Registered It in His Name" | "Techno Gamerz Went for Breakfast in GTA 6. It Was a
- Robbery" | "CarryMinati Met a Red Hulk in GTA 6. It Did Not Go Well" | "Destro Turned Off Jonathan's Kill Message"
+ Robbery" | "Jonathan Spent 2 Lakh UC. The Golden X-Suit Was Still Locked" | "GamerFleet Followed His Village Leader. He Was the
+ Hackers' Spy" | "CarryMinati Won at Chess by Accident. Then He Asked to Undo It" | "CarryMinati Met a Red Hulk in GTA 6. It Did Not Go Well" | "Destro Turned Off Jonathan's Kill Message"
 Good: a plan that backfires, a strange find, a mistake with a price, a trick that works, a joke that becomes real, a rage or
 panic with a reason, a teammate's betrayal, a last-second win.
 Not an event: "he explores", "he buys things", "he talks to viewers", an intro, a sponsor, giveaways, a summary of the video.
+FIRST look for the scene the video is named after: it is usually the strongest, and the twist is inside it (how it went wrong, what
+it cost, who was watching). Then the surprises the title does not mention.
 Only what the transcript really carries. If you are guessing, leave it out; an empty list is a good answer.
 
 For each: "did", "turn", "end" (one short sentence each); "windows": 1-3 pieces [start, end] in seconds, 15-45 s each, in story order,

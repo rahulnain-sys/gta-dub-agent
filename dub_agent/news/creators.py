@@ -41,6 +41,7 @@ PEOPLE = {
     "RaiStar": r"rai ?star", "Desi Gamers": r"desi ?gamers|amit ?bhai", "Casetoo": r"casetoo", "RawKnee": r"raw ?knee",
     "Techno Ruhez": r"techno ?ruhez", "Smokey": r"smoke?y", "Team SouL": r"team ?soul|\bsoul\b", "GodLike": r"godlike|\bgodl\b",
     "S8UL": r"s8ul", "Sheru Bhai": r"sheru ?bhai", "Indian Bikes Driving 3D": r"indian bikes? driving",
+    "Tonde Gamer": r"tonde", "Dattrax": r"dattrax",
     "IShowSpeed": r"speed", "BGMI": r"bgmi", "Free Fire": r"free ?fire",
 }
 QUERY = {"Scout": "scoutop", "Jonathan": "jonathan gaming", "Dynamo": "dynamo gaming", "Mortal": "soul mortal bgmi",
@@ -48,6 +49,30 @@ QUERY = {"Scout": "scoutop", "Jonathan": "jonathan gaming", "Dynamo": "dynamo ga
          "SPower": "spower bgmi", "Regaltos": "regaltos bgmi", "Smokey": "smokey nation", "Total Gaming": "ajju bhai",
          "IShowSpeed": "ishowspeed india", "BGMI": "bgmi news", "Free Fire": "free fire news hindi", "Snax": "snax gaming",
          "Kaashvi": "kaashvi gaming", "GodLike": "godlike esports"}
+# the name people type and know. "Ujjwal Gave Everyone a Role..." got 1.1K, his other Shorts as "Techno Gamerz" 8-21K
+ALIAS = {r"\bujj?a?wal( gamer)?\b": "Techno Gamerz"}
+
+
+def known_name(text: str) -> str:
+    for rx, name in ALIAS.items():
+        if re.search(rx, text or "", re.I):
+            text = re.sub(rx, name, text, flags=re.I) if name.lower() not in text.lower() else text
+    return text
+
+
+_COMMON = {"team", "live", "total", "beast", "game", "desi", "free", "indian", "the"}
+
+
+def named(text: str, names: list, first: int = 0) -> bool:
+    """Is one of these people named (in the first words)? "Techno ne ..." counts for Techno Gamerz."""
+    s = " ".join(str(text or "").split()[:first or None])
+    for n in map(str, names or []):
+        w = (n.split() or [""])[0]
+        if re.search(_pattern(n), s, re.I) or (len(w) >= 4 and w.lower() not in _COMMON and re.search(rf"\b{re.escape(w)}", s, re.I)):
+            return True
+    return False
+
+
 # film / TV footage is claimed within minutes; these are never cut into a Short
 NO_FOOTAGE = re.compile(r"hotstar|colors|star ?plus|zee|sony|mtv|netflix|prime video|t-series|pinkvilla|bhayani|news|"
                         r"\btak\b|aaj|india tv|filmi|bollywood|telly", re.I)
@@ -116,10 +141,11 @@ WHAT WORKS (real data):
 Write ONE Short idea. The voice tells the story from the facts; the pictures show the people, their gameplay, stream or
 tournament. First decide which videos fit ("videos"); leave out the others. "usable": false when the facts don't give a
 story with a real answer ("nobody has confirmed it" is not an answer), or the clips show none of the people.
-- title: name first + the question or contrast, answered in the video: "Why Did <name> ...?", "<name> vs <name>: From
+- NAMES as viewers type them: "Techno Gamerz" (spoken: "Techno"), never "Ujjwal"; "Scout", "Jonathan", "CarryMinati".
+- title: name first + the question, contrast or event with its twist, answered in the video: "<name> <did X>. <The twist>", "Why Did <name> ...?", "<name> vs <name>: From
   ... to ...", "<name> Has <number>. But ...". English, 40-85 characters, true, ends with " 🎮". No "exposed", no
   invented drama, no view counts of our own.
-- hooks: 3 first spoken lines (Hinglish, max 12 words, with the name): A = the question, B = the contrast or number
+- hooks: 3 first spoken lines (Hinglish, max 12 words, the name among the first words: "Jonathan ne do lakh UC uda diye..."): A = the question, B = the contrast or number
   that surprises, C = the moment everything changed. Each with "why" (max 10 words).
 - best_hook: the one that stops a fan of that creator.
 - story: 5 beats: the surprising thing -> how it began -> what changed (date, number) -> the turn -> the answer + a

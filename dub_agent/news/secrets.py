@@ -89,7 +89,7 @@ Write ONE Short idea. The story comes from the scenes; the facts above may expla
 add anything else. First decide which videos REALLY show this subject ("videos"): one that shows something else is
 left out. If none shows it clearly, return "usable": false.
 - title: leads with THE THING, never with a YouTuber's name: "GTA 6's <thing> ...", "You Can <do X> in GTA 6. <catch>",
-  "GTA 6 Players Are <doing X> for <payoff>" or "A GTA 6 Player <did X>. <Twist>." English, 45-90 characters, true,
+  "GTA 6 Players Are <doing X> for <payoff>" or "This <thing> in GTA 6 <does X>. <Twist>." Never "A GTA 6 Player ...". English, 45-90 characters, true,
   ends with " 🎮", no view counts.
 - hooks: 3 different first spoken lines (Hinglish, max 12 words): A = curiosity gap, B = stakes / shock,
   C = the strangest detail first. Each with "why" (max 10 words). No YouTuber's name in any hook.

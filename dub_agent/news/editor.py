@@ -1365,7 +1365,7 @@ def _cover_lab(vdir, script, footage, cand, scene, bg, face, subject, hook, tmp,
     acc = _rgb(str(cfg.get("news", {}).get("accent", "#FFE600")))
     out, won, sig_f = vdir / "thumbnail.jpg", tmp / "cover_won.jpg", tmp / "cover_won.txt"
     opts = [c for c in script.get("cover_options") or [] if isinstance(c, dict) and c.get("hook")]
-    sig = f"{script.get('cover_shot')}|{subject}|{hook}|{opts}"
+    sig = f"{script.get('cover_shot')}|{subject}|{hook}|{opts}|{cfg.get('news', {}).get('cover_style', 'clean')}"
     if won.exists() and sig_f.exists() and sig_f.read_text(encoding="utf-8") == sig:
         out.write_bytes(won.read_bytes())
         return out
@@ -1388,6 +1388,17 @@ def _cover_lab(vdir, script, footage, cand, scene, bg, face, subject, hook, tmp,
             continue
     words = [(subject, hook)] + [(c.get("big") or subject, c["hook"]) for c in opts]
     made = []
+    if cfg.get("news", {}).get("cover_style", "clean") == "clean":
+        # the picture under the words (safe) and full screen; the real face above the scene; then other strong real frames
+        plan = [(bgs[0][0], None, True, 0), (bgs[0][0], None, False, 0), (bg, face, True, 0)]
+        plan += [(b_, None, True, 0) for b_, _f, _c in bgs[1:] if b_ != bgs[0][0]][:2] + [(bgs[0][0], None, True, 1)]
+        plan = [p for k, p in enumerate(plan) if p not in plan[:k] and (k != 2 or face) and p[3] < len(words)]
+        for b_, fc, push, w in plan[:6]:
+            try:
+                made.append(CV.clean(b_, *words[w], tmp / f"cover_v{len(made)}.jpg", logo, acc, push, fc))
+            except Exception as e:  # noqa: BLE001
+                warn(f"   a cover variant failed ({str(e)[:60]})")
+        bgs = [] if made else bgs
     for k, (b_, fc, cen) in enumerate(bgs[:4]):
         for su, ho in ([words[0]] if k > 1 else words[:2]):
             try:

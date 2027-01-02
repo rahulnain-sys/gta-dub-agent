@@ -108,6 +108,7 @@ DEFAULTS: dict = {
         "storyboard": "auto",         # look at the real frames to pick every shot + repair after the review.
                                       # auto = on the Claude plan (--plan); true = also with the paid API; false = off
         "humanizer": True,            # read the script aloud once more and fix what no person would say (--plan)
+        "cover_style": "clean",       # --plan / daily: clean = face or action free, two short lines on top | banner = the old big words
         "cover_lab": True,            # several finished covers, the best at phone size wins (--plan)
         "cast_max": 7,                # fetch up to this many extra videos for things the script names (0 = off)
         "storyboard_frames": 144,     # frames looked at (one every ~2 s of the downloaded clips)
@@ -115,17 +116,17 @@ DEFAULTS: dict = {
                                       # many times (stops earlier when 2 rounds in a row bring nothing)
         "lift_dark": True,            # brighten very dark clips (night, under water)
         "secrets_videos": 3,          # secrets: up to this many different videos per Short (same subject)
-        # names our viewers recognise: only these go into titles / hooks, everyone else is "A GTA 6 Player"
+        # names our viewers recognise: only these go into titles / hooks, for everyone else the thing leads
         "famous_creators": ["Techno Gamerz", "Total Gaming", "Mythpat", "Live Insaan", "GamerFleet", "The Casetoo",
                             "Triggered Insaan", "CarryMinati", "CarryisLive", "BeastBoyShub", "Fukra Insaan",
                             "Shreeman Legend", "Scout", "MortaL", "Jonathan Gaming", "Snax", "8bit Thug", "8bit Goldy",
                             "JokerKiHaveli", "Neyoo", "Dynamo Gaming", "Payal Gaming", "The RawKnee", "Gyan Gaming", "S8UL",
-                            "GodLike", "IShowSpeed", "Kai Cenat", "MrBeast"],
+                            "GodLike", "IShowSpeed", "Kai Cenat", "MrBeast", "Tonde Gamer", "Dattrax"],
         "fresh_hours": 24,            # gta: only videos of the last N hours (48 / 72 only when there are too few)
         "radar_channels": 40,         # radar: read the "normal" of this many newly found channels (free)
         "radar_alert_score": 60,      # radar --every: alert from this score (0-100)
         "gta_moments_per_video": 4,   # gta: most-replayed spots + most exciting caption minutes, watched per video
-        "outlier_channels": ["@FlagrantGamingHindi"],   # reference channels whose OUTLIER Shorts teach title shapes
+        "outlier_channels": ["@FlagrantGamingHindi", "@TheGamingKaand"],   # reference channels whose OUTLIER Shorts teach title shapes
         "outlier_x": 2.5,             # an outlier = this many times the channel's median views ...
         "outlier_min_views": 10000,   # ... and at least this many views
         "allow_raw_audio": False,     # NEVER play the creator's own voice / game sound in a Short (raw beats off)
@@ -277,8 +278,9 @@ DEFAULTS: dict = {
         # one Short of every run is about him, when a story passes the checks. Our own channel, 48 Shorts: Techno Gamerz 3,700
         # typical views, everybody else ~1,100 (28 Dec 2026). {} = off; more names = tried in this order
         "star_slot": {"Techno Gamerz": ["@TechnoGamerzOfficial", "@UjjwalGamer"]},
-        "watch_first": 14,            # read the captions of this many new creator videos for events before the meeting
-        "stats_gap_days": 4,          # "A has more subs, B more views": at most one in this many days
+        "post_times": ["11:30", "17:30"],   # DAILY.html: when to post, the same times every day; more Shorts go to the next day
+        "watch_first": 16,            # read the captions of this many new creator videos for events before the meeting
+        "stats_gap_days": 4,          # comparisons ("A has more subs", "A vs B"): at most one in this many days
         "max_age_days": 3,            # news, esports and trends: nothing older (stories about people have no limit)
         "subjects": 18,               # ideas discussed in the meeting
         "build_max": 14,              # of those, at most this many get facts + clips - only as many as are needed
