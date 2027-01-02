@@ -180,7 +180,7 @@ hook banner + the creator's face when a creator is the story):
 - "cover_tag": 1-2 words badge: BREAKING / RESULT / CONFIRMED / LEAK / DRAMA / FACT CHECK
 - "cover_scene": the ref of the single best real frame for the cover (a clear face or the most striking image).
 TITLE: English, the creator's NAME FIRST only when Indian gaming viewers know him (Techno Gamerz, Total Gaming, Mythpat, Scout,
-  IShowSpeed, Kai Cenat, MrBeast...); for anyone else lead with the THING or "A GTA 6 Player" and leave the name out, a specific concrete action (past tense), then a short twist sentence,
+  IShowSpeed, Kai Cenat, MrBeast...); for anyone else lead with the THING ("GTA 6 Has a ..."), never "A GTA 6 Player", and leave the name out, a specific concrete action (past tense), then a short twist sentence,
   45-90 characters, ends with 🎮 - e.g. "Techno Gamerz Went for Breakfast in GTA 6. It Was a Robbery 🎮".
 
 Return JSON only (no description/tags/Devanagari - a second step writes those):
@@ -517,7 +517,7 @@ def write_script(topic: dict, facts: dict, footage: list[dict], fmt: str, cfg: d
 ANGLE: {topic.get('angle', '')}
 STORY BEATS (the spine - tell these in order): {" -> ".join(str(b) for b in (topic.get("story") or []))}
 {("HOOK (CHOSEN - the first beat says exactly this line; you may only fix its Hinglish): " if topic.get("footage_first") else "HOOK IDEA: ") + str(topic.get('hook', ''))}
-{"TITLE + HOOK RULE: do not name the source YouTuber (viewers don't know him) - say 'ek player' and lead with the thing." if topic.get("creator_famous") is False else ""}
+{"TITLE + HOOK RULE: do not name the source YouTuber (viewers don't know him) and never title it 'A GTA 6 Player ...' - lead with the thing itself." if topic.get("creator_famous") is False else ""}
 {CREATOR_STORY if topic.get("kind") and topic.get("kind") not in ("moment", "trend") else ""}
 COVER IDEA: {topic.get('opening_shot', '') or " | ".join(topic.get("cover_lines") or [])}
 {("KEY SCENES that show the story, in this order (the hook shows the first one): " + ", ".join(topic.get("key_refs") or [])) if topic.get("key_refs") else ""}
@@ -613,7 +613,7 @@ from the TITLE. Score 1-10 each: title, cover_text, hook.
 TITLE formula that wins on this niche (benchmark: 842K "Ajjubhai Made GTA 6 Speak Hindi 🎮", 103K "Techno Gamerz Stole a
 Car in GTA 6, Then Registered It in His Name 🎮", 84K "Techno Gamerz Went for Breakfast in GTA 6. It Was a Robbery 🎮"):
 English, the creator's NAME FIRST only when Indian gaming viewers know him (Techno Gamerz, Total Gaming, Mythpat, Scout,
-  IShowSpeed, Kai Cenat, MrBeast...); for anyone else lead with the THING or "A GTA 6 Player" and leave the name out, a specific concrete action in past tense, then a short twist sentence,
+  IShowSpeed, Kai Cenat, MrBeast...); for anyone else lead with the THING ("GTA 6 Has a ..."), never "A GTA 6 Player", and leave the name out, a specific concrete action in past tense, then a short twist sentence,
 45-90 characters, ends with 🎮 (🎬 for entertainment). No Hinglish, no vague "shocking".
 COVER: a big SUBJECT (the game, e.g. "GTA 6" - the creator's face is on the cover) + a yellow HOOK banner of 1-3
 words that is a curiosity question/equation, not a summary ("STOLEN = MINE?", "BREAKFAST?", "6 STAR?", "8 OUT OF 9");

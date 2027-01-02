@@ -274,6 +274,78 @@ def compose(bg: Path, subject: str, hook: str, out: Path, face: tuple[Path, bool
     return out
 
 
+TEXT_END = 430                       # the two lines end here; pushed pictures begin just above
+
+
+def clean(bg: Path, top: str, punch: str, out: Path, logo: Path | None = None, accent=(255, 230, 0), push: bool = True,
+          face: tuple[Path, bool] | None = None) -> Path:
+    """The picture is the cover; two short lines stand above it and never on a face.
+    2 Jan 2027: The Gaming Kaand changed to this kind of cover (and to one-moment stories) and its typical Short went from 1.9K to
+    6K views; ours had giant words across the middle of the picture, on top of the face or the action.
+    push = the picture starts under the words (always safe). face (facecam crop) = face under the words, the scene below it."""
+    from PIL import Image, ImageDraw, ImageFilter, ImageStat
+    src = Image.open(bg).convert("RGB")
+    light = ImageStat.Stat(src.convert("L")).mean[0]
+    if light < 95:                                          # night scenes vanish at thumb size
+        g = max(0.62, light / 95)
+        src = src.point([int(255 * (v / 255) ** g + 0.5) for v in range(256)] * 3)
+    y0 = TEXT_END - 70 if push or face else 0
+    img = Image.new("RGB", (W, H), (12, 12, 16))
+    if y0:                                                  # behind the words: the same picture, soft and dark
+        img.paste(_fit(src, W, H).filter(ImageFilter.GaussianBlur(50)).point(lambda v: int(v * 0.45)), (0, 0))
+    if face:
+        f = Image.open(face[0]).convert("RGB")
+        fh = min(int(W * f.height / f.width), 800)
+        f = _fit(f, W, fh).filter(ImageFilter.UnsharpMask(radius=2, percent=90, threshold=2))
+        img.paste(grade(_fit(src, W, H - y0 - fh - 8)), (0, y0 + fh + 8))
+        ImageDraw.Draw(img).rectangle((0, y0 + fh, W, y0 + fh + 8), fill=(255, 255, 255))
+        img.paste(f, (0, y0))
+    elif y0:                                                # keep the upper part (heads), lose some floor
+        r = W / src.width
+        p = src.resize((W, int(src.height * r + 0.5)), Image.LANCZOS) if src.height * r >= H - y0 else _fit(src, W, H - y0)
+        img.paste(grade(p.crop((0, 0, W, H - y0))), (0, y0))
+    else:
+        img.paste(grade(_fit(src, W, H)), (0, 0))
+    # dark fade behind the words, running out just below them; a light one where the Shorts buttons are
+    fade = Image.new("L", (1, H), 0)
+    end = 420 if y0 else 560
+    for y in range(H):
+        a = 205 if y < 250 else 205 * max(0.0, 1 - (y - 250) / (end - 250)) if y < end else 170 * max(0.0, (y - 1560) / 360) if y > 1560 else 0
+        fade.putpixel((0, y), int(a))
+    img.paste((0, 0, 0), (0, 0, W, H), fade.resize((W, H)))
+    d = ImageDraw.Draw(img)
+
+    def fit(text, big, small, room):
+        for size in range(big, small - 1, -4):
+            f = _font("Montserrat-Black.ttf", size)
+            if d.textlength(text, font=f) <= room:
+                break
+        return f, d.textbbox((0, 0), text, font=f)
+    top, punch = re.sub(r"\s+", " ", top or "").strip(), re.sub(r"\s+", " ", punch or "").strip().upper()
+    y = 166
+    if top:
+        f, b = fit(top, 92, 48, 960)
+        x = (W - (b[2] - b[0])) / 2 - b[0]
+        d.text((x + 4, y - b[1] + 5), top, font=f, fill=(0, 0, 0), stroke_width=7, stroke_fill=(0, 0, 0))
+        d.text((x, y - b[1]), top, font=f, fill=(255, 255, 255), stroke_width=5, stroke_fill=(0, 0, 0))
+        y += b[3] - b[1] + 26
+    if punch:
+        f, b = fit(punch, 104, 52, 900)
+        tw, th = b[2] - b[0], b[3] - b[1]
+        x0, x1, h = (W - tw) / 2 - 34, (W + tw) / 2 + 34, th + 46
+        d.rounded_rectangle((x0 + 5, y + 8, x1 + 5, y + h + 8), radius=20, fill=(0, 0, 0))
+        d.rounded_rectangle((x0, y, x1, y + h), radius=20, fill=accent)
+        d.text((x0 + 34 - b[0], y + 23 - b[1]), punch, font=f, fill=(12, 12, 12))
+    if logo and Path(logo).exists():
+        try:
+            lg = Image.open(logo).convert("RGBA").resize((92, 92), Image.LANCZOS)
+            img.paste(lg, (36, 48), lg)
+        except Exception:  # noqa: BLE001
+            pass
+    img.save(out, quality=94)
+    return out
+
+
 def pick_by_eye(variants: list[Path], title: str, cfg: dict) -> int:
     """Claude looks at all cover variants at thumb size, next to each other, and picks the one people tap."""
     from PIL import Image, ImageDraw, ImageFont
@@ -296,7 +368,7 @@ def pick_by_eye(variants: list[Path], title: str, cfg: dict) -> int:
         r, _ = llm.ask_json(cfg, f"""These are {len(variants)} covers for one Hindi gaming Short, at phone size: "{title}".
 You scroll the Shorts grid of a channel. Which ONE do you tap? Look for: one clear subject, a face with strong emotion or
 one strange object, words read in half a second, high contrast, a question you want answered.
-Reject (score under 4): the same person pasted twice, text over eyes or mouth, a cut-off face, an unreadable or empty dark
+Reject (score under 4): the same person pasted twice, text over eyes, mouth, head or the thing the story is about, a cut-off face, an unreadable or empty dark
 picture, a picture that has nothing to do with the title, a misspelt or cut word.
 Return JSON only: {{"scores": [1-10 for each cover, in order], "best": 1, "why": "max 12 words"}}""",
                             task="script", images=[b.getvalue()], key="best", max_tokens=600, step="cover jury")

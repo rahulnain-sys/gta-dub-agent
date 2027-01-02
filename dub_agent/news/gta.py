@@ -114,13 +114,13 @@ def is_famous(cfg: dict, channel: str) -> bool:
 
 
 def _who_rules(cfg: dict, channel: str, game: str) -> dict:
-    """23 Dec: our Shorts titled with small creators' names (GTD, Firegamer, Windah, Deadshot) got 100-260 views; the
-    benchmark writes "A GTA 6 Player ..." unless the creator is a star."""
+    """23 Dec: our Shorts titled with small creators' names (GTD, Firegamer, Windah, Deadshot) got 100-260 views; "A GTA 6 Player ..."
+    did no better (36, 71, 418 views, 24-26 Dec). Without a known name the THING leads."""
     lab = GAMES[game]["label"]
     if is_famous(cfg, channel):
         return {"title_shape": GAMES[game]["title"], "who": "Our viewers KNOW this creator: put the name first.",
                 "hook_c": "creator + surprise (the name + the unexpected thing)"}
-    return {"title_shape": f'"A {lab} Player <did a specific thing>. <Short twist>." or lead with the thing itself: '
+    return {"title_shape": f'lead with the thing itself, never "A {lab} Player ...": '
                            f'"{lab}\'s <thing> ...", "You Can <do X> in {lab}. <Catch>."',
             "who": f"Our viewers do NOT know \"{channel}\": keep that name out of the title, the hooks and the cover "
                    "(it is credited in the description).",

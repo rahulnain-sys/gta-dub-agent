@@ -32,13 +32,13 @@ CHANNELS = {
     "Destro": "@Destro13_bgmi", "SPower": "@SPowerGaming", "Joker Ki Haveli": "@Jokerkihavelii",
     "Shreeman Legend": "@shreemanlegendliveofficial", "Gyan Gaming": "@GyanGaming", "Desi Gamers": "@DesiGamers_",
     "Casetoo": "@thecasetoopapa", "Yes Smarty Pie": "@YesSmartyPie", "RakaZone": "@RakaZoneGaming",
-    "Payal Gaming": "@PAYALGAMING", "S8UL": "@S8ULGG", "GodLike": "@GodLikeEsportss",
+    "Payal Gaming": "@PAYALGAMING", "Tonde Gamer": "@TondeGamer", "Dattrax": "@DattraxPlays", "S8UL": "@S8ULGG", "GodLike": "@GodLikeEsportss",
     # outside India, watched in India
     "MrBeast Gaming": "@MrBeastGaming", "IShowSpeed": "@IShowSpeed", "Kai Cenat": "@KaiCenatLive",
 }
 GLOBAL = ("MrBeast Gaming", "IShowSpeed", "Kai Cenat")
 COMMUNITY = ["@Kiwos_YT", "@TalkEsport", "@GamingNews15K", "@TopNotchbgmi02", "@SunGEsports", "@eSportshub_004",
-             "@RutuBGMINews", "@UnseenTheorist", "@MinX-Plainer", "@uniquemic", "@FlagrantGamingHindi"]
+             "@TheGamingKaand", "@RutuBGMINews", "@UnseenTheorist", "@MinX-Plainer", "@uniquemic", "@FlagrantGamingHindi"]
 GAMES = {"Minecraft": "minecraft hindi", "Free Fire": "free fire hindi", "GTA 5 RP": "gta 5 rp hindi",
          "Roblox": "roblox hindi", "Granny / horror": "horror game hindi granny", "Sheru Bhai": "sheru bhai game",
          "Indian Bikes Driving 3D": "indian bikes driving 3d", "Indian open-world games": "indian open world game",

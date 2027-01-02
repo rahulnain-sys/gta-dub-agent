@@ -379,7 +379,7 @@ NEVER (on this channel): Hollywood/Bollywood trailers, OTT/series news, celebrit
   patch notes without a visual, view-count stats about trailers, foreign creators doing nothing visual.
 
 TITLES: English, 45-90 characters, the creator's NAME FIRST only when Indian gaming viewers know him (Techno Gamerz, Total Gaming, Mythpat, Scout,
-  IShowSpeed, Kai Cenat, MrBeast...); for anyone else lead with the THING or "A GTA 6 Player" and leave the name out, a specific concrete action, then a short
+  IShowSpeed, Kai Cenat, MrBeast...); for anyone else lead with the THING ("GTA 6 Has a ...", "This Car in GTA 6 ..."), never "A GTA 6 Player", and leave the name out, a specific concrete action, then a short
   twist sentence ("It Was a Robbery.", "It Didn't Last.", "He Got This Far."). Past tense. Ends with 🎮.
   No Hinglish in titles, no "X lakh views in Y hours" unless the number itself is historic.
 LONG VIDEO (8-12 min): the week's biggest Indian creator + game stories as a countdown/roundup, or one deep

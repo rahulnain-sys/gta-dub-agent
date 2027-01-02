@@ -401,6 +401,25 @@ Bigg Boss 1-2.7K, movies/OTT under 1.3K.
   the background is the frame that SHOWS the story (from the footage check), and the creator's face is the
   sharpest HD facecam frame, much bigger. Install rembg for a clean cut-out:  python -m pip install rembg onnxruntime
 
+### v35 - one surprising moment of a known person, and covers that show the picture (2 Jan 2027)
+Compared with The Gaming Kaand, a channel three days younger than ours (public view counts, 2 Jan): typical Short of the last 14
+9.8K there, 1.8K here. Same creators, other stories: Jonathan 128K / 2K, GamerFleet 75K / 2K, CarryMinati 35K / 2.5K, Techno Gamerz about
+equal - and Techno was 71% of our views.
+- **Moments first:** at least half of the meeting's subjects are one surprising thing one known person did, with its end. Between ideas
+  with about the same rating the moment is built and made first. Comparisons ("A vs B", subs against views): one in `stats_gap_days`.
+- **Two people a day:** one good Short per person and day while somebody else is left; the captions of 16 new videos are read, at most
+  two per creator. New on the watch list: Tonde Gamer, Dattrax.
+- **Names first:** the known name opens the title and, unless another hook is clearly better, the first line. "Ujjwal" becomes Techno
+  Gamerz. "A GTA 6 Player ..." is gone (36-418 views): without a known name the thing leads, and it never fills a thin day.
+- **Title + cover step:** after the hook is chosen, titles and cover words are written once more about the story's main event and must be
+  understood by somebody who knows nothing: "Poori burger shop looti / SIRF $142?!" instead of "Staff ke baad / PUBLIC BHI?!".
+- **Main scene:** the scene a video is named after is looked at first; others covering it is no reason to skip it.
+- **Covers** (`news: cover_style: clean`, --plan and daily only): two short lines at the top, the face or action free below. Back to the
+  big words: `cover_style: banner`. Without --plan nothing changes.
+- **Posting:** DAILY.html gives the same two times every day (`daily: post_times`), a third Short goes to the next day.
+- Sexual titles that trend around GTA 6 are never a topic or a source.
+- Fixed: a news story about a person was dropped as "told already" because of an unrelated old Short with the same words.
+
 ### v34 - one Short from the minutes you choose, Kick included (31 Dec 2026)
 ```
 python -m dub_agent --plan gta --game bgmi --url "<link>@5:10:02-5:10:42" "<link>@28:35-29:20" --story "who is who and what happens"
@@ -595,7 +614,7 @@ python -m dub_agent --plan pick 2             # same pick as before
   show it is dropped, and the scene numbers are translated so the Short still cuts the right clips.
 - Facts: one web search per subject; only facts with a source URL reach the script, rumours are marked as rumours.
 - Title rule (gta + secrets + script): a YouTuber's name goes into title / hooks / cover only if our viewers know it
-  (news: famous_creators). Others: "A GTA 6 Player ..." or the thing itself. The credit in the description stays.
+  (news: famous_creators). Others: the thing itself (v35). The credit in the description stays.
 
 ### v20 - early radar: what is going viral in the last 24 h, before everyone has it (22 Dec 2026)
 ```

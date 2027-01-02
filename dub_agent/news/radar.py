@@ -139,10 +139,16 @@ def breakout(views: int, hours: float, feed: list[dict], own_id: str, now: float
     return round((views / _age_share(hours)) / max(5000.0, statistics.median(base)), 1)
 
 
+# sexual titles around GTA 6 trend as well: never a topic or a source for us (viewers are 16+, the channel would be limited)
+ADULT = re.compile(r"topless|\bnudes?\b|\bnaked\b|\bnsfw\b|\b18\s?\+|\bsex|strip ?club|\bporn|\bboobs?\b|uncensored", re.I)
+
+
 def rising_topics(today: list[dict], older_titles: list[str], k: int = 8) -> list[dict]:
     """Two-word phrases 3+ different channels use today, at least twice as often as in older titles."""
     chans: dict = {}
     for x in today:
+        if ADULT.search(x["title"]):
+            continue
         for w in _phrases(x["title"]):
             chans.setdefault(w, set()).add(x.get("channel_id") or x.get("channel"))
     n_today = max(1, len({x.get("channel_id") or x.get("channel") for x in today}))

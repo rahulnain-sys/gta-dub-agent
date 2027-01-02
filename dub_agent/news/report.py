@@ -83,15 +83,21 @@ def _short(k: int, i: int, t: dict, folder: Path, slot: str) -> str:
 </div></section>"""
 
 
+def _when(k: int, slots: list[str]) -> str:
+    """The same times every day: the 3rd Short of two slots is tomorrow's first."""
+    day = ("today", "tomorrow")[k // len(slots)] if k // len(slots) < 2 else f"in {k // len(slots)} days"
+    return f"{slots[k % len(slots)]} {day}"
+
+
 def write_report(cfg: dict, batch: Path, opts: list[dict], state: dict) -> Path:
-    slots = list((cfg.get("upload") or {}).get("short_slots") or ["12:30", "16:30", "21:30"])
+    slots = list((cfg.get("daily") or {}).get("post_times") or ["11:30", "17:30"])
     shown = list(dict.fromkeys(state.get("picks") or []))
     shown += [i for i in state.get("tried") or [] if i not in shown]
     cards, k = [], 0
     from .daily import _status
     for i in shown:
         ok = _status(batch / f"short_{i + 1:02d}").get("verdict") in ("UPLOAD", "GOOD", "CHECK IT YOURSELF", "FILLER")
-        cards.append(_short(i, i, opts[i], batch / f"short_{i + 1:02d}", slots[k] if ok and k < len(slots) else "tomorrow" if ok else ""))
+        cards.append(_short(i, i, opts[i], batch / f"short_{i + 1:02d}", _when(k, slots) if ok else ""))
         k += ok
     rows = "".join(f'<tr><td class="n">{t["rating"]}</td><td>{_e(t["title"])}</td><td>{_e(t.get("lane"))}</td><td>'
                    + ("made or planned today" if i in shown else f"ready: <code>python -m dub_agent --plan pick {i + 1}</code>")
